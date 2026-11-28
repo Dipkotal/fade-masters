@@ -3606,10 +3606,11 @@ const DIRECTORY_CACHE_TTL_MS = 20 * 60 * 1000;
 
 async function fetchExternalJson(url, options = {}) {
   if (customGeoFetcher) return customGeoFetcher(url, options);
+  const appSite = String(process.env.APP_URL || "https://fade-masters.onrender.com").trim();
   const res = await fetch(url, {
     ...options,
     headers: {
-      "User-Agent": "FadeMasters-IndiaDirectory/1.0 (+https://localhost)",
+      "User-Agent": `FadeMasters-IndiaDirectory/1.0 (+${appSite})`,
       Accept: "application/json",
       ...(options.headers || {}),
     },
@@ -3705,50 +3706,124 @@ async function reverseGeocodeCoords(lat, lng) {
   const cached = geoCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-  try {
-    const data = await fetchExternalJson(
+  const [nomRes, photonRes, bdcRes] = await Promise.allSettled([
+    fetchExternalJson(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`,
-      { timeoutMs: 6000 },
-    );
-    const addr = data.address || {};
-    const area = addr.suburb || addr.neighbourhood || addr.quarter || addr.village || addr.hamlet || addr.road || "";
-    const city = addr.city || addr.town || addr.municipality || addr.state_district || addr.county || "";
-    const district = addr.state_district || addr.county || "";
-    const state = normalizeIndianState(addr.state);
-    const pincode = /^\d{6}$/.test(String(addr.postcode || "").trim()) ? String(addr.postcode).trim() : "";
+      { timeoutMs: 5500 },
+    ),
+    fetchExternalJson(
+      `https://photon.komoot.io/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`,
+      { timeoutMs: 5500 },
+    ),
+    fetchExternalJson(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}&localityLanguage=en`,
+      { timeoutMs: 5500 },
+    ),
+  ]);
+
+  const nom = nomRes.status === "fulfilled" && nomRes.value && typeof nomRes.value === "object" ? nomRes.value : null;
+  const nomAddr = nom?.address || {};
+  const photonProps =
+    photonRes.status === "fulfilled" && Array.isArray(photonRes.value?.features) && photonRes.value.features[0]?.properties
+      ? photonRes.value.features[0].properties
+      : {};
+  const bdc = bdcRes.status === "fulfilled" && bdcRes.value && typeof bdcRes.value === "object" ? bdcRes.value : {};
+  const bdcAdmin = Array.isArray(bdc.localityInfo?.administrative) ? bdc.localityInfo.administrative : [];
+  const bdcDistrict = bdcAdmin.find((a) => /district/i.test(String(a?.description || a?.name || "")))?.name || "";
+
+  let street = nomAddr.road || nomAddr.pedestrian || nomAddr.residential || photonProps.street || photonProps.name || "";
+  let area =
+    nomAddr.suburb ||
+    nomAddr.neighbourhood ||
+    nomAddr.quarter ||
+    nomAddr.village ||
+    nomAddr.hamlet ||
+    photonProps.district ||
+    photonProps.locality ||
+    bdc.locality ||
+    "";
+  let city =
+    nomAddr.city ||
+    nomAddr.town ||
+    nomAddr.municipality ||
+    photonProps.city ||
+    bdc.city ||
+    photonProps.county ||
+    "";
+  let district =
+    nomAddr.state_district ||
+    nomAddr.county ||
+    bdcDistrict.replace(/\s+district$/i, "") ||
+    photonProps.county ||
+    "";
+  let state = normalizeIndianState(nomAddr.state || photonProps.state || bdc.principalSubdivision || "");
+  const pinMatch = [nomAddr.postcode, photonProps.postcode, bdc.postcode]
+    .map((v) => String(v || "").trim())
+    .find((v) => /^\d{6}$/.test(v));
+  const pincode = pinMatch || "";
+
+  let postOffices = [];
+  if (pincode) {
+    try {
+      const poData = await fetchExternalJson(`https://api.postalpincode.in/pincode/${pincode}`, { timeoutMs: 4500 });
+      const first = Array.isArray(poData) ? poData[0] : null;
+      if (first?.Status === "Success" && Array.isArray(first.PostOffice) && first.PostOffice.length) {
+        const po = first.PostOffice[0];
+        postOffices = first.PostOffice.slice(0, 6).map((p) => p.Name).filter(Boolean);
+        if (!area) area = po.Name || area;
+        if (!city) city = po.Block && po.Block !== "NA" ? po.Block : po.District || city;
+        if (!district) district = po.District || district;
+        if (!state) state = normalizeIndianState(po.State) || state;
+      }
+    } catch {}
+  }
+
+  const parts = [];
+  for (const part of [street, area, city, district, state, pincode]) {
+    const clean = String(part || "").trim();
+    if (clean && !parts.some((p) => p.toLowerCase() === clean.toLowerCase())) parts.push(clean);
+  }
+  const hasRealPlace = Boolean(area || city || state || pincode);
+  if (hasRealPlace) {
+    const source = nom?.display_name
+      ? "nominatim"
+      : photonProps.city || photonProps.postcode || photonProps.state
+        ? "photon"
+        : "bigdatacloud";
     const result = {
-      fullAddress: data.display_name || buildFallbackLocation(lat, lng).fullAddress,
-      street: addr.road || addr.pedestrian || addr.residential || "",
-      area,
-      city,
+      fullAddress: nom?.display_name || `${parts.join(", ")}, India`,
+      street,
+      area: area || city,
+      city: city || district,
       district,
       state,
       pincode,
       lat,
       lng,
-      postOffices: [],
-      source: "nominatim",
+      postOffices,
+      source,
     };
+    if (geoCache.size > 1000) geoCache.clear();
     geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result });
     return result;
-  } catch {
-    const matchedDir = INDIA_DIRECTORY_LISTINGS.map((d) => ({
-      ...d,
-      dKm: distanceKm(lat, lng, d.lat, d.lng),
-    }))
-      .sort((a, b) => a.dKm - b.dKm)[0];
-    if (matchedDir && matchedDir.dKm <= 25) {
-      return buildFallbackLocation(lat, lng, {
-        fullAddress: `Near ${matchedDir.area}, ${matchedDir.city}, ${matchedDir.region} ${matchedDir.pincode}, India`,
-        area: matchedDir.area,
-        city: matchedDir.city,
-        state: matchedDir.region,
-        pincode: matchedDir.pincode,
-        source: "nearest_locality",
-      });
-    }
-    return buildFallbackLocation(lat, lng);
   }
+
+  const matchedDir = INDIA_DIRECTORY_LISTINGS.map((d) => ({
+    ...d,
+    dKm: distanceKm(lat, lng, d.lat, d.lng),
+  }))
+    .sort((a, b) => a.dKm - b.dKm)[0];
+  if (matchedDir && matchedDir.dKm <= 25) {
+    return buildFallbackLocation(lat, lng, {
+      fullAddress: `Near ${matchedDir.area}, ${matchedDir.city}, ${matchedDir.region} ${matchedDir.pincode}, India`,
+      area: matchedDir.area,
+      city: matchedDir.city,
+      state: matchedDir.region,
+      pincode: matchedDir.pincode,
+      source: "nearest_locality",
+    });
+  }
+  return buildFallbackLocation(lat, lng);
 }
 
 async function lookupIndiaLocation(queryText) {
@@ -3945,6 +4020,7 @@ async function fetchOsmDirectoryAround(lat, lng, radiusKm = 25, locCtx = {}) {
   const endpoints = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
   ];
 
   const overpassPromise = (async () => {
@@ -3954,7 +4030,7 @@ async function fetchOsmDirectoryAround(lat, lng, radiusKm = 25, locCtx = {}) {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: `data=${encodeURIComponent(query)}`,
-          timeoutMs: 6500,
+          timeoutMs: 7000,
         });
         if (res && Array.isArray(res.elements)) return res.elements;
       } catch {}
@@ -3976,11 +4052,13 @@ async function fetchOsmDirectoryAround(lat, lng, radiusKm = 25, locCtx = {}) {
   const photonQueries = customGeoFetcher
     ? []
     : [
-        `q=beauty+parlour&osm_tag=shop:beauty&osm_tag=shop:hairdresser&osm_tag=amenity:beauty_salon`,
+        `q=beauty+parlour`,
+        `q=hair+salon`,
+        `q=barber`,
         `q=salon&osm_tag=shop:hairdresser&osm_tag=shop:beauty`,
         `q=saloon&osm_tag=shop:hairdresser&osm_tag=shop:beauty`,
         `q=parlour&osm_tag=shop:beauty&osm_tag=shop:hairdresser`,
-        `q=hair&osm_tag=shop:hairdresser`,
+        `q=beauty&osm_tag=shop:beauty&osm_tag=amenity:beauty_salon`,
       ];
 
   const photonPromises = photonQueries.map((pq) =>
@@ -4132,7 +4210,10 @@ async function fetchOsmDirectoryAround(lat, lng, radiusKm = 25, locCtx = {}) {
   }
   listings.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
   const out = { ok: listings.length > 0, listings: listings.slice(0, 40) };
-  geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: out });
+  if (listings.length > 0) {
+    if (geoCache.size > 1000) geoCache.clear();
+    geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: out });
+  }
   return out;
 }
 

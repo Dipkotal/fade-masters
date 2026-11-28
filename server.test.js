@@ -951,6 +951,58 @@ test("Free cloud backup sync pushes valid SQLite snapshot and restores cleanly o
   }
 });
 
+test("Reverse geocoding resolves full Indian location via Photon & BigDataCloud when Nominatim fails", async () => {
+  setGeoFetcher(async (url) => {
+    const u = String(url);
+    if (u.includes("nominatim.openstreetmap.org/reverse")) {
+      throw new Error("HTTP 429 Too Many Requests");
+    }
+    if (u.includes("photon.komoot.io/reverse")) {
+      return {
+        type: "FeatureCollection",
+        features: [
+          {
+            properties: {
+              name: "Raina Road",
+              city: "Jamalpur",
+              county: "Purba Bardhaman",
+              state: "West Bengal",
+              postcode: "713408",
+            },
+          },
+        ],
+      };
+    }
+    if (u.includes("bigdatacloud.net")) {
+      return {
+        city: "Jamalpur",
+        locality: "Jamalpur",
+        principalSubdivision: "West Bengal",
+      };
+    }
+    if (u.includes("api.postalpincode.in/pincode/713408")) {
+      return [
+        {
+          Status: "Success",
+          PostOffice: [{ Name: "Jamalpur Bazar", Block: "Jamalpur", District: "Purba Bardhaman", State: "West Bengal" }],
+        },
+      ];
+    }
+    return null;
+  });
+  try {
+    const rev = await json(await request("/api/location/reverse?lat=23.07645&lng=87.98649"));
+    assert.equal(rev.location.pincode, "713408");
+    assert.equal(rev.location.state, "West Bengal");
+    assert.equal(rev.location.city, "Jamalpur");
+    assert.match(rev.location.fullAddress, /Jamalpur/);
+    assert.match(rev.location.fullAddress, /713408/);
+    assert.ok(rev.location.postOffices.includes("Jamalpur Bazar"));
+  } finally {
+    setGeoFetcher(null);
+  }
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);

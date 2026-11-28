@@ -3498,75 +3498,111 @@
   function requestCurrentLocation(fromLogin = false) {
     if (fromLogin && (loginRole !== "customer" || currentUser)) return;
     if (!window.isSecureContext || !navigator.geolocation) {
-      const msg = "Location unavailable in this context. Choose a state or search any 6-digit pincode.";
+      const msg = "Location unavailable here. Choose a state or enter any 6-digit Indian pincode.";
       if (fromLogin) updateLoginLocationStatus(msg, "error");
       else showToast(msg);
       return;
     }
-    if (fromLogin) updateLoginLocationStatus("Capturing full GPS location & address…", "loading");
+    if (fromLogin) updateLoginLocationStatus("Capturing GPS location & address…", "loading");
     else showToast("Capturing GPS location & full address…");
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const lat = position.coords.latitude;
-        const lng = position.coords.longitude;
-        const accuracyMeters = Number.isFinite(position.coords.accuracy)
-          ? Math.round(position.coords.accuracy)
-          : null;
-        locationCoordinates = { latitude: lat, longitude: lng, accuracyMeters };
-        nearbyShopIds = null;
-        placesResults = [];
-        try {
-          const rev = await apiRequest(`/api/location/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
-          capturedLocation = {
-            ...(rev.location || {}),
-            lat,
-            lng,
-            accuracyMeters,
-          };
-          if (capturedLocation.pincode) pincodeQuery = capturedLocation.pincode;
-          if (capturedLocation.state && indiaRegions.includes(capturedLocation.state)) {
-            stateFilter = capturedLocation.state;
-          }
-        } catch {
-          capturedLocation = {
-            fullAddress: `GPS coordinates (${lat.toFixed(5)}, ${lng.toFixed(5)})`,
-            lat,
-            lng,
-            accuracyMeters,
-            source: "browser-gps",
-          };
+    const onSuccess = async (position) => {
+      const lat = position.coords.latitude;
+      const lng = position.coords.longitude;
+      const accuracyMeters = Number.isFinite(position.coords.accuracy)
+        ? Math.round(position.coords.accuracy)
+        : null;
+      locationCoordinates = { latitude: lat, longitude: lng, accuracyMeters };
+      nearbyShopIds = null;
+      placesResults = [];
+      capturedLocation = {
+        fullAddress: `GPS coordinates (${lat.toFixed(5)}, ${lng.toFixed(5)}) — resolving address…`,
+        lat,
+        lng,
+        accuracyMeters,
+        source: "browser-gps",
+      };
+      updateTopbarLocationPill();
+      const helperEl = document.getElementById("location-helper");
+      if (helperEl) helperEl.textContent = `📍 GPS (${lat.toFixed(4)}, ${lng.toFixed(4)}) — fetching full address…`;
+
+      try {
+        const rev = await apiRequest(`/api/location/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
+        capturedLocation = {
+          ...(rev.location || {}),
+          lat,
+          lng,
+          accuracyMeters,
+        };
+        if (capturedLocation.pincode) pincodeQuery = capturedLocation.pincode;
+        if (capturedLocation.state && indiaRegions.includes(capturedLocation.state)) {
+          stateFilter = capturedLocation.state;
         }
-        saveLocationPrefs();
-        updateTopbarLocationPill();
-        if (fromLogin && authScreenOpen && !currentUser) {
-          const acc = accuracyMeters ? ` ±${accuracyMeters}m` : "";
-          updateLoginLocationStatus(
-            `Captured location: ${capturedLocation.fullAddress} (${lat.toFixed(5)}, ${lng.toFixed(5)}${acc}).`,
-            "success",
+      } catch {
+        capturedLocation = {
+          fullAddress: `GPS coordinates (${lat.toFixed(5)}, ${lng.toFixed(5)})`,
+          lat,
+          lng,
+          accuracyMeters,
+          source: "browser-gps",
+        };
+      }
+      saveLocationPrefs();
+      updateTopbarLocationPill();
+      if (fromLogin && authScreenOpen && !currentUser) {
+        const acc = accuracyMeters ? ` ±${accuracyMeters}m` : "";
+        updateLoginLocationStatus(
+          `Captured location: ${capturedLocation.fullAddress} (${lat.toFixed(5)}, ${lng.toFixed(5)}${acc}).`,
+          "success",
+        );
+        await loadDirectoryListings().catch(() => {});
+        return;
+      }
+      if (!currentUser || currentUser === "customer") {
+        try {
+          const [nearby] = await Promise.all([loadNearbyShops(), loadDirectoryListings()]);
+          discoveryFilters.sort = "distance";
+          renderShops();
+          const placeLabel =
+            capturedLocation.city ||
+            capturedLocation.area ||
+            capturedLocation.district ||
+            `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+          showToast(
+            `GPS Captured: ${placeLabel}${capturedLocation.pincode ? ` · PIN ${capturedLocation.pincode}` : ""} · ${nearby.shops.length + directoryListings.length} listings nearby`,
           );
-          await loadDirectoryListings().catch(() => {});
+        } catch (err) {
+          renderShops();
+          showToast(err.message);
+        }
+      }
+    };
+
+    const showGeoError = (err) => {
+      const msg =
+        err?.code === 1
+          ? "Location permission denied. Allow location in browser settings or enter any 6-digit Indian pincode."
+          : err?.code === 3
+            ? "GPS signal timed out. Try again or enter your 6-digit Indian pincode."
+            : "Device location unavailable. Enable GPS/Location or enter any 6-digit Indian pincode.";
+      if (fromLogin) updateLoginLocationStatus(msg, "error");
+      else showToast(msg);
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      onSuccess,
+      (err) => {
+        if (err && (err.code === 2 || err.code === 3)) {
+          navigator.geolocation.getCurrentPosition(onSuccess, showGeoError, {
+            enableHighAccuracy: false,
+            timeout: 12000,
+            maximumAge: 300000,
+          });
           return;
         }
-        if (!currentUser || currentUser === "customer") {
-          try {
-            const [nearby] = await Promise.all([loadNearbyShops(), loadDirectoryListings()]);
-            discoveryFilters.sort = "distance";
-            renderShops();
-            showToast(
-              `GPS Captured: ${capturedLocation.city || capturedLocation.area || "Location"} ${capturedLocation.pincode || ""} · ${nearby.shops.length} registered & ${directoryListings.length} directory listings`,
-            );
-          } catch (err) {
-            showToast(err.message);
-          }
-        }
+        showGeoError(err);
       },
-      () => {
-        const msg = "Location permission denied. Search by state or any 6-digit Indian pincode instead.";
-        if (fromLogin) updateLoginLocationStatus(msg, "error");
-        else showToast(msg);
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
     );
   }
 
