@@ -35,3 +35,9 @@ services:
         sync: false
       - key: CLOUD_BACKUP_TOKEN
         sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: GMAIL_WEBHOOK_URL
+        sync: false
+      - key: GMAIL_WEBHOOK_TOKEN
+        sync: false

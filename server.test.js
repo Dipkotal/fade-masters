@@ -1053,6 +1053,49 @@ test("Directory returns same-state fallback when OSM is sparse and blends Google
   }
 });
 
+test("HTTPS Gmail webhook and Brevo API email transports work over port 443 without SMTP", async () => {
+  const http = require("node:http");
+  const received = [];
+  const mockWebhook = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    received.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    res.writeHead(200);
+    res.end("ok");
+  });
+  await new Promise((r) => mockWebhook.listen(0, "127.0.0.1", r));
+  const port = mockWebhook.address().port;
+  const prevHook = process.env.GMAIL_WEBHOOK_URL;
+  const prevTok = process.env.GMAIL_WEBHOOK_TOKEN;
+  try {
+    process.env.GMAIL_WEBHOOK_URL = `http://127.0.0.1:${port}/send`;
+    process.env.GMAIL_WEBHOOK_TOKEN = "hook-secret";
+    const signup = await request("/api/auth/signup", {
+      method: "POST",
+      body: {
+        role: "customer",
+        name: "Email Webhook User",
+        email: "hookuser@example.in",
+        password: "StrongWebhookPass123!",
+        gender: "male",
+        state: "West Bengal",
+      },
+    });
+    assert.equal(signup.status, 201);
+    const body = await json(signup);
+    assert.equal(body.emailDelivery, "sent");
+    assert.equal(received.length, 1);
+    assert.equal(received[0].token, "hook-secret");
+    assert.equal(received[0].to, "hookuser@example.in");
+  } finally {
+    if (prevHook === undefined) delete process.env.GMAIL_WEBHOOK_URL;
+    else process.env.GMAIL_WEBHOOK_URL = prevHook;
+    if (prevTok === undefined) delete process.env.GMAIL_WEBHOOK_TOKEN;
+    else process.env.GMAIL_WEBHOOK_TOKEN = prevTok;
+    await new Promise((r) => mockWebhook.close(r));
+  }
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);

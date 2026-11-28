@@ -934,7 +934,15 @@ function getSmtpConfig() {
   const host = String(process.env.SMTP_HOST || "smtp.gmail.com").trim();
   const port = Number(process.env.SMTP_PORT) || 465;
   const fromName = String(process.env.GMAIL_FROM_NAME || "Fade Masters").trim();
-  return { user, pass, host, port, fromName, configured: Boolean(user && pass) };
+  const brevoKey = String(process.env.BREVO_API_KEY || "").trim();
+  const webhookUrl = String(process.env.GMAIL_WEBHOOK_URL || "").trim();
+  const webhookToken = String(process.env.GMAIL_WEBHOOK_TOKEN || "").trim();
+  const configured = Boolean(
+    (brevoKey && user) ||
+      webhookUrl ||
+      (user && pass),
+  );
+  return { user, pass, host, port, fromName, brevoKey, webhookUrl, webhookToken, configured };
 }
 
 function isMailerConfigured() {
@@ -1071,6 +1079,50 @@ function wrapEmailHtml(title, bodyHtml) {
   </body></html>`;
 }
 
+async function sendBrevoMail({ brevoKey, user, fromName, to, subject, text, html }) {
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "api-key": brevoKey,
+    },
+    body: JSON.stringify({
+      sender: { name: fromName || "Fade Masters", email: user },
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+      htmlContent: html,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Brevo API error (${res.status}): ${errText.slice(0, 160)}`);
+  }
+}
+
+async function sendWebhookMail({ webhookUrl, webhookToken, fromName, to, subject, text, html }) {
+  const res = await fetch(webhookUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    redirect: "follow",
+    body: JSON.stringify({
+      token: webhookToken,
+      fromName: fromName || "Fade Masters",
+      to,
+      subject,
+      text,
+      html,
+    }),
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Gmail webhook error (${res.status}): ${errText.slice(0, 160)}`);
+  }
+}
+
 async function deliverEmail({ to, subject, kind, text, html, sensitive = false }) {
   const id = randomId("mail");
   const cfg = getSmtpConfig();
@@ -1104,13 +1156,19 @@ async function deliverEmail({ to, subject, kind, text, html, sensitive = false }
   }
 
   try {
-    await sendSmtpMail({ ...cfg, to, subject, text, html });
+    if (cfg.brevoKey && cfg.user) {
+      await sendBrevoMail({ ...cfg, to, subject, text, html });
+    } else if (cfg.webhookUrl) {
+      await sendWebhookMail({ ...cfg, to, subject, text, html });
+    } else {
+      await sendSmtpMail({ ...cfg, to, subject, text, html });
+    }
     db.prepare(
       "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
     ).run(id, to, subject, kind, "sent", "", preview, nowIso());
     return { status: "sent", configured: true };
   } catch (err) {
-    console.error(`[Fade Masters SMTP Error] To: ${to} ->`, err.message);
+    console.error(`[Fade Masters Mail Error] To: ${to} ->`, err.message);
     db.prepare(
       "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
     ).run(id, to, subject, kind, "failed", String(err.message || err), preview, nowIso());
@@ -4904,8 +4962,12 @@ async function apiRoute(req, res, url) {
         delivery === "sent"
           ? "If an account matches, a 6-digit reset code was emailed to your Gmail."
           : delivery === "failed"
-            ? "Could not connect to Gmail SMTP. Check GMAIL_USER and GMAIL_APP_PASSWORD in fade-masters-project/.env."
-            : "Gmail SMTP not configured yet — open fade-masters-project/.env and add your GMAIL_USER and 16-character Google App Password (GMAIL_APP_PASSWORD).",
+            ? process.env.NODE_ENV === "production"
+              ? "Email delivery is temporarily unavailable right now. Please try again later."
+              : "Could not deliver reset email. Check Gmail / Brevo / Webhook credentials in .env."
+            : process.env.NODE_ENV === "production"
+              ? "Email verification is not enabled on this server yet."
+              : "Email delivery not configured yet — add GMAIL_USER + GMAIL_APP_PASSWORD (or BREVO_API_KEY / GMAIL_WEBHOOK_URL) in .env.",
     });
   }
   if (route === "POST /api/auth/reset-password") {
