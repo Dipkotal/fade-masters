@@ -274,17 +274,7 @@
   }
 
   function initLanguageSwitchers() {
-    const i18n = window.FM_I18N;
-    if (!i18n) return;
-    const current = i18n.getLanguage();
-    const opts = i18n.LANGUAGES
-      .map((l) => `<option value="${escapeHtml(l.code)}" ${l.code === current ? "selected" : ""}>🌐 ${escapeHtml(l.native)} (${escapeHtml(l.label)})</option>`)
-      .join("");
-    document.querySelectorAll("select[data-lang-switcher]").forEach((sel) => {
-      sel.innerHTML = opts;
-      sel.value = current;
-    });
-    i18n.applyDomTranslations();
+    window.FM_I18N?.applyDomTranslations();
   }
 
   function saveLocationPrefs() {
@@ -1002,7 +992,9 @@
       : currentUser === "customer"
         ? initials(state.customer.name) || "FM"
         : signedInBarber?.initials || "FM";
-    document.getElementById("session-role").textContent = signedIn ? currentRoleLabel() : "Guest browsing";
+    document.getElementById("session-role").textContent = signedIn
+      ? currentRoleLabel()
+      : tr("topbar.guestBrowsing", "Guest browsing");
 
     document.getElementById("account-button").hidden = currentUser !== "customer";
     document.getElementById("security-button").hidden = !signedIn;
@@ -1017,7 +1009,7 @@
     if (mobileBookingsBtn) mobileBookingsBtn.hidden = !browseMode;
     if (mobileAccountLabel) {
       mobileAccountLabel.textContent = !signedIn
-        ? "Sign in"
+        ? tr("topbar.signIn", "Sign in")
         : currentUser === "customer"
           ? "Profile"
           : "Dashboard";
@@ -2189,23 +2181,23 @@
 
       <div class="filter-bar">
         <div class="filter-chips">
-          <button class="filter-chip ${discoveryFilters.maxDistanceKm === 5 ? "active" : ""}" type="button" data-filter-chip="dist5">Within 5 km</button>
-          <button class="filter-chip ${discoveryFilters.maxDistanceKm === 15 ? "active" : ""}" type="button" data-filter-chip="dist15">Within 15 km</button>
-          <button class="filter-chip ${discoveryFilters.verifiedPhoneOnly ? "active" : ""}" type="button" data-filter-chip="verifiedPhone">Verified Phone</button>
-          <button class="filter-chip ${discoveryFilters.specialtyChip === "bridal" ? "active" : ""}" type="button" data-filter-chip="bridal">Bridal &amp; Glow</button>
-          <button class="filter-chip ${discoveryFilters.specialtyChip === "fade" ? "active" : ""}" type="button" data-filter-chip="fade">Fade &amp; Beard</button>
-          <button class="filter-chip ${discoveryFilters.openNow ? "active" : ""}" type="button" data-filter-chip="openNow">Open now</button>
+          <button class="filter-chip ${discoveryFilters.maxDistanceKm === 5 ? "active" : ""}" type="button" data-filter-chip="dist5">${escapeHtml(tr("filter.dist5", "Within 5 km"))}</button>
+          <button class="filter-chip ${discoveryFilters.maxDistanceKm === 15 ? "active" : ""}" type="button" data-filter-chip="dist15">${escapeHtml(tr("filter.dist15", "Within 15 km"))}</button>
+          <button class="filter-chip ${discoveryFilters.verifiedPhoneOnly ? "active" : ""}" type="button" data-filter-chip="verifiedPhone">${escapeHtml(tr("filter.verifiedPhone", "Verified Phone"))}</button>
+          <button class="filter-chip ${discoveryFilters.specialtyChip === "bridal" ? "active" : ""}" type="button" data-filter-chip="bridal">${escapeHtml(tr("filter.bridal", "Bridal & Glow"))}</button>
+          <button class="filter-chip ${discoveryFilters.specialtyChip === "fade" ? "active" : ""}" type="button" data-filter-chip="fade">${escapeHtml(tr("filter.fade", "Fade & Beard"))}</button>
+          <button class="filter-chip ${discoveryFilters.openNow ? "active" : ""}" type="button" data-filter-chip="openNow">${escapeHtml(tr("filter.openNow", "Open now"))}</button>
           <button class="filter-chip ${discoveryFilters.minRating === 4 ? "active" : ""}" type="button" data-filter-chip="rating4">★ 4.0+</button>
-          <button class="filter-chip ${discoveryFilters.offersOnly ? "active" : ""}" type="button" data-filter-chip="offersOnly">Offers</button>
-          <button class="filter-chip ${discoveryFilters.maxPrice === 300 ? "active" : ""}" type="button" data-filter-chip="under300">Under ₹300</button>
-          <button class="filter-chip ${discoveryFilters.favoritesOnly ? "active" : ""}" type="button" data-filter-chip="favoritesOnly">Saved ♥</button>
+          <button class="filter-chip ${discoveryFilters.offersOnly ? "active" : ""}" type="button" data-filter-chip="offersOnly">${escapeHtml(tr("filter.offers", "Offers"))}</button>
+          <button class="filter-chip ${discoveryFilters.maxPrice === 300 ? "active" : ""}" type="button" data-filter-chip="under300">${escapeHtml(tr("filter.under300", "Under ₹300"))}</button>
+          <button class="filter-chip ${discoveryFilters.favoritesOnly ? "active" : ""}" type="button" data-filter-chip="favoritesOnly">${escapeHtml(tr("filter.saved", "Saved ♥"))}</button>
         </div>
         <div class="filter-right">
           <select id="discovery-sort" aria-label="Sort salons">
-            <option value="recommended" ${discoveryFilters.sort === "recommended" ? "selected" : ""}>Sort: Recommended</option>
-            <option value="rating" ${discoveryFilters.sort === "rating" ? "selected" : ""}>Sort: Top Rated</option>
-            <option value="price_asc" ${discoveryFilters.sort === "price_asc" ? "selected" : ""}>Sort: Price Low → High</option>
-            <option value="distance" ${discoveryFilters.sort === "distance" ? "selected" : ""}>Sort: Nearest</option>
+            <option value="recommended" ${discoveryFilters.sort === "recommended" ? "selected" : ""}>${escapeHtml(tr("sort.recommended", "Sort: Recommended"))}</option>
+            <option value="rating" ${discoveryFilters.sort === "rating" ? "selected" : ""}>${escapeHtml(tr("sort.rating", "Sort: Top Rated"))}</option>
+            <option value="price_asc" ${discoveryFilters.sort === "price_asc" ? "selected" : ""}>${escapeHtml(tr("sort.priceAsc", "Sort: Price Low → High"))}</option>
+            <option value="distance" ${discoveryFilters.sort === "distance" ? "selected" : ""}>${escapeHtml(tr("sort.distance", "Sort: Nearest"))}</option>
           </select>
         </div>
       </div>
@@ -4003,9 +3995,6 @@
     } else if (event.target.id === "discovery-sort" && (!currentUser || currentUser === "customer")) {
       discoveryFilters.sort = event.target.value;
       renderShops();
-    } else if (event.target.matches("select[data-lang-switcher]")) {
-      window.FM_I18N?.setLanguage(event.target.value);
-      render();
     } else if (event.target.id === "booking-shop") {
       bookingCart = { shopId: event.target.value, serviceIds: [], promoCode: "" };
       updateBookingOptions("", "");
@@ -4035,6 +4024,18 @@
   document.addEventListener("click", async (event) => {
     const roleMenu = document.getElementById("role-menu");
     if (roleMenu?.open && !event.target.closest("#role-menu")) roleMenu.open = false;
+
+    const langPickBtn = event.target.closest("[data-set-lang]");
+    if (langPickBtn) {
+      window.FM_I18N?.setLanguage(langPickBtn.dataset.setLang);
+      render();
+      return;
+    }
+
+    const activePicker = event.target.closest("details[data-lang-picker]");
+    document.querySelectorAll("details[data-lang-picker][open]").forEach((el) => {
+      if (el !== activePicker) el.open = false;
+    });
 
     const notifDrawer = document.getElementById("notif-drawer");
     if (notifDrawer && !notifDrawer.hidden && !event.target.closest(".notif-wrap")) {

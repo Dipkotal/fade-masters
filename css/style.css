@@ -1341,16 +1341,23 @@ h1 {
 }
 .login-card .brand-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 10px 12px;
+}
+.login-card .brand-row .login-brand {
+  flex: 1 1 auto;
+  min-width: 170px;
 }
 .role-menu {
   position: relative;
+  flex: 0 0 auto;
 }
 .role-menu > summary {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   place-items: center;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1358,7 +1365,9 @@ h1 {
   background: #fff;
   cursor: pointer;
   list-style: none;
-  font-size: 22px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
 }
 .role-menu > summary::-webkit-details-marker {
   display: none;
@@ -3602,11 +3611,15 @@ button:active {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 .back-browse-btn {
   min-height: 36px;
   padding: 0 12px;
   font-size: 11px;
+  white-space: nowrap;
 }
 .market-hero {
   position: relative;
@@ -4951,16 +4964,120 @@ html[data-theme="dark"] .badge-pending-review {
   background: rgba(245, 158, 11, 0.2);
   color: #fcd34d;
 }
-.lang-select {
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid #dedad0;
+.lang-picker {
+  position: relative;
+  flex: 0 0 auto;
+}
+.lang-pill {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--paper);
   color: var(--ink);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  list-style: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.lang-pill::-webkit-details-marker {
+  display: none;
+}
+.lang-pill:hover {
+  border-color: #c59b27;
+}
+.lang-globe {
+  width: 15px;
+  height: 15px;
+  color: #c59b27;
+  flex-shrink: 0;
+}
+.lang-caret {
+  width: 13px;
+  height: 13px;
+  opacity: 0.7;
+  flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+.lang-picker[open] .lang-caret {
+  transform: rotate(180deg);
+}
+.lang-popover {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(336px, calc(100vw - 24px));
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.18);
+}
+.lang-popover-head {
+  padding: 4px 6px 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+  color: #6b7280;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.lang-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.lang-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #f8f7f3;
+  color: var(--ink);
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.lang-option:hover {
+  border-color: rgba(197, 155, 39, 0.45);
+  background: #f3efe4;
+}
+.lang-option.active {
+  border-color: #c59b27;
+  background: rgba(197, 155, 39, 0.13);
+}
+.lang-option-top {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 13px;
+}
+.lang-check {
+  color: #c59b27;
+  font-weight: 800;
+  font-size: 12px;
+}
+.lang-option-sub {
+  color: #6b7280;
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 .squad-badge {
   display: inline-flex;
@@ -4973,10 +5090,32 @@ html[data-theme="dark"] .badge-pending-review {
   font-size: 11px;
   font-weight: 700;
 }
-html[data-theme="dark"] .lang-select {
-  background: #1c1c21;
-  border-color: #34343f;
+html[data-theme="dark"] .lang-pill {
+  background: var(--surface-soft);
+  border-color: var(--line);
   color: #f4f1ea;
+}
+html[data-theme="dark"] .lang-popover {
+  background: #17181d;
+  border-color: #2f313b;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.52);
+}
+html[data-theme="dark"] .lang-popover-head {
+  color: #a1a1aa;
+}
+html[data-theme="dark"] .lang-option {
+  background: #20222a;
+  color: #f4f1ea;
+}
+html[data-theme="dark"] .lang-option:hover {
+  background: #282a34;
+}
+html[data-theme="dark"] .lang-option.active {
+  background: rgba(232, 198, 104, 0.16);
+  border-color: #e8c668;
+}
+html[data-theme="dark"] .lang-option-sub {
+  color: #a1a1aa;
 }
 html[data-theme="dark"] .squad-badge {
   background: rgba(232, 198, 104, 0.16);

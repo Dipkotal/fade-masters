@@ -81,7 +81,7 @@
               ></a
             >
             <div class="login-card-controls">
-              <select class="lang-select" id="login-language-select" data-lang-switcher aria-label="Language"></select>
+              <details class="lang-picker" id="login-language-picker" data-lang-picker></details>
               <button class="button-secondary back-browse-btn" id="back-to-browse-btn" type="button" data-i18n="auth.browseSalons">
                 ← Browse salons
               </button>
@@ -89,9 +89,7 @@
               <summary
                 aria-label="Other sign-in options"
                 title="Other sign-in options"
-              >
-                ⋯
-              </summary>
+              ><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/></svg></summary>
               <div class="role-menu-options">
                 <button
                   class="login-role"
@@ -130,6 +128,7 @@
             <button
               class="button-secondary"
               data-login-locate
+              data-i18n="auth.findLocation"
               type="button"
               aria-describedby="login-location-status"
             >
@@ -251,7 +250,7 @@
               />
             </div>
             <div class="field">
-              <label for="login-email" id="login-identity-label">Email</label
+              <label for="login-email" id="login-identity-label" data-i18n="auth.email">Email</label
               ><input
                 id="login-email"
                 name="email"
@@ -263,7 +262,7 @@
               />
             </div>
             <div class="field">
-              <label for="login-password">Password</label>
+              <label for="login-password" data-i18n="auth.password">Password</label>
               <div class="password-control">
                 <input
                   id="login-password"
@@ -291,14 +290,14 @@
               </button>
             </div>
             <div class="login-help-row" id="customer-login-help">
-              <button class="text-button" id="forgot-password" type="button">
+              <button class="text-button" id="forgot-password" type="button" data-i18n="auth.forgotPassword">
                 Forgot password?</button
-              ><span class="login-auth-hint" id="customer-auth-hint"
+              ><span class="login-auth-hint" id="customer-auth-hint" data-i18n="auth.customerHint"
                 >Customer accounts only</span
               >
             </div>
             <p class="login-error" id="login-error" role="alert"></p>
-            <button class="button-primary" type="submit">
+            <button class="button-primary" type="submit" data-i18n="auth.continueCustomer">
               Continue as customer
             </button>
           </form>
@@ -470,7 +469,7 @@
             <span aria-hidden="true">▾</span>
           </button>
           <div class="top-actions">
-            <select class="lang-select" id="topbar-language-select" data-lang-switcher aria-label="Language"></select>
+            <details class="lang-picker" id="topbar-language-picker" data-lang-picker></details>
             <button
               class="cmdk-trigger"
               id="cmdk-button"
@@ -561,13 +560,13 @@
                 />
               </svg>
             </button>
-            <button class="button-quiet" id="partner-login-button" type="button">
+            <button class="button-quiet" id="partner-login-button" type="button" data-i18n="topbar.partner">
               Partner / Barber
             </button>
-            <button class="button-primary" id="signin-cta-button" type="button">
+            <button class="button-primary" id="signin-cta-button" type="button" data-i18n="topbar.signInJoin">
               Sign in / Join
             </button>
-            <button class="button-secondary" id="logout-button" type="button">
+            <button class="button-secondary" id="logout-button" type="button" data-i18n="topbar.signOut">
               Sign out
             </button>
           </div>
@@ -576,15 +575,15 @@
         <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Quick navigation">
           <button class="mobile-nav-btn active" type="button" data-view="shops">
             <svg viewBox="0 0 24 24" fill="none"><path d="M3 10.5 12 4l9 6.5V20H3v-9.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20v-6h6v6" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-            <span>Explore</span>
+            <span data-i18n="nav.explore">Explore</span>
           </button>
           <button class="mobile-nav-btn" type="button" data-view="facilities">
             <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/></svg>
-            <span>Men &amp; Women</span>
+            <span data-i18n="nav.facilities">Men &amp; Women</span>
           </button>
           <button class="mobile-nav-btn" type="button" data-view="customer" id="mobile-bookings-btn">
             <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 3v4m8-4v4M4 9.5h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-            <span>Bookings</span>
+            <span data-i18n="mobile.bookings">Bookings</span>
           </button>
           <button class="mobile-nav-btn" type="button" id="mobile-account-btn">
             <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -615,8 +614,8 @@
       <form class="modal modal-wide" id="booking-form">
         <div class="modal-header">
           <div>
-            <h2>Checkout your visit.</h2>
-            <p>Review selected services, apply offers, and lock your chair slot.</p>
+            <h2 data-i18n="checkout.title">Checkout your visit.</h2>
+            <p data-i18n="checkout.sub">Review selected services, apply offers, and lock your chair slot.</p>
           </div>
           <button
             class="close-button"
@@ -629,7 +628,7 @@
         </div>
         <div class="form-grid">
           <div class="field full">
-            <label for="booking-shop">Salon / Barber shop</label
+            <label for="booking-shop" data-i18n="checkout.shop">Salon / Barber shop</label
             ><select id="booking-shop" name="shop" required></select>
           </div>
           <div class="field full">
@@ -669,15 +668,15 @@
             </select>
           </div>
           <div class="field">
-            <label for="booking-barber">Choose your barber</label
+            <label for="booking-barber" data-i18n="checkout.barber">Choose your barber</label
             ><select id="booking-barber" name="barber" required></select>
           </div>
           <div class="field">
-            <label for="booking-date">Date</label
+            <label for="booking-date" data-i18n="checkout.date">Date</label
             ><input id="booking-date" name="date" type="date" required />
           </div>
           <div class="field full">
-            <label for="booking-time">Available time slots</label>
+            <label for="booking-time" data-i18n="checkout.slots">Available time slots</label>
             <div class="slot-chips" id="booking-slot-chips"></div>
             <select id="booking-time" name="time" required hidden></select>
           </div>
