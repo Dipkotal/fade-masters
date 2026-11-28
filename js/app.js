@@ -1688,7 +1688,13 @@
     const phoneLabel = item.phone ? `<span>📞 ${escapeHtml(item.phone)}</span>` : "";
     const sourceBadge = item.source === "community"
       ? `<span class="dir-community-pill">✓ Added Local</span>`
-      : `<span>${item.source === "openstreetmap" ? "Local Area" : "India Directory"}</span>`;
+      : `<span>${
+          item.source === "google_places"
+            ? "Google Maps"
+            : item.source === "openstreetmap"
+              ? "Local Area"
+              : "India Directory"
+        }</span>`;
     const dirUrl = shortestDirectionsUrl(item.lat, item.lng, item.mapsUrl, `${item.name} ${item.address}`);
     const ratingData = ratingForDirectoryItem(item);
     const hasRating = Boolean(ratingData && ratingData.count > 0);
@@ -1861,13 +1867,25 @@
     }
   }
 
+  function googleMapsNearbySalonsUrl() {
+    const refLat = locationCoordinates?.latitude ?? capturedLocation?.lat ?? null;
+    const refLng = locationCoordinates?.longitude ?? capturedLocation?.lng ?? null;
+    if (Number.isFinite(Number(refLat)) && Number.isFinite(Number(refLng))) {
+      return `https://www.google.com/maps/search/salons+and+beauty+parlours/@${Number(refLat)},${Number(refLng)},14z`;
+    }
+    const q = [capturedLocation?.area, capturedLocation?.city, capturedLocation?.pincode, "India"]
+      .filter(Boolean)
+      .join(" ");
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`salons and beauty parlours near ${q || "India"}`)}`;
+  }
+
   function renderDirectoryCardsMarkup(registeredResults = visibleShops()) {
     if (directoryMeta.loading && !registeredResults.length) {
       return `<div class="empty-search">Loading nearby salons &amp; Women's Beauty Parlours near you…</div>`;
     }
     const items = unifiedNearbyItems(registeredResults);
     if (!items.length) {
-      return `<div class="empty-search"><strong>No salons or beauty parlours match this filter yet.</strong><br>Missing your neighborhood shop? Add it cleanly in 10 seconds so everyone in this pincode can discover it!<div class="empty-launch-actions" style="margin-top:10px"><button class="button-primary" type="button" data-open-add-missing>＋ Add Missing Local Salon / Parlour</button></div></div>`;
+      return `<div class="empty-search"><strong>No salons or beauty parlours match this filter yet.</strong><br>Missing your neighborhood shop? Add it cleanly in 10 seconds so everyone in this pincode can discover it!<div class="empty-launch-actions" style="margin-top:10px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="button-primary" type="button" data-open-add-missing>＋ Add Missing Local Salon / Parlour</button><a class="button-quiet" href="${escapeHtml(googleMapsNearbySalonsUrl())}" target="_blank" rel="noopener noreferrer">Open 5 km in Google Maps ↗</a></div></div>`;
     }
     return `<div class="unified-results-list">${items
       .map((entry) => (entry.kind === "registered" ? shopCard(entry.item) : directoryCard(entry.item)))
@@ -1878,20 +1896,32 @@
     const unified = unifiedNearbyItems(registeredResults);
     const regCount = unified.filter((i) => i.kind === "registered").length;
     const dirCount = unified.filter((i) => i.kind === "directory").length;
+    const within5KmCount = unified.filter((i) => i.dist !== null && i.dist <= 5).length;
     const sourceCopy = capturedLocation || locationCoordinates
       ? `Sorted strictly nearest-first within ${discoveryFilters.maxDistanceKm || 25} km (${regCount} Registered · ${dirCount} Nearby Local Listings).`
       : `Sorted across India (${regCount} Registered · Book Online, ${dirCount} Local Directory · Listing Only). Share GPS or enter any 6-digit pincode.`;
+    const hasLoc = Boolean(capturedLocation || locationCoordinates);
+    const areaTitle = capturedLocation?.area || capturedLocation?.city || (capturedLocation?.pincode ? `PIN ${capturedLocation.pincode}` : "your 5 km area");
     const launchStrip =
-      shops.length === 0
+      hasLoc && within5KmCount === 0
         ? `<div class="launch-strip">
-            <span><strong>Local shop missing in your town/pincode?</strong> Add any salon or beauty parlour below, or register your own studio free.</span>
+            <span><strong>0 shops mapped within 5 km of ${escapeHtml(areaTitle)} yet.</strong> Free open maps mostly cover major towns (20+ km). Add any local shop in 10 sec or open Google Maps for all 5 km shops:</span>
             <div class="launch-strip-actions">
-              <button class="button-secondary" type="button" data-open-add-missing>＋ Add Missing Salon / Parlour</button>
-              ${demoSeedEnabled ? `<button class="button-quiet" type="button" data-seed-demo>Load sample demos</button>` : ""}
-              <button class="button-primary" type="button" data-open-auth-owner>List your salon →</button>
+              <button class="button-primary" type="button" data-open-add-missing>＋ Add Local 5 km Shop</button>
+              <a class="button-secondary" href="${escapeHtml(googleMapsNearbySalonsUrl())}" target="_blank" rel="noopener noreferrer">View 5 km on Google Maps ↗</a>
+              ${demoSeedEnabled && shops.length === 0 ? `<button class="button-quiet" type="button" data-seed-demo>Load sample demos</button>` : ""}
             </div>
           </div>`
-        : "";
+        : shops.length === 0
+          ? `<div class="launch-strip">
+              <span><strong>Local shop missing in your town/pincode?</strong> Add any salon or beauty parlour below, or register your own studio free.</span>
+              <div class="launch-strip-actions">
+                <button class="button-secondary" type="button" data-open-add-missing>＋ Add Missing Salon / Parlour</button>
+                ${demoSeedEnabled ? `<button class="button-quiet" type="button" data-seed-demo>Load sample demos</button>` : ""}
+                <button class="button-primary" type="button" data-open-auth-owner>List your salon →</button>
+              </div>
+            </div>`
+          : "";
 
     return `<section class="directory-section" id="directory-section">
       <div class="discovery-summary">

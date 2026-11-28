@@ -3586,6 +3586,89 @@ async function placesSearch(url) {
   };
 }
 
+async function fetchGooglePlacesAround(lat, lng, radiusKm = 15, locCtx = {}) {
+  const key = String(process.env.GOOGLE_MAPS_API_KEY || "").trim();
+  if (!key || !Number.isFinite(lat) || !Number.isFinite(lng)) return [];
+  const cacheKey = `gplaces:${lat.toFixed(2)},${lng.toFixed(2)},${radiusKm}`;
+  const cached = geoCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const queries = ["hair salon and barber shop", "ladies beauty parlour"];
+  const radiusMeters = Math.min(25000, Math.max(3000, Math.round(radiusKm * 1000)));
+  const responses = await Promise.all(
+    queries.map((textQuery) =>
+      fetchExternalJson("https://places.googleapis.com/v1/places:searchText", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": key,
+          "X-Goog-FieldMask":
+            "places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.rating,places.userRatingCount,places.nationalPhoneNumber",
+        },
+        body: JSON.stringify({
+          textQuery,
+          locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius: radiusMeters } },
+          maxResultCount: 15,
+        }),
+        timeoutMs: 7000,
+      }).catch(() => null),
+    ),
+  );
+
+  const seen = new Set();
+  const out = [];
+  let idx = 0;
+  for (const payload of responses) {
+    for (const place of payload?.places || []) {
+      const pLat = Number(place.location?.latitude);
+      const pLng = Number(place.location?.longitude);
+      if (!Number.isFinite(pLat) || !Number.isFinite(pLng)) continue;
+      const name = String(place.displayName?.text || "").trim();
+      if (!name) continue;
+      const dKm = distanceKm(lat, lng, pLat, pLng);
+      if (dKm > radiusKm + 3) continue;
+      const dedupe = `${name.toLowerCase().replace(/[^a-z0-9]/g, "")}::${pLat.toFixed(3)}`;
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
+      const { audience, typeLabel } = classifyOsmListing({}, name);
+      const { photo, fallbackPhoto } = osmPhotoUrls({}, audience, idx++);
+      const addr = String(place.formattedAddress || "");
+      const pinMatch = addr.match(/\b(\d{6})\b/);
+      out.push({
+        id: `gplace-${place.id}`,
+        name,
+        area: locCtx.area || locCtx.city || "Local area",
+        city: locCtx.city || "India",
+        region: locCtx.state || "India",
+        pincode: pinMatch ? pinMatch[1] : locCtx.pincode || "",
+        address: addr || `Near ${locCtx.area || locCtx.city || "your GPS location"}`,
+        lat: pLat,
+        lng: pLng,
+        audience,
+        typeLabel,
+        photo,
+        fallbackPhoto,
+        phone: String(place.nationalPhoneNumber || "").trim(),
+        open: "Local hours",
+        distanceKm: dKm,
+        registered: false,
+        bookable: false,
+        rating: Number.isFinite(Number(place.rating)) ? Number(place.rating) : null,
+        ratingCount: Number(place.userRatingCount) || 0,
+        source: "google_places",
+        mapsUrl:
+          place.googleMapsUri ||
+          `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${pLat},${pLng}`)}`,
+      });
+    }
+  }
+  if (out.length > 0) {
+    if (geoCache.size > 1000) geoCache.clear();
+    geoCache.set(cacheKey, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: out });
+  }
+  return out;
+}
+
 function distanceKm(lat1, lng1, lat2, lng2) {
   const rad = (value) => (value * Math.PI) / 180;
   const a =
@@ -4359,10 +4442,15 @@ async function queryDirectoryListings({ lat, lng, pincode, state, q, segment = "
 
   let liveOk = false;
   let osmListings = [];
+  let googleListings = [];
   if (searchLat !== null && searchLng !== null) {
-    const osm = await fetchOsmDirectoryAround(searchLat, searchLng, radiusKm, loc || {});
-    liveOk = osm.ok;
+    const [osm, gPlaces] = await Promise.all([
+      fetchOsmDirectoryAround(searchLat, searchLng, radiusKm, loc || {}),
+      fetchGooglePlacesAround(searchLat, searchLng, radiusKm, loc || {}),
+    ]);
+    liveOk = osm.ok || gPlaces.length > 0;
     osmListings = osm.listings;
+    googleListings = gPlaces;
   }
 
   const claimedRows = db.prepare("SELECT name,city,directory_id FROM shops").all();
@@ -4400,7 +4488,7 @@ async function queryDirectoryListings({ lat, lng, pincode, state, q, segment = "
     }
   }
 
-  for (const item of osmListings) {
+  for (const item of [...googleListings, ...osmListings]) {
     const k = `${item.name.toLowerCase()}::${item.city.toLowerCase()}`;
     if (seenKey.has(k)) continue;
     seenKey.add(k);
@@ -4427,6 +4515,22 @@ async function queryDirectoryListings({ lat, lng, pincode, state, q, segment = "
     if (!state || state === "All India" || entry.region === state) {
       combined.push({ ...entry, distanceKm: null });
     }
+  }
+
+  // Never show an empty directory feed around remote/rural pincodes when OSM is sparse
+  if (combined.length === 0 && searchLat !== null && searchLng !== null) {
+    const targetRegion = loc?.state || (state && state !== "All India" ? state : "");
+    const stateMatches = INDIA_DIRECTORY_LISTINGS
+      .filter((e) => !targetRegion || e.region === targetRegion)
+      .map((e) => ({ ...e, distanceKm: distanceKm(searchLat, searchLng, e.lat, e.lng) }))
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+    const regional = stateMatches.length
+      ? stateMatches
+      : INDIA_DIRECTORY_LISTINGS
+          .map((e) => ({ ...e, distanceKm: distanceKm(searchLat, searchLng, e.lat, e.lng) }))
+          .sort((a, b) => a.distanceKm - b.distanceKm)
+          .slice(0, 6);
+    combined.push(...regional);
   }
 
   combined = combined.filter((item) => {

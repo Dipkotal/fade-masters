@@ -1003,6 +1003,56 @@ test("Reverse geocoding resolves full Indian location via Photon & BigDataCloud 
   }
 });
 
+test("Directory returns same-state fallback when OSM is sparse and blends Google Places when key is configured", async () => {
+  const prevKey = process.env.GOOGLE_MAPS_API_KEY;
+  delete process.env.GOOGLE_MAPS_API_KEY;
+  setGeoFetcher(async (url) => {
+    if (String(url).includes("photon.komoot.io/reverse")) {
+      return { type: "FeatureCollection", features: [{ properties: { city: "Jamalpur", state: "West Bengal", postcode: "713408" } }] };
+    }
+    return null;
+  });
+  try {
+    const sparseRes = await json(await request("/api/directory/nearby?lat=23.07645&lng=87.98649"));
+    assert.ok(sparseRes.listings.length > 0, "Should never return 0 listings when same-state fallback exists");
+    assert.ok(sparseRes.listings.some((l) => l.region === "West Bengal"));
+
+    process.env.GOOGLE_MAPS_API_KEY = "test-places-key";
+    setGeoFetcher(async (url) => {
+      if (String(url).includes("places.googleapis.com/v1/places:searchText")) {
+        return {
+          places: [
+            {
+              id: "ChIJTestLocalSalon",
+              displayName: { text: "Riya Ladies Beauty Parlour 5km" },
+              formattedAddress: "Station Road, Jamalpur, West Bengal 713408",
+              location: { latitude: 23.078, longitude: 87.989 },
+              rating: 4.6,
+              userRatingCount: 18,
+              nationalPhoneNumber: "+91 9830099887",
+            },
+          ],
+        };
+      }
+      if (String(url).includes("photon.komoot.io/reverse")) {
+        return { type: "FeatureCollection", features: [{ properties: { city: "Jamalpur", state: "West Bengal", postcode: "713408" } }] };
+      }
+      return null;
+    });
+
+    const gRes = await json(await request("/api/directory/nearby?lat=23.0791&lng=87.9891"));
+    const gp = gRes.listings.find((l) => l.source === "google_places");
+    assert.ok(gp, "Google Places 5 km shop should appear in directory when key is set");
+    assert.equal(gp.audience, "female");
+    assert.equal(gp.rating, 4.6);
+    assert.ok(gp.distanceKm <= 1);
+  } finally {
+    if (prevKey === undefined) delete process.env.GOOGLE_MAPS_API_KEY;
+    else process.env.GOOGLE_MAPS_API_KEY = prevKey;
+    setGeoFetcher(null);
+  }
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);
