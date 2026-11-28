@@ -4635,8 +4635,16 @@ async function apiRoute(req, res, url) {
   const user = currentUser(req);
   const route = `${req.method} ${url.pathname}`;
 
-  if (route === "GET /api/health") {
+  if (route === "GET /api/health" || route === "HEAD /api/health") {
     db.prepare("SELECT 1").get();
+    if (req.method === "HEAD") {
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end();
+      return;
+    }
     return sendJson(res, 200, { ok: true, database: "sqlite" });
   }
   if (route === "GET /api/bootstrap")
@@ -6190,7 +6198,10 @@ async function pushCloudBackup() {
       "x-upsert": "true",
     };
     const token = String(process.env.CLOUD_BACKUP_TOKEN || "").trim();
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+      headers.apikey = token;
+    }
     const method = String(process.env.CLOUD_BACKUP_METHOD || "PUT").toUpperCase() === "POST" ? "POST" : "PUT";
     const res = await fetch(backupUrl, {
       method,

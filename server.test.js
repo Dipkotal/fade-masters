@@ -830,6 +830,9 @@ test("Production hardening: security headers, gzip compression, SEO assets, malf
   assert.equal(healthBody.ok, true);
   assert.equal(healthBody.database, "sqlite");
 
+  const headHealth = await fetch(`${origin}/api/health`, { method: "HEAD" });
+  assert.equal(headHealth.status, 200);
+
   const home = await request("/");
   assert.equal(home.status, 200);
   assert.match(home.headers.get("content-security-policy") || "", /default-src 'self'/);

@@ -16,7 +16,10 @@ async function pullBackup() {
 
   const headers = {};
   const token = String(process.env.CLOUD_BACKUP_TOKEN || "").trim();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+    headers.apikey = token;
+  }
 
   try {
     const res = await fetch(backupUrl, {
