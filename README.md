@@ -19,7 +19,8 @@ Fade Masters is a full-stack India grooming & salon marketplace built with **zer
 > **Keep Data Saved on Render Free Tier:** Render's free tier wipes local files when the server sleeps after 15 minutes idle. To keep your SQLite database permanently saved for free, create a free private storage bucket (e.g. **Supabase Storage**) and set `CLOUD_BACKUP_URL` + `CLOUD_BACKUP_TOKEN` in Render's **Environment** tab:
 > - Example Supabase Storage URL: `https://<project-ref>.supabase.co/storage/v1/object/<private-bucket>/fade-masters.sqlite`
 > - `CLOUD_BACKUP_TOKEN`: your Supabase service key.
-> - On startup `scripts/cloud-sync.js pull` restores the snapshot; on edits and shutdown `server.js` safely uploads `VACUUM INTO` snapshots.
+> - On startup `scripts/cloud-sync.js pull` restores the snapshot; on edits and shutdown `server.js` safely uploads `VACUUM INTO` snapshots, and uploaded photos (`/uploads/*`) are automatically backed up & restored from the same Supabase Storage bucket.
+> - Optional production environment variables: `RAZORPAY_KEY_ID` + `RAZORPAY_KEY_SECRET` (for live Razorpay UPI/Card online payments) and `ADMIN_KEY` (for moderating flagged listings via `/api/admin/reports`).
 > - Whenever you later want an always-on server with an attached disk instead, swap `render.yaml` with `render-paid.yaml`.
 
 ### Step 3 — Verify Locally & Run Tests

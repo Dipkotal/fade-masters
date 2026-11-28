@@ -815,6 +815,27 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS comm_ratings_listing ON community_ratings(listing_id);
   CREATE UNIQUE INDEX IF NOT EXISTS comm_ratings_voter ON community_ratings(listing_id, voter_key);
+  CREATE TABLE IF NOT EXISTS community_reports (
+    id TEXT PRIMARY KEY,
+    target_type TEXT NOT NULL CHECK (target_type IN ('listing','rating')),
+    target_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    reporter_key TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','auto_hidden','resolved','resolved_hidden','restored','dismissed')),
+    created_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS comm_reports_unique ON community_reports(target_type, target_id, reporter_key);
+  CREATE TABLE IF NOT EXISTS razorpay_orders (
+    id TEXT PRIMARY KEY,
+    appointment_id TEXT NOT NULL DEFAULT '',
+    booking_payload TEXT NOT NULL DEFAULT '{}',
+    customer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    amount_paise INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid','failed')),
+    payment_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
 `);
 
 function ensureColumn(table, column, definition) {
@@ -829,8 +850,14 @@ ensureColumn("shops", "close_time", "TEXT NOT NULL DEFAULT '20:30'");
 ensureColumn("shops", "closed_days_json", "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn("shops", "directory_id", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("shops", "pincode", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("shops", "claim_status", "TEXT NOT NULL DEFAULT 'verified'");
+ensureColumn("shops", "claim_proof", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("promotions", "code", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("promotions", "min_spend", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("community_directory", "hidden", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("community_ratings", "hidden", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("razorpay_orders", "appointment_id", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("razorpay_orders", "booking_payload", "TEXT NOT NULL DEFAULT '{}'");
 
 (() => {
   const apptSchema = db
@@ -2188,6 +2215,8 @@ function shopView(row) {
     tag: row.tag,
     directoryId: row.directory_id || "",
     pincode: row.pincode || "",
+    claimStatus: row.claim_status || "verified",
+    claimProof: row.claim_proof || "",
     rating: ratingStats.rating,
     reviews: ratingStats.reviews,
     isDemo: row.tag === "Sample studio",
@@ -2573,13 +2602,76 @@ function stateFor(user) {
   };
 }
 
+function getRazorpayConfig() {
+  syncEnvFromDisk();
+  const keyId = String(process.env.RAZORPAY_KEY_ID || "").trim();
+  const keySecret = String(process.env.RAZORPAY_KEY_SECRET || "").trim();
+  return { keyId, keySecret, enabled: Boolean(keyId && keySecret) };
+}
+
+function getAdminKey() {
+  syncEnvFromDisk();
+  return String(process.env.ADMIN_KEY || "").trim();
+}
+
+function requireAdminKey(req) {
+  const configured = getAdminKey();
+  if (!configured) {
+    throw new HttpError(503, "ADMIN_KEY is not configured on the server.");
+  }
+  const headerKey = String(req.headers["x-admin-key"] || "").trim();
+  const authHeader = String(req.headers.authorization || "");
+  const bearerKey = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const supplied = headerKey || bearerKey;
+  const a = Buffer.from(supplied, "utf8");
+  const b = Buffer.from(configured, "utf8");
+  if (!supplied || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    throw new HttpError(403, "Invalid administrator credentials.");
+  }
+}
+
+async function createRazorpayOrderApi({ amountPaise, receipt, notes }) {
+  const rz = getRazorpayConfig();
+  if (!rz.enabled) {
+    throw new HttpError(503, "Online payments are not configured yet. Please choose Pay at salon.");
+  }
+  const auth = Buffer.from(`${rz.keyId}:${rz.keySecret}`).toString("base64");
+  return fetchExternalJson("https://api.razorpay.com/v1/orders", {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${auth}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      amount: amountPaise,
+      currency: "INR",
+      receipt,
+      notes,
+    }),
+    timeoutMs: 12000,
+  });
+}
+
+function verifyRazorpaySignature(orderId, paymentId, signature, keySecret) {
+  const expected = crypto
+    .createHmac("sha256", keySecret)
+    .update(`${orderId}|${paymentId}`)
+    .digest("hex");
+  const a = Buffer.from(String(signature || "").trim(), "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function bootstrap(user) {
+  const rz = getRazorpayConfig();
   return {
     authenticated: Boolean(user),
     user: user ? userView(user) : null,
     placesEnabled: Boolean(process.env.GOOGLE_MAPS_API_KEY),
     emailConfigured: isMailerConfigured(),
     demoSeedEnabled: isDemoSeedAllowed(),
+    razorpayEnabled: rz.enabled,
+    razorpayKeyId: rz.enabled ? rz.keyId : "",
     ...stateFor(user),
   };
 }
@@ -2675,6 +2767,7 @@ function cleanShop(body, ownerId, newShop = false) {
       ? String(body.pincode).trim()
       : "",
     directoryId: optionalText(body.directoryId, "Directory ID", 140),
+    claimProof: optionalText(body.claimProof, "Verification proof", 200),
     phone: optionalText(body.phone, "Phone", 40),
     description: requireText(body.description, "Shop description", 500, 2),
     photo: cleanImage(body.photo, "Shop photo"),
@@ -2688,6 +2781,19 @@ function cleanShop(body, ownerId, newShop = false) {
   };
 }
 
+function normalizePhone10(phone) {
+  const digits = String(phone || "").split(/[;,/]/)[0].replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
+function resolveDirectoryPhone(directoryId) {
+  if (!directoryId) return "";
+  const comm = db.prepare("SELECT phone FROM community_directory WHERE id=?").get(directoryId);
+  if (comm?.phone) return comm.phone;
+  const curated = INDIA_DIRECTORY_LISTINGS.find((d) => d.id === directoryId);
+  return curated?.phone || "";
+}
+
 function addOrUpdateShop(owner, body, creating) {
   const shop = cleanShop(body, owner.id, creating);
   const existing = db.prepare("SELECT * FROM shops WHERE id=?").get(shop.id);
@@ -2696,10 +2802,22 @@ function addOrUpdateShop(owner, body, creating) {
   if (!creating && (!existing || existing.owner_id !== owner.id))
     throw new HttpError(404, "Shop not found in your account.");
   if (creating) {
+    let claimStatus = "verified";
+    if (shop.directoryId) {
+      const dupClaim = db.prepare("SELECT id FROM shops WHERE directory_id=?").get(shop.directoryId);
+      if (dupClaim) {
+        throw new HttpError(409, "This salon listing has already been claimed by an owner.");
+      }
+      const listedPhone = normalizePhone10(resolveDirectoryPhone(shop.directoryId) || body.directoryPhone);
+      const ownerPhone = normalizePhone10(shop.phone);
+      if (listedPhone && ownerPhone && ownerPhone !== listedPhone && !shop.claimProof) {
+        claimStatus = "pending_review";
+      }
+    }
     db.prepare(
       `
-      INSERT INTO shops (id,owner_id,name,city,area,region,address,pincode,directory_id,phone,description,photo,work_photos_json,lat,lng,open,open_time,close_time,closed_days_json,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      INSERT INTO shops (id,owner_id,name,city,area,region,address,pincode,directory_id,claim_status,claim_proof,phone,description,photo,work_photos_json,lat,lng,open,open_time,close_time,closed_days_json,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `,
     ).run(
       shop.id,
@@ -2711,6 +2829,8 @@ function addOrUpdateShop(owner, body, creating) {
       shop.address,
       shop.pincode,
       shop.directoryId,
+      claimStatus,
+      shop.claimProof,
       shop.phone,
       shop.description,
       shop.photo,
@@ -2723,6 +2843,7 @@ function addOrUpdateShop(owner, body, creating) {
       JSON.stringify(shop.closedDays),
       nowIso(),
     );
+    shop.claimStatus = claimStatus;
   } else {
     db.prepare(
       `
@@ -2858,7 +2979,7 @@ function createBarber(owner, shopId, body) {
   return userView(user);
 }
 
-function createAppointment(customer, body) {
+function calculateBookingCheckout(customer, body) {
   const shop = db
     .prepare("SELECT * FROM shops WHERE id=?")
     .get(String(body.shopId || ""));
@@ -2929,7 +3050,6 @@ function createAppointment(customer, body) {
     );
   }
 
-  const id = randomId("visit");
   const membershipBenefit = body.membershipBenefit
     ? String(body.membershipBenefit)
     : null;
@@ -3002,13 +3122,55 @@ function createAppointment(customer, body) {
   const finalPrice = membershipBenefit
     ? 0
     : Math.max(0, subtotal - discountAmount);
-  const paymentMethod = membershipBenefit
-    ? "membership"
-    : ["at_salon", "upi_intent"].includes(body.paymentMethod)
-      ? body.paymentMethod
-      : "at_salon";
-  const paymentRef =
-    paymentMethod === "upi_intent"
+
+  return {
+    shop,
+    barber,
+    selectedServices,
+    primaryService,
+    date,
+    time,
+    totalDuration,
+    membershipBenefit,
+    subtotal,
+    promoCode,
+    discountAmount,
+    finalPrice,
+  };
+}
+
+function createAppointment(customer, body, paymentOverride = null) {
+  const {
+    shop,
+    barber,
+    selectedServices,
+    primaryService,
+    date,
+    time,
+    totalDuration,
+    membershipBenefit,
+    subtotal,
+    promoCode,
+    discountAmount,
+    finalPrice,
+  } = calculateBookingCheckout(customer, body);
+
+  const id = randomId("visit");
+  const paymentMethod = paymentOverride?.method
+    ? paymentOverride.method
+    : membershipBenefit
+      ? "membership"
+      : ["at_salon", "upi_intent"].includes(body.paymentMethod)
+        ? body.paymentMethod
+        : "at_salon";
+  const paymentStatus = paymentOverride?.status
+    ? paymentOverride.status
+    : membershipBenefit
+      ? "included"
+      : "unpaid";
+  const paymentRef = paymentOverride?.ref
+    ? String(paymentOverride.ref)
+    : paymentMethod === "upi_intent"
       ? optionalText(body.paymentRef, "Payment reference", 60) ||
         `UPI-DEMO-${Date.now().toString().slice(-6)}`
       : "";
@@ -3030,7 +3192,7 @@ function createAppointment(customer, body) {
     totalDuration,
     date,
     time,
-    membershipBenefit ? "included" : "unpaid",
+    paymentStatus,
     paymentMethod,
     paymentRef,
     subtotal,
@@ -4365,7 +4527,7 @@ function communityRowToListing(row) {
     ? `${row.lat},${row.lng}`
     : `${row.name} ${row.address || ""} ${row.pincode || ""}`.trim();
   const ratingRow = db
-    .prepare("SELECT AVG(stars) AS avg, COUNT(*) AS cnt FROM community_ratings WHERE listing_id = ?")
+    .prepare("SELECT AVG(stars) AS avg, COUNT(*) AS cnt FROM community_ratings WHERE listing_id = ? AND hidden = 0")
     .get(row.id);
   const avgRating = ratingRow?.cnt > 0 ? Math.round(Number(ratingRow.avg) * 10) / 10 : null;
   const ratingCount = ratingRow?.cnt || 0;
@@ -4396,7 +4558,50 @@ function communityRowToListing(row) {
 }
 
 function getDirectoryRatings(listingId) {
-  return db.prepare("SELECT * FROM community_ratings WHERE listing_id = ? ORDER BY created_at DESC").all(listingId);
+  return db
+    .prepare("SELECT * FROM community_ratings WHERE listing_id = ? AND hidden = 0 ORDER BY created_at DESC")
+    .all(listingId);
+}
+
+function submitCommunityReport(req, user, body = {}) {
+  const targetType = body.targetType === "rating" ? "rating" : "listing";
+  const targetId = requireText(String(body.targetId || ""), "Target listing", 120, 1);
+  const reason = requireText(String(body.reason || "spam"), "Report reason", 180, 2);
+  if (targetType === "rating") {
+    const ratingExists = db.prepare("SELECT id FROM community_ratings WHERE id = ?").get(targetId);
+    if (!ratingExists) throw new HttpError(404, "Review not found.");
+  }
+  const reporterKey = user ? `user:${user.id}` : `ip:${clientIp(req)}`;
+  const duplicate = db
+    .prepare(
+      "SELECT id FROM community_reports WHERE target_type = ? AND target_id = ? AND reporter_key = ?",
+    )
+    .get(targetType, targetId, reporterKey);
+  if (duplicate) {
+    throw new HttpError(409, "You have already reported this entry.");
+  }
+  const id = `rep-${crypto.randomUUID()}`;
+  const createdAt = nowIso();
+  db.prepare(
+    "INSERT INTO community_reports (id, target_type, target_id, reason, reporter_key, status, created_at) VALUES (?,?,?,?,?,'open',?)",
+  ).run(id, targetType, targetId, reason, reporterKey, createdAt);
+
+  const countRow = db
+    .prepare(
+      "SELECT COUNT(DISTINCT reporter_key) AS cnt FROM community_reports WHERE target_type = ? AND target_id = ? AND status = 'open'",
+    )
+    .get(targetType, targetId);
+  const reportCount = Number(countRow?.cnt || 0);
+  let autoHidden = false;
+  if (reportCount >= 3) {
+    autoHidden = true;
+    const targetTable = targetType === "rating" ? "community_ratings" : "community_directory";
+    db.prepare(`UPDATE ${targetTable} SET hidden = 1 WHERE id = ?`).run(targetId);
+    db.prepare(
+      "UPDATE community_reports SET status = 'auto_hidden' WHERE target_type = ? AND target_id = ? AND status = 'open'",
+    ).run(targetType, targetId);
+  }
+  return { ok: true, id, targetType, targetId, reportCount, autoHidden };
 }
 
 function upsertDirectoryRating(listingId, stars, comment, voterKey) {
@@ -4432,7 +4637,7 @@ async function createCommunityListing(user, body = {}) {
   const photo = cleanImage(body.photo || "", "Shop photo") || osmPhotoUrls({}, audience, 0).fallbackPhoto;
 
   const existing = db
-    .prepare("SELECT id FROM community_directory WHERE LOWER(TRIM(name)) = LOWER(?) AND pincode = ?")
+    .prepare("SELECT id FROM community_directory WHERE LOWER(TRIM(name)) = LOWER(?) AND pincode = ? AND hidden = 0")
     .get(name, pincode);
   if (existing) {
     throw new HttpError(409, `${name} is already listed in PIN ${pincode}.`);
@@ -4516,7 +4721,7 @@ async function queryDirectoryListings({ lat, lng, pincode, state, q, segment = "
   const claimedNames = new Set(claimedRows.map((r) => `${r.name.toLowerCase()}::${r.city.toLowerCase()}`));
 
   const communityListings = db
-    .prepare("SELECT * FROM community_directory ORDER BY created_at DESC")
+    .prepare("SELECT * FROM community_directory WHERE hidden = 0 ORDER BY created_at DESC")
     .all()
     .map(communityRowToListing);
 
@@ -4608,7 +4813,7 @@ async function queryDirectoryListings({ lat, lng, pincode, state, q, segment = "
   }
 
   const ratingRows = db
-    .prepare("SELECT listing_id, AVG(stars) AS avg, COUNT(*) AS cnt FROM community_ratings GROUP BY listing_id")
+    .prepare("SELECT listing_id, AVG(stars) AS avg, COUNT(*) AS cnt FROM community_ratings WHERE hidden = 0 GROUP BY listing_id")
     .all();
   const ratingMap = new Map(
     ratingRows.map((r) => [r.listing_id, { avg: Math.round(Number(r.avg) * 10) / 10, count: r.cnt }]),
@@ -4674,7 +4879,7 @@ async function apiRoute(req, res, url) {
     return;
   }
   if (route === "POST /api/uploads") {
-    requireRole(user, ["owner", "barber"]);
+    requireRole(user, ["owner", "barber", "customer"]);
     const body = await readJson(req, 3.2 * 1024 * 1024);
     const dataUrl = String(body.dataUrl || "");
     const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
@@ -4707,7 +4912,12 @@ async function apiRoute(req, res, url) {
     const fileName = `img-${crypto.randomUUID()}.${ext}`;
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });
     fs.writeFileSync(path.join(UPLOADS_DIR, fileName), buffer);
-    return sendJson(res, 201, { url: `/uploads/${fileName}` });
+    let cloudPersisted = false;
+    const cloudUrl = cloudBucketObjectUrl(`uploads/${fileName}`);
+    if (cloudUrl) {
+      cloudPersisted = await pushCloudObject(cloudUrl, buffer, match[1]);
+    }
+    return sendJson(res, 201, { url: `/uploads/${fileName}`, cloudPersisted });
   }
   if (route === "POST /api/notifications/read") {
     requireRole(user, ["customer", "owner", "barber"]);
@@ -5202,13 +5412,175 @@ async function apiRoute(req, res, url) {
     const comment = optionalText(body.comment || "", "Comment", 300);
     const voterKey = user ? `user:${user.id}` : `ip:${clientIp(req)}`;
     const id = upsertDirectoryRating(listingId, stars, comment, voterKey);
-    const ratingRow = db.prepare("SELECT AVG(stars) AS avg, COUNT(*) AS cnt FROM community_ratings WHERE listing_id = ?").get(listingId);
+    const ratingRow = db
+      .prepare("SELECT AVG(stars) AS avg, COUNT(*) AS cnt FROM community_ratings WHERE listing_id = ? AND hidden = 0")
+      .get(listingId);
     return sendJson(res, 200, {
       id,
       listingId,
-      avg: Math.round(Number(ratingRow.avg) * 10) / 10,
-      count: ratingRow.cnt,
+      avg: ratingRow?.cnt ? Math.round(Number(ratingRow.avg) * 10) / 10 : null,
+      count: ratingRow?.cnt || 0,
       ratings: getDirectoryRatings(listingId),
+    });
+  }
+  if (route === "POST /api/directory/report") {
+    enforceRateLimit(apiRateLimits, `dirreport:${clientIp(req)}`, 30, 60 * 60 * 1000, "Too many moderation reports. Please try again later.");
+    const body = await readJson(req);
+    const result = transaction(() => submitCommunityReport(req, user, body));
+    return sendJson(res, 201, {
+      ...result,
+      message: result.autoHidden
+        ? "Thank you — this listing reached the moderation threshold and was hidden pending review."
+        : "Report recorded. Our moderation queue reviews flagged listings.",
+    });
+  }
+  const dirListingMatch = url.pathname.match(/^\/api\/directory\/listings\/([^/]+)$/);
+  if (req.method === "DELETE" && dirListingMatch) {
+    requireRole(user, ["customer", "owner", "barber"]);
+    const listingId = decodeURIComponent(dirListingMatch[1]);
+    const row = db.prepare("SELECT id, submitted_by FROM community_directory WHERE id = ?").get(listingId);
+    if (!row) throw new HttpError(404, "Community listing not found.");
+    if (row.submitted_by !== user.id) {
+      throw new HttpError(403, "Only the original submitter can remove this listing.");
+    }
+    db.prepare("UPDATE community_directory SET hidden = 1 WHERE id = ?").run(listingId);
+    return sendJson(res, 200, { ok: true, id: listingId });
+  }
+  if (route === "GET /api/admin/reports") {
+    requireAdminKey(req);
+    const reports = db
+      .prepare("SELECT * FROM community_reports ORDER BY created_at DESC LIMIT 100")
+      .all();
+    return sendJson(res, 200, { reports });
+  }
+  const adminReportMatch = url.pathname.match(/^\/api\/admin\/reports\/([^/]+)$/);
+  if (req.method === "POST" && adminReportMatch) {
+    requireAdminKey(req);
+    const reportId = decodeURIComponent(adminReportMatch[1]);
+    const report = db.prepare("SELECT * FROM community_reports WHERE id = ?").get(reportId);
+    if (!report) throw new HttpError(404, "Report not found.");
+    const body = await readJson(req);
+    const action = String(body.action || "").trim();
+    if (!["hide", "dismiss", "restore"].includes(action)) {
+      throw new HttpError(400, "Action must be hide, dismiss, or restore.");
+    }
+    const targetTable = report.target_type === "rating" ? "community_ratings" : "community_directory";
+    transaction(() => {
+      if (action === "hide") {
+        db.prepare(`UPDATE ${targetTable} SET hidden = 1 WHERE id = ?`).run(report.target_id);
+        db.prepare(
+          "UPDATE community_reports SET status = 'resolved_hidden' WHERE target_type = ? AND target_id = ?",
+        ).run(report.target_type, report.target_id);
+      } else if (action === "restore") {
+        db.prepare(`UPDATE ${targetTable} SET hidden = 0 WHERE id = ?`).run(report.target_id);
+        db.prepare(
+          "UPDATE community_reports SET status = 'restored' WHERE target_type = ? AND target_id = ?",
+        ).run(report.target_type, report.target_id);
+      } else {
+        db.prepare("UPDATE community_reports SET status = 'dismissed' WHERE id = ?").run(reportId);
+      }
+    });
+    return sendJson(res, 200, { ok: true, id: reportId, action });
+  }
+  if (route === "POST /api/payments/razorpay/order") {
+    requireRole(user, ["customer"]);
+    enforceRateLimit(apiRateLimits, `payorder:${user.id}`, 20, 60 * 60 * 1000, "Too many payment attempts. Please try again shortly.");
+    const body = await readJson(req);
+    const rz = getRazorpayConfig();
+    if (!rz.enabled) {
+      throw new HttpError(503, "Online payments are not configured yet. Please choose Pay at salon.");
+    }
+    const checkout = calculateBookingCheckout(user, body);
+    if (checkout.finalPrice <= 0) {
+      throw new HttpError(400, "No online charge needed for ₹0 membership bookings.");
+    }
+    const amountPaise = Math.round(checkout.finalPrice * 100);
+    const receipt = `fm_${Date.now().toString().slice(-10)}_${crypto.randomBytes(3).toString("hex")}`;
+    const rzOrder = await createRazorpayOrderApi({
+      amountPaise,
+      receipt,
+      notes: { shopId: checkout.shop.id, customerId: user.id },
+    });
+    if (!rzOrder?.id) {
+      throw new HttpError(502, "Payment gateway could not initialize an order.");
+    }
+    db.prepare(
+      `
+      INSERT INTO razorpay_orders (id, customer_id, shop_id, amount_paise, booking_payload, status, created_at)
+      VALUES (?,?,?,?,?,'created',?)
+    `,
+    ).run(
+      String(rzOrder.id),
+      user.id,
+      checkout.shop.id,
+      amountPaise,
+      JSON.stringify({
+        shopId: checkout.shop.id,
+        barberId: checkout.barber.id,
+        serviceIds: checkout.selectedServices.map((s) => s.id),
+        date: checkout.date,
+        time: checkout.time,
+        promoCode: checkout.promoCode,
+        membershipBenefit: checkout.membershipBenefit,
+        note: optionalText(body.note, "Appointment note", 500),
+      }),
+      nowIso(),
+    );
+    return sendJson(res, 201, {
+      orderId: String(rzOrder.id),
+      amountPaise,
+      amountRupees: checkout.finalPrice,
+      currency: "INR",
+      keyId: rz.keyId,
+      shopName: checkout.shop.name,
+      customerName: user.name,
+      customerEmail: user.email,
+      customerPhone: user.phone || "",
+    });
+  }
+  if (route === "POST /api/payments/razorpay/verify") {
+    requireRole(user, ["customer"]);
+    const body = await readJson(req);
+    const orderId = requireText(String(body.razorpayOrderId || ""), "Order ID", 100, 3);
+    const paymentId = requireText(String(body.razorpayPaymentId || ""), "Payment ID", 100, 3);
+    const signature = requireText(String(body.razorpaySignature || ""), "Payment signature", 200, 10);
+    const rz = getRazorpayConfig();
+    if (!rz.enabled) {
+      throw new HttpError(503, "Online payments are not configured.");
+    }
+    const orderRow = db
+      .prepare("SELECT * FROM razorpay_orders WHERE id = ? AND customer_id = ?")
+      .get(orderId, user.id);
+    if (!orderRow) throw new HttpError(404, "Payment order not found.");
+    if (orderRow.status === "paid" && orderRow.appointment_id) {
+      return sendJson(res, 200, {
+        id: orderRow.appointment_id,
+        paymentId: orderRow.payment_id || paymentId,
+        emailDelivery: "skipped",
+        ...bootstrap(user),
+      });
+    }
+    if (!verifyRazorpaySignature(orderId, paymentId, signature, rz.keySecret)) {
+      throw new HttpError(400, "Payment signature verification failed.");
+    }
+    const payload = JSON.parse(orderRow.booking_payload);
+    const appointmentId = transaction(() => {
+      const createdId = createAppointment(user, payload, {
+        method: "razorpay",
+        status: "recorded",
+        ref: paymentId,
+      });
+      db.prepare(
+        "UPDATE razorpay_orders SET status = 'paid', payment_id = ?, appointment_id = ? WHERE id = ?",
+      ).run(paymentId, createdId, orderId);
+      return createdId;
+    });
+    const mailResult = await sendBookingCreatedEmails(appointmentId);
+    return sendJson(res, 201, {
+      id: appointmentId,
+      paymentId,
+      emailDelivery: mailResult.status,
+      ...bootstrap(user),
     });
   }
   if (route === "GET /api/discovery/places") {
@@ -5994,7 +6366,7 @@ async function apiRoute(req, res, url) {
 }
 
 const APP_CSP =
-  "default-src 'self'; script-src 'self'; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self' https://checkout.razorpay.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 const FAVICON_SVG = Buffer.from(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#111827"/><path d="M20 14v36M44 14v36M20 24h24M20 40h24" stroke="#f9f8f2" stroke-width="4.5" stroke-linecap="round"/><circle cx="20" cy="24" r="4.5" fill="#c59b27"/><circle cx="44" cy="40" r="4.5" fill="#c59b27"/></svg>`,
@@ -6047,7 +6419,7 @@ function sendStaticBuffer(req, res, { content, contentType, cacheControl, etag, 
   res.end(req.method === "HEAD" ? undefined : body);
 }
 
-function serveImageAsset(baseDir, fileName, res, req) {
+async function serveImageAsset(baseDir, fileName, res, req, cloudSubPath = "") {
   const ext = path.extname(fileName).toLowerCase();
   const mime = {
     ".png": "image/png",
@@ -6056,7 +6428,18 @@ function serveImageAsset(baseDir, fileName, res, req) {
     ".webp": "image/webp",
   }[ext];
   if (!mime) throw new HttpError(404, "File not found.");
-  const filePath = path.join(baseDir, path.basename(fileName));
+  const safeName = path.basename(fileName);
+  const filePath = path.join(baseDir, safeName);
+  if (!fs.existsSync(filePath) && cloudSubPath) {
+    const cloudUrl = cloudBucketObjectUrl(cloudSubPath);
+    if (cloudUrl) {
+      const buf = await pullCloudObject(cloudUrl);
+      if (buf && buf.length) {
+        fs.mkdirSync(baseDir, { recursive: true });
+        fs.writeFileSync(filePath, buf);
+      }
+    }
+  }
   if (!fs.existsSync(filePath)) throw new HttpError(404, "File not found.");
   const stat = fs.statSync(filePath);
   const content = fs.readFileSync(filePath);
@@ -6069,7 +6452,7 @@ function serveImageAsset(baseDir, fileName, res, req) {
   });
 }
 
-function staticFile(req, res, url) {
+async function staticFile(req, res, url) {
   if (req.method !== "GET" && req.method !== "HEAD")
     throw new HttpError(405, "Method not allowed.");
 
@@ -6114,13 +6497,13 @@ function staticFile(req, res, url) {
 
   const uploadMatch = requested.match(/^\/uploads\/([a-zA-Z0-9._-]+)$/);
   if (uploadMatch) {
-    serveImageAsset(UPLOADS_DIR, uploadMatch[1], res, req);
+    await serveImageAsset(UPLOADS_DIR, uploadMatch[1], res, req, `uploads/${uploadMatch[1]}`);
     return;
   }
 
   const assetImageMatch = requested.match(/^\/assets\/images\/([a-zA-Z0-9._-]+)$/);
   if (assetImageMatch) {
-    serveImageAsset(path.join(ROOT, "assets", "images"), assetImageMatch[1], res, req);
+    await serveImageAsset(path.join(ROOT, "assets", "images"), assetImageMatch[1], res, req);
     return;
   }
 
@@ -6182,8 +6565,72 @@ function applyBaselineSecurityHeaders(req, res) {
 let backupTimer = null;
 let backupInFlight = false;
 
-async function pushCloudBackup() {
+function getCloudStorageConfig() {
   const backupUrl = String(process.env.CLOUD_BACKUP_URL || "").trim();
+  const token = String(process.env.CLOUD_BACKUP_TOKEN || "").trim();
+  const method =
+    String(process.env.CLOUD_BACKUP_METHOD || "PUT").toUpperCase() === "POST"
+      ? "POST"
+      : "PUT";
+  const headers = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+    headers.apikey = token;
+  }
+  return { backupUrl, method, headers };
+}
+
+function cloudBucketObjectUrl(subPath) {
+  const { backupUrl } = getCloudStorageConfig();
+  if (!backupUrl) return "";
+  const slashIdx = backupUrl.lastIndexOf("/");
+  if (slashIdx <= 8) return "";
+  return `${backupUrl.slice(0, slashIdx)}/${String(subPath).replace(/^\/+/, "")}`;
+}
+
+async function pushCloudObject(targetUrl, buf, contentType = "application/octet-stream") {
+  if (!targetUrl) return false;
+  try {
+    const { method, headers } = getCloudStorageConfig();
+    const res = await fetch(targetUrl, {
+      method,
+      headers: {
+        ...headers,
+        "Content-Type": contentType,
+        "x-upsert": "true",
+      },
+      body: buf,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) {
+      console.warn(`[cloud-sync] Object upload failed (HTTP ${res.status})`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(`[cloud-sync] Object upload failed: ${err.message}`);
+    return false;
+  }
+}
+
+async function pullCloudObject(targetUrl) {
+  if (!targetUrl) return null;
+  try {
+    const { headers } = getCloudStorageConfig();
+    const res = await fetch(targetUrl, {
+      headers,
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > 0 ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+async function pushCloudBackup() {
+  const { backupUrl } = getCloudStorageConfig();
   if (!backupUrl || backupInFlight) return false;
   backupInFlight = true;
   const bakPath = `${DB_PATH}.bak`;
@@ -6193,27 +6640,7 @@ async function pushCloudBackup() {
     } catch {}
     db.exec(`VACUUM INTO '${bakPath.replace(/'/g, "''")}'`);
     const buf = fs.readFileSync(bakPath);
-    const headers = {
-      "Content-Type": "application/octet-stream",
-      "x-upsert": "true",
-    };
-    const token = String(process.env.CLOUD_BACKUP_TOKEN || "").trim();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-      headers.apikey = token;
-    }
-    const method = String(process.env.CLOUD_BACKUP_METHOD || "PUT").toUpperCase() === "POST" ? "POST" : "PUT";
-    const res = await fetch(backupUrl, {
-      method,
-      headers,
-      body: buf,
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) {
-      console.warn(`[cloud-sync] Backup upload failed (HTTP ${res.status})`);
-      return false;
-    }
-    return true;
+    return await pushCloudObject(backupUrl, buf, "application/octet-stream");
   } catch (err) {
     console.warn(`[cloud-sync] Backup upload failed: ${err.message}`);
     return false;
@@ -6249,7 +6676,7 @@ function createServer() {
           scheduleCloudBackup();
         }
       } else {
-        staticFile(req, res, url);
+        await staticFile(req, res, url);
       }
     } catch (error) {
       if (res.headersSent) return res.destroy();

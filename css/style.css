@@ -4914,6 +4914,43 @@ html[data-theme="dark"] .shortcut-pill.active {
 .directory-actions {
   flex-wrap: wrap;
 }
+.dir-report-btn {
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid #e5e0d5;
+  border-radius: 999px;
+  background: transparent;
+  color: #7c6f60;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dir-report-btn:hover {
+  border-color: #b91c1c;
+  color: #b91c1c;
+}
+.dir-review-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.badge-pending-review {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 700;
+}
+html[data-theme="dark"] .dir-report-btn {
+  border-color: #34343f;
+  color: #a9a49b;
+}
+html[data-theme="dark"] .badge-pending-review {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
 html[data-theme="dark"] .launch-strip {
   background: #1d1d22;
   border-color: #303039;

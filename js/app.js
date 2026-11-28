@@ -238,6 +238,7 @@
   let pincodeQuery = "";
   let directoryListings = [];
   let demoSeedEnabled = false;
+  let razorpayEnabled = false;
   let directoryMeta = { liveSource: "curated_fallback", count: 0, loading: false };
   let directorySegment = "all";
   let pendingClaimDirectory = null;
@@ -430,6 +431,7 @@
     placesEnabled = Boolean(data.placesEnabled);
     emailConfigured = Boolean(data.emailConfigured);
     demoSeedEnabled = Boolean(data.demoSeedEnabled);
+    razorpayEnabled = Boolean(data.razorpayEnabled);
     currentUser = data.user?.role || null;
     if (currentUser) authScreenOpen = false;
     signedInOwnerId = data.user?.role === "owner" ? data.user.id : "";
@@ -1406,6 +1408,7 @@
           <div>
             <div class="shop-badges-row">
               <span class="badge-registered-gold">★ Registered · Book Online</span>
+              ${shop.claimStatus === "pending_review" ? `<span class="badge-pending-review">Claim verification pending</span>` : ""}
               <span class="open-badge ${openNow ? "is-open" : "is-closed"}">${openNow ? "Open now" : "Closed now"}</span>
               <span class="${hasTodaySlot ? "eta-badge" : "next-slot-badge"}">${escapeHtml(nextHint)}</span>
             </div>
@@ -1735,6 +1738,7 @@
           <button class="button-primary" type="button" data-claim-directory="${escapeHtml(item.id)}">Claim &amp; Register →</button>
           <a class="button-quiet" href="${escapeHtml(dirUrl)}" target="_blank" rel="noopener noreferrer">Directions ↗</a>
           ${callBtn}
+          <button class="dir-report-btn" type="button" data-report-dir="${escapeHtml(item.id)}" title="Report duplicate, closed, or spam listing">⚑ Report</button>
         </div>
       </div>
     </article>`;
@@ -1857,7 +1861,7 @@
       listEl.innerHTML = rows.length
         ? rows
             .map(
-              (r) => `<div class="dir-review-item"><strong>${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)}</strong>${r.comment ? ` — ${escapeHtml(r.comment)}` : " · Rated"}</div>`,
+              (r) => `<div class="dir-review-item"><span><strong>${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)}</strong>${r.comment ? ` — ${escapeHtml(r.comment)}` : " · Rated"}</span><button class="dir-report-btn" type="button" data-report-rating="${escapeHtml(r.id)}" title="Report abusive or spam review">⚑</button></div>`,
             )
             .join("")
         : `<span style="color:var(--muted);font-size:12px">No written reviews yet — be the first to rate!</span>`;
@@ -1865,6 +1869,39 @@
       const listEl = document.getElementById("dir-reviews-list");
       if (listEl) listEl.innerHTML = `<span style="color:var(--muted);font-size:12px">Could not load past reviews.</span>`;
     }
+  }
+
+  function openReportModal(targetType, targetId, label) {
+    secondaryModal.innerHTML = `<form class="modal" id="report-target-form" data-report-type="${escapeHtml(targetType)}" data-report-id="${escapeHtml(targetId)}">
+      <div class="modal-header">
+        <div>
+          <h2>Report ${escapeHtml(label || (targetType === "rating" ? "Review" : "Listing"))}</h2>
+          <p>Flag spam, fake listings, wrong phone numbers, or permanently closed studios.</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button" aria-label="Close">×</button>
+      </div>
+      <div class="form-grid">
+        <div class="field full">
+          <label for="report-reason-select">Reason</label>
+          <select id="report-reason-select" name="reason" required>
+            <option value="Fake or spam entry">Fake or spam entry</option>
+            <option value="Permanently closed studio">Permanently closed studio</option>
+            <option value="Duplicate listing">Duplicate listing</option>
+            <option value="Wrong phone or address">Wrong phone or address</option>
+            <option value="Abusive or inappropriate content">Abusive or inappropriate content</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label for="report-notes">Additional details <span style="font-weight:400">(optional)</span></label>
+          <textarea id="report-notes" name="details" maxlength="120" placeholder="Add context for moderators…"></textarea>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="button-secondary" data-close-secondary type="button">Cancel</button>
+        <button class="button-primary" type="submit">Submit report</button>
+      </div>
+    </form>`;
+    secondaryModal.hidden = false;
   }
 
   function googleMapsNearbySalonsUrl() {
@@ -2467,6 +2504,7 @@
       <div class="field"><label>State / Union Territory</label><select name="region" required>${regionOptions}</select></div>
       <div class="field"><label>Pincode (6 digits)</label><input name="pincode" inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="e.g. 721101" value="${escapeHtml(claim?.pincode || "")}" /></div>
       <div class="field"><label>Contact phone</label><input name="phone" type="tel" value="${escapeHtml(claim?.phone || "")}" /></div>
+      ${claim ? `<div class="field full"><label>Owner verification (UPI ID, GSTIN, or Google Maps proof · optional)</label><input name="claimProof" maxlength="300" placeholder="Needed only if your phone differs from the directory phone (${escapeHtml(claim?.phone || "unlisted")})" /></div>` : ""}
       <div class="field full"><label>Full address</label><input name="address" required value="${escapeHtml(claim?.address || "")}" /></div>
       <div class="field">
         <label>Shop photo URL or upload</label>
@@ -3117,6 +3155,18 @@
     document.getElementById("booking-name").value = state.customer.name;
     document.getElementById("booking-email").value = state.customer.email;
     document.getElementById("booking-email").readOnly = true;
+
+    const rzOption = document.getElementById("booking-payment-razorpay");
+    if (rzOption) {
+      rzOption.hidden = !razorpayEnabled;
+      rzOption.disabled = !razorpayEnabled;
+    }
+    const payNoteEl = document.getElementById("checkout-payment-note");
+    if (payNoteEl) {
+      payNoteEl.textContent = razorpayEnabled
+        ? "Your booking generates a 4-digit check-in PIN. Choose verified online checkout (Razorpay UPI / Card) or Pay at salon."
+        : "Your booking generates a 4-digit check-in PIN for the barber. Choose Pay at salon to settle at the studio.";
+    }
 
     renderCheckoutCart();
     updateMembershipBenefit();
@@ -4182,6 +4232,20 @@
       return;
     }
 
+    const reportDirBtn = event.target.closest("[data-report-dir]");
+    if (reportDirBtn && (!currentUser || currentUser === "customer")) {
+      const targetId = reportDirBtn.dataset.reportDir;
+      const item = directoryListings.find((d) => d.id === targetId);
+      openReportModal("directory", targetId, item?.name || "Directory Listing");
+      return;
+    }
+
+    const reportRatingBtn = event.target.closest("[data-report-rating]");
+    if (reportRatingBtn) {
+      openReportModal("rating", reportRatingBtn.dataset.reportRating, "Community Review");
+      return;
+    }
+
     const pickStarBtn = event.target.closest("[data-pick-star]");
     if (pickStarBtn) {
       const chosen = Number(pickStarBtn.dataset.pickStar) || 5;
@@ -4656,6 +4720,31 @@
       return;
     }
 
+    if (form.id === "report-target-form") {
+      event.preventDefault();
+      const targetType = form.dataset.reportType || "directory";
+      const targetId = form.dataset.reportId || "";
+      const data = new FormData(form);
+      const baseReason = String(data.get("reason") || "Spam").trim();
+      const extra = String(data.get("details") || "").trim();
+      const reason = extra ? `${baseReason}: ${extra}` : baseReason;
+      try {
+        const res = await apiRequest("/api/directory/report", {
+          method: "POST",
+          body: { targetType, targetId, reason },
+        });
+        if (res.autoHidden && targetType === "directory") {
+          directoryListings = directoryListings.filter((d) => d.id !== targetId);
+          refreshDirectoryDom();
+        }
+        closeSecondaryModal();
+        showToast(res.message || "Report submitted.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
     if (form.id === "add-missing-salon-form") {
       event.preventDefault();
       if (!form.reportValidity()) return;
@@ -4889,6 +4978,7 @@
       const shopPayload = {
         id: `shop-${Date.now()}`,
         directoryId: String(data.get("directoryId") || "").trim(),
+        claimProof: String(data.get("claimProof") || "").trim(),
         name: String(data.get("name")).trim(),
         city: String(data.get("city")).trim(),
         area: String(data.get("area")).trim(),
@@ -4906,15 +4996,19 @@
         services: selectedServices,
       };
       try {
-        applyBootstrap(
-          await apiRequest("/api/shops", { method: "POST", body: shopPayload }),
-        );
+        const boot = await apiRequest("/api/shops", { method: "POST", body: shopPayload });
+        applyBootstrap(boot);
+        const createdShop = (boot.state?.shops || []).find((s) => s.id === shopPayload.id);
         pendingClaimDirectory = null;
         currentOwnerShopId = shopPayload.id;
         ownerTab = "overview";
         await loadDirectoryListings().catch(() => {});
         render();
-        showToast(`${shopPayload.name} is now live with all Fade Masters features unlocked!`);
+        showToast(
+          createdShop?.claimStatus === "pending_review"
+            ? `${shopPayload.name} registered — claim verification is queued for review.`
+            : `${shopPayload.name} is now live with all Fade Masters features unlocked!`,
+        );
       } catch (err) {
         showToast(err.message);
       }
@@ -5090,6 +5184,44 @@
     }
   });
 
+  function loadRazorpayCheckoutScript() {
+    if (typeof window.Razorpay === "function") return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+      if (existing) {
+        existing.addEventListener("load", resolve, { once: true });
+        existing.addEventListener("error", () => reject(new Error("Could not load Razorpay checkout.")), { once: true });
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.async = true;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error("Could not load Razorpay checkout."));
+      document.head.appendChild(script);
+    });
+  }
+
+  function finishCustomerBooking(res, onlinePaid = false) {
+    applyBootstrap(res);
+    bookingCart = { shopId: "", serviceIds: [], promoCode: "" };
+    closeModal();
+    setView("customer");
+    if (onlinePaid) {
+      showToast(
+        res.emailDelivery === "sent"
+          ? "Payment verified, booking confirmed & PIN emailed!"
+          : "Payment verified! Check your 4-digit check-in PIN in My bookings.",
+      );
+      return;
+    }
+    showToast(
+      res.emailDelivery === "sent"
+        ? "Booking request sent & Check-in PIN emailed to your Gmail!"
+        : "Booking request sent! Track status & check-in PIN in My bookings.",
+    );
+  }
+
   bookingForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (currentUser !== "customer") return;
@@ -5103,31 +5235,63 @@
       showToast("Select an available time slot.");
       return;
     }
+    const paymentMethod = String(data.get("paymentMethod") || "at_salon");
+    const bookingPayload = {
+      shopId: String(data.get("shop")),
+      barberId: String(data.get("barber")),
+      serviceIds: bookingCart.serviceIds,
+      date: String(data.get("date")),
+      time,
+      promoCode: String(data.get("promoCode") || "").trim(),
+      paymentMethod,
+      membershipBenefit:
+        String(data.get("benefit") || "") === "use" ? bookingCart.serviceIds[0] : null,
+      note: String(data.get("note") || "").trim(),
+    };
     try {
+      if (paymentMethod === "razorpay") {
+        const order = await apiRequest("/api/payments/razorpay/order", {
+          method: "POST",
+          body: bookingPayload,
+        });
+        await loadRazorpayCheckoutScript();
+        const rzp = new window.Razorpay({
+          key: order.keyId,
+          amount: order.amountPaise,
+          currency: order.currency,
+          name: "Fade Masters",
+          description: `Studio booking at ${order.shopName}`,
+          order_id: order.orderId,
+          prefill: {
+            name: order.customerName,
+            email: order.customerEmail,
+            contact: order.customerPhone,
+          },
+          theme: { color: "#153d2c" },
+          handler: async (rzRes) => {
+            try {
+              const verified = await apiRequest("/api/payments/razorpay/verify", {
+                method: "POST",
+                body: {
+                  razorpayOrderId: rzRes.razorpay_order_id,
+                  razorpayPaymentId: rzRes.razorpay_payment_id,
+                  razorpaySignature: rzRes.razorpay_signature,
+                },
+              });
+              finishCustomerBooking(verified, true);
+            } catch (verifyErr) {
+              showToast(verifyErr.message);
+            }
+          },
+        });
+        rzp.open();
+        return;
+      }
       const res = await apiRequest("/api/bookings", {
         method: "POST",
-        body: {
-          shopId: String(data.get("shop")),
-          barberId: String(data.get("barber")),
-          serviceIds: bookingCart.serviceIds,
-          date: String(data.get("date")),
-          time,
-          promoCode: String(data.get("promoCode") || "").trim(),
-          paymentMethod: String(data.get("paymentMethod") || "at_salon"),
-          membershipBenefit:
-            String(data.get("benefit") || "") === "use" ? bookingCart.serviceIds[0] : null,
-          note: String(data.get("note") || "").trim(),
-        },
+        body: bookingPayload,
       });
-      applyBootstrap(res);
-      bookingCart = { shopId: "", serviceIds: [], promoCode: "" };
-      closeModal();
-      setView("customer");
-      showToast(
-        res.emailDelivery === "sent"
-          ? "Booking request sent & Check-in PIN emailed to your Gmail!"
-          : "Booking request sent! Track status & check-in PIN in My bookings.",
-      );
+      finishCustomerBooking(res, false);
     } catch (err) {
       showToast(err.message);
     }

@@ -1099,6 +1099,459 @@ test("HTTPS Gmail webhook and Brevo API email transports work over port 443 with
   }
 });
 
+test("cloud photo uploads persist to object storage and restore transparently after local wipe", async () => {
+  const http = require("node:http");
+  const objects = new Map();
+  const mockCloud = http.createServer(async (req, res) => {
+    const key = req.url;
+    if (req.method === "PUT" || req.method === "POST") {
+      assert.equal(req.headers.authorization, "Bearer cloud-photo-token");
+      assert.equal(req.headers.apikey, "cloud-photo-token");
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      objects.set(key, Buffer.concat(chunks));
+      res.writeHead(200);
+      res.end("stored");
+      return;
+    }
+    if (req.method === "GET" && objects.has(key)) {
+      res.writeHead(200, { "Content-Type": "image/png" });
+      res.end(objects.get(key));
+      return;
+    }
+    res.writeHead(404);
+    res.end("not found");
+  });
+  await new Promise((r) => mockCloud.listen(0, "127.0.0.1", r));
+  const port = mockCloud.address().port;
+  const prevUrl = process.env.CLOUD_BACKUP_URL;
+  const prevTok = process.env.CLOUD_BACKUP_TOKEN;
+  try {
+    process.env.CLOUD_BACKUP_URL = `http://127.0.0.1:${port}/bucket/test.sqlite`;
+    process.env.CLOUD_BACKUP_TOKEN = "cloud-photo-token";
+
+    const ownerSignin = await request("/api/auth/login", {
+      method: "POST",
+      body: {
+        role: "owner",
+        identifier: "owner@test.example",
+        password: "OwnerPass123!",
+      },
+    });
+    assert.equal(ownerSignin.status, 200);
+    const cookie = sessionCookie(ownerSignin);
+
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const upRes = await request("/api/uploads", {
+      method: "POST",
+      cookie,
+      body: { dataUrl: `data:image/png;base64,${pngBase64}` },
+    });
+    assert.equal(upRes.status, 201);
+    const upBody = await json(upRes);
+    assert.ok(upBody.url.startsWith("/uploads/img-"));
+    assert.equal(upBody.cloudPersisted, true);
+
+    const fileName = path.basename(upBody.url);
+    const localFile = path.join(testDir, "uploads", fileName);
+    assert.ok(fs.existsSync(localFile));
+    assert.ok(objects.has(`/bucket/uploads/${fileName}`));
+
+    // Simulate Render Free ephemeral disk reset
+    fs.unlinkSync(localFile);
+    assert.ok(!fs.existsSync(localFile));
+
+    const fetchRestored = await fetch(`${origin}${upBody.url}`);
+    assert.equal(fetchRestored.status, 200);
+    assert.equal(fetchRestored.headers.get("content-type"), "image/png");
+    const bytes = Buffer.from(await fetchRestored.arrayBuffer());
+    assert.deepEqual(bytes, Buffer.from(pngBase64, "base64"));
+    assert.ok(fs.existsSync(localFile), "Restored cloud photo should re-cache locally");
+  } finally {
+    if (prevUrl === undefined) delete process.env.CLOUD_BACKUP_URL;
+    else process.env.CLOUD_BACKUP_URL = prevUrl;
+    if (prevTok === undefined) delete process.env.CLOUD_BACKUP_TOKEN;
+    else process.env.CLOUD_BACKUP_TOKEN = prevTok;
+    await new Promise((r) => mockCloud.close(r));
+  }
+});
+
+test("owner claim blocks duplicates and flags phone mismatches without proof as pending_review", async () => {
+  const ownerRes = await request("/api/auth/login", {
+    method: "POST",
+    body: {
+      role: "owner",
+      identifier: "owner@test.example",
+      password: "OwnerPass123!",
+    },
+  });
+  assert.equal(ownerRes.status, 200);
+  const ownerCookie = sessionCookie(ownerRes);
+
+  // Create listing with listed phone, then claim with mismatched phone and no proof -> pending_review
+  const add1 = await json(
+    await request("/api/directory/listings", {
+      method: "POST",
+      body: {
+        name: "Phone Mismatch Salon",
+        area: "Sector 5",
+        city: "Kolkata",
+        region: "West Bengal",
+        pincode: "700091",
+        address: "Sector 5, Salt Lake, Kolkata",
+        phone: "+91 9830011223",
+      },
+    }),
+  );
+  const mismatchClaim = await request("/api/shops", {
+    method: "POST",
+    cookie: ownerCookie,
+    body: {
+      id: "shop-mismatch-claim",
+      directoryId: add1.listing.id,
+      name: "Phone Mismatch Salon",
+      city: "Kolkata",
+      area: "Sector 5",
+      region: "West Bengal",
+      pincode: "700091",
+      address: "Sector 5, Salt Lake, Kolkata",
+      phone: "+91 9999988888",
+      description: "Owner registering with a different phone",
+      services: ["haircut"],
+    },
+  });
+  assert.equal(mismatchClaim.status, 201);
+  const boot1 = await json(mismatchClaim);
+  const shop1 = boot1.state.shops.find((s) => s.id === "shop-mismatch-claim");
+  assert.equal(shop1.claimStatus, "pending_review");
+
+  // Duplicate claim on the already-claimed add1.listing.id must be rejected with 409 Conflict
+  const dupRes = await request("/api/shops", {
+    method: "POST",
+    cookie: ownerCookie,
+    body: {
+      id: "shop-dup-claim",
+      directoryId: add1.listing.id,
+      name: "Dup Parlour",
+      city: "Kolkata",
+      area: "Sector 5",
+      region: "West Bengal",
+      address: "Sector 5, Kolkata",
+      description: "Attempt duplicate claim",
+      services: ["haircut"],
+    },
+  });
+  assert.equal(dupRes.status, 409);
+
+  // Create another listing and claim with matching 10-digit phone -> verified
+  const add2 = await json(
+    await request("/api/directory/listings", {
+      method: "POST",
+      body: {
+        name: "Phone Match Parlour",
+        area: "Sector 5",
+        city: "Kolkata",
+        region: "West Bengal",
+        pincode: "700091",
+        address: "GN Block, Kolkata",
+        phone: "+91 9830044556",
+      },
+    }),
+  );
+  const matchClaim = await request("/api/shops", {
+    method: "POST",
+    cookie: ownerCookie,
+    body: {
+      id: "shop-match-claim",
+      directoryId: add2.listing.id,
+      name: "Phone Match Parlour",
+      city: "Kolkata",
+      area: "Sector 5",
+      region: "West Bengal",
+      pincode: "700091",
+      address: "GN Block, Kolkata",
+      phone: "09830044556",
+      description: "Owner verified via listed phone",
+      services: ["haircut"],
+    },
+  });
+  assert.equal(matchClaim.status, 201);
+  const boot2 = await json(matchClaim);
+  const shop2 = boot2.state.shops.find((s) => s.id === "shop-match-claim");
+  assert.equal(shop2.claimStatus, "verified");
+});
+
+test("community reporting auto-hides spam at 3 reports and admin/submitter controls restore or delete", async () => {
+  const prevAdminKey = process.env.ADMIN_KEY;
+  process.env.ADMIN_KEY = "super-secret-admin-key";
+  setGeoFetcher(async (url) => {
+    if (String(url).includes("api.postalpincode.in/pincode/700091")) {
+      return [{ Status: "Success", PostOffice: [{ Name: "Salt Lake Sector 5", District: "Kolkata", State: "West Bengal", Block: "Bidhannagar" }] }];
+    }
+    return null;
+  });
+  try {
+    const u1 = await request("/api/auth/login", {
+      method: "POST",
+      body: {
+        role: "customer",
+        identifier: "customer@test.example",
+        password: "CustomerPass123!",
+      },
+    });
+    assert.equal(u1.status, 200);
+    const c1 = sessionCookie(u1);
+    const u2 = await request("/api/auth/login", {
+      method: "POST",
+      body: {
+        role: "customer",
+        identifier: "rohan@test.example",
+        password: "CustomerPass123!",
+      },
+    });
+    assert.equal(u2.status, 200);
+    const c2 = sessionCookie(u2);
+    const u3 = await request("/api/auth/login", {
+      method: "POST",
+      body: {
+        role: "customer",
+        identifier: "hookuser@example.in",
+        password: "StrongWebhookPass123!",
+      },
+    });
+    assert.equal(u3.status, 200);
+    const c3 = sessionCookie(u3);
+
+    const added = await json(
+      await request("/api/directory/listings", {
+        method: "POST",
+        cookie: c1,
+        body: {
+          name: "Spam Test Parlour 700091",
+          area: "Salt Lake",
+          city: "Kolkata",
+          region: "West Bengal",
+          pincode: "700091",
+          address: "Salt Lake Sec 5, Kolkata",
+        },
+      }),
+    );
+    const dirId = added.listing.id;
+
+    // Report 1 succeeds; duplicate by same user returns 409
+    const r1 = await request("/api/directory/report", {
+      method: "POST",
+      cookie: c1,
+      body: { targetType: "directory", targetId: dirId, reason: "Fake or spam entry" },
+    });
+    assert.equal(r1.status, 201);
+    assert.equal((await json(r1)).autoHidden, false);
+
+    const r1Dup = await request("/api/directory/report", {
+      method: "POST",
+      cookie: c1,
+      body: { targetType: "directory", targetId: dirId, reason: "Duplicate report" },
+    });
+    assert.equal(r1Dup.status, 409);
+
+    // Report 2 & 3 -> 3rd report auto-hides listing
+    assert.equal(
+      (
+        await request("/api/directory/report", {
+          method: "POST",
+          cookie: c2,
+          body: { targetType: "directory", targetId: dirId, reason: "Fake listing" },
+        })
+      ).status,
+      201,
+    );
+    const r3 = await json(
+      await request("/api/directory/report", {
+        method: "POST",
+        cookie: c3,
+        body: { targetType: "directory", targetId: dirId, reason: "Spam" },
+      }),
+    );
+    assert.equal(r3.autoHidden, true);
+
+    const hiddenFeed = await json(await request("/api/directory/nearby?pincode=700091"));
+    assert.ok(!hiddenFeed.listings.some((l) => l.id === dirId), "Auto-hidden listing must not appear in nearby feed");
+
+    // Admin endpoint rejects unauthorized calls, allows key-authenticated restore
+    const noAdmin = await request("/api/admin/reports");
+    assert.equal(noAdmin.status, 403);
+
+    const adminList = await json(
+      await fetch(`${origin}/api/admin/reports`, {
+        headers: { "x-admin-key": "super-secret-admin-key" },
+      }),
+    );
+    const repRow = adminList.reports.find((r) => r.target_id === dirId);
+    assert.ok(repRow);
+
+    const restoreRes = await fetch(`${origin}/api/admin/reports/${encodeURIComponent(repRow.id)}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-key": "super-secret-admin-key",
+        Origin: origin,
+      },
+      body: JSON.stringify({ action: "restore" }),
+    });
+    assert.equal(restoreRes.status, 200);
+
+    const restoredFeed = await json(await request("/api/directory/nearby?pincode=700091"));
+    assert.ok(restoredFeed.listings.some((l) => l.id === dirId), "Admin restore should make listing visible again");
+
+    // Submitter delete: u2 rejected (403), original submitter u1 succeeds (200)
+    const wrongDel = await request(`/api/directory/listings/${encodeURIComponent(dirId)}`, {
+      method: "DELETE",
+      cookie: c2,
+    });
+    assert.equal(wrongDel.status, 403);
+    const ownerDel = await request(`/api/directory/listings/${encodeURIComponent(dirId)}`, {
+      method: "DELETE",
+      cookie: c1,
+    });
+    assert.equal(ownerDel.status, 200);
+  } finally {
+    setGeoFetcher(null);
+    if (prevAdminKey === undefined) delete process.env.ADMIN_KEY;
+    else process.env.ADMIN_KEY = prevAdminKey;
+  }
+});
+
+test("Razorpay order creation enforces server-side pricing and verifies HMAC-SHA256 signatures", async () => {
+  const crypto = require("node:crypto");
+  const prevKeyId = process.env.RAZORPAY_KEY_ID;
+  const prevSecret = process.env.RAZORPAY_KEY_SECRET;
+  try {
+    process.env.RAZORPAY_KEY_ID = "rzp_test_fade123";
+    process.env.RAZORPAY_KEY_SECRET = "rzp_secret_fade456";
+
+    const ownerSignup = await request("/api/auth/login", {
+      method: "POST",
+      body: {
+        role: "owner",
+        identifier: "owner@test.example",
+        password: "OwnerPass123!",
+      },
+    });
+    assert.equal(ownerSignup.status, 200);
+    const oCookie = sessionCookie(ownerSignup);
+
+    await request("/api/shops", {
+      method: "POST",
+      cookie: oCookie,
+      body: {
+        id: "shop-rz-studio",
+        name: "Razorpay Gold Salon",
+        city: "Kolkata",
+        area: "Park Street",
+        region: "West Bengal",
+        pincode: "700016",
+        address: "12 Park Street, Kolkata",
+        description: "Online payment enabled salon",
+        services: ["haircut"],
+      },
+    });
+    const barberRes = await json(
+      await request("/api/shops/shop-rz-studio/barbers", {
+        method: "POST",
+        cookie: oCookie,
+        body: {
+          name: "Aarav Stylist",
+          email: "aarav.rz@example.in",
+          employeeId: "FM-RZ-01",
+          password: "RzBarberPass123!",
+          gender: "male",
+          specialty: "Fades",
+          tier: "specialist",
+        },
+      }),
+    );
+
+    const custSignup = await request("/api/auth/login", {
+      method: "POST",
+      body: {
+        role: "customer",
+        identifier: "rohan@test.example",
+        password: "CustomerPass123!",
+      },
+    });
+    assert.equal(custSignup.status, 200);
+    const cCookie = sessionCookie(custSignup);
+
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    setGeoFetcher(async (url, opts) => {
+      if (String(url) === "https://api.razorpay.com/v1/orders") {
+        const sent = JSON.parse(opts.body);
+        assert.ok(sent.amount >= 10000, "Server should charge full haircut amount in paise");
+        return { id: "order_TestRz999", amount: sent.amount, currency: "INR" };
+      }
+      return null;
+    });
+
+    const orderRes = await request("/api/payments/razorpay/order", {
+      method: "POST",
+      cookie: cCookie,
+      body: {
+        shopId: "shop-rz-studio",
+        barberId: barberRes.barber.id,
+        serviceIds: ["haircut"],
+        date: tomorrow,
+        time: "11:00",
+        price: 1, // tampered client price must be ignored
+      },
+    });
+    assert.equal(orderRes.status, 201);
+    const order = await json(orderRes);
+    assert.equal(order.orderId, "order_TestRz999");
+    assert.equal(order.keyId, "rzp_test_fade123");
+    assert.ok(order.amountRupees >= 100);
+
+    // Invalid signature must fail 400
+    const badVerify = await request("/api/payments/razorpay/verify", {
+      method: "POST",
+      cookie: cCookie,
+      body: {
+        razorpayOrderId: "order_TestRz999",
+        razorpayPaymentId: "pay_TestRz999",
+        razorpaySignature: "0000deadbeef11112222333344445555666677778888",
+      },
+    });
+    assert.equal(badVerify.status, 400);
+
+    const validSig = crypto
+      .createHmac("sha256", "rzp_secret_fade456")
+      .update("order_TestRz999|pay_TestRz999")
+      .digest("hex");
+    const goodVerify = await request("/api/payments/razorpay/verify", {
+      method: "POST",
+      cookie: cCookie,
+      body: {
+        razorpayOrderId: "order_TestRz999",
+        razorpayPaymentId: "pay_TestRz999",
+        razorpaySignature: validSig,
+      },
+    });
+    assert.equal(goodVerify.status, 201);
+    const verified = await json(goodVerify);
+    const appt = verified.state.appointments.find((a) => a.id === verified.id);
+    assert.ok(appt);
+    assert.equal(appt.paymentMethod, "razorpay");
+    assert.equal(appt.paymentStatus, "paid");
+    assert.equal(appt.paymentRef, "pay_TestRz999");
+  } finally {
+    setGeoFetcher(null);
+    if (prevKeyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevKeyId;
+    if (prevSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = prevSecret;
+  }
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);
