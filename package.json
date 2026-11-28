@@ -1,0 +1,14 @@
+{
+  "name": "fade-masters-marketplace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fade Masters India salon and barber marketplace",
+  "scripts": {
+    "start": "node scripts/cloud-sync.js pull && node server.js",
+    "test": "node --test",
+    "check": "node -c server.js && node -c js/app.js && node -c scripts/cloud-sync.js && node --test"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

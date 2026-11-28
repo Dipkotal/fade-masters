@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: fade-masters
+    runtime: node
+    plan: free
+    buildCommand: node -c server.js && node -c js/app.js && node -c scripts/cloud-sync.js
+    startCommand: node scripts/cloud-sync.js pull && node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "1"
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: DB_PATH
+        value: ./data/fade-masters.sqlite
+      - key: GMAIL_FROM_NAME
+        value: Fade Masters
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
+      - key: CLOUD_BACKUP_URL
+        sync: false
+      - key: CLOUD_BACKUP_TOKEN
+        sync: false

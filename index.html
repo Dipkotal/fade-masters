@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111827" />
+    <meta name="description" content="Discover local Men's Salons and Women's Beauty Parlours across every Indian pincode, compare ratings, get shortest GPS directions, and book live chair slots on Fade Masters." />
+    <meta property="og:title" content="Fade Masters — India's Grooming & Salon Marketplace" />
+    <meta property="og:description" content="Find nearby salons and beauty parlours by GPS or 6-digit Indian pincode, check live Open Now hours, read ratings, and book appointments online." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/assets/images/salon-lounge-cover.jpg" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Fade Masters — Grooming & salon marketplace</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23111827'/%3E%3Cpath d='M20 14v36M44 14v36M20 24h24M20 40h24' stroke='%23f9f8f2' stroke-width='4.5' stroke-linecap='round'/%3E%3Ccircle cx='20' cy='24' r='4.5' fill='%23c59b27'/%3E%3Ccircle cx='44' cy='40' r='4.5' fill='%23c59b27'/%3E%3C/svg%3E" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./css/style.css" />
+  </head>
+  <body>
+    <main class="login-shell" id="login-shell">
+      <div class="login-layout">
+        <section class="login-showcase" aria-label="Fade Masters features">
+          <div class="showcase-top">
+            <a class="brand login-brand" href="#" aria-label="Fade Masters home"
+              ><span class="brand-mark" aria-hidden="true"
+                ><svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M7 4v16M17 4v16M7 8h10M7 16h10"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  />
+                  <circle cx="7" cy="8" r="2.1" fill="#e8c668" />
+                  <circle cx="17" cy="16" r="2.1" fill="#e8c668" /></svg></span
+              ><span
+                ><span class="login-brand-name">Fade Masters</span
+                ><span class="login-location"
+                  >India's grooming marketplace</span
+                ></span
+              ></a
+            >
+          </div>
+          <div class="showcase-copy">
+            <div class="eyebrow">Good grooming, all in one place</div>
+            <h2>Your city.<br />Your style.<br />Your salon.</h2>
+            <p>
+              Discover independent salons and barber shops, build multi-service
+              bookings with live slot checks, and track your visit in real time.
+            </p>
+          </div>
+          <div class="showcase-features">
+            <div class="showcase-feature">
+              <strong>Live slot search</strong
+              ><span>Explore nearby teams, ratings, and open chairs.</span>
+            </div>
+            <div class="showcase-feature">
+              <strong>Multi-service cart</strong
+              ><span>Bundle cuts, beard care &amp; offers in ₹.</span>
+            </div>
+            <div class="showcase-feature">
+              <strong>Real-time tracking</strong
+              ><span>Check-in PIN, live status &amp; verified reviews.</span>
+            </div>
+          </div>
+        </section>
+        <section class="login-card" aria-labelledby="login-title">
+          <div class="brand-row">
+            <a class="brand login-brand" href="#" aria-label="Fade Masters home"
+              ><span class="brand-mark" aria-hidden="true"
+                ><svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M7 4v16M17 4v16M7 8h10M7 16h10"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  />
+                  <circle cx="7" cy="8" r="2.1" fill="#e8c668" />
+                  <circle cx="17" cy="16" r="2.1" fill="#e8c668" /></svg></span
+              ><span
+                ><span class="login-brand-name">Fade Masters</span
+                ><span class="login-location">Marketplace · India</span></span
+              ></a
+            >
+            <div class="login-card-controls">
+              <button class="button-secondary back-browse-btn" id="back-to-browse-btn" type="button">
+                ← Browse salons
+              </button>
+              <details class="role-menu" id="role-menu">
+              <summary
+                aria-label="Other sign-in options"
+                title="Other sign-in options"
+              >
+                ⋯
+              </summary>
+              <div class="role-menu-options">
+                <button
+                  class="login-role"
+                  data-login-role="customer"
+                  type="button"
+                >
+                  Customer login
+                </button>
+                <button
+                  class="login-role"
+                  data-login-role="barber"
+                  type="button"
+                >
+                  Barber team login
+                </button>
+                <button
+                  class="login-role"
+                  data-login-role="owner"
+                  type="button"
+                >
+                  Shop owner login
+                </button>
+              </div>
+            </details>
+            </div>
+          </div>
+          <div class="india-mark" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <h1 id="login-title">Find your next great salon.</h1>
+          <p class="login-intro" id="login-intro">
+            Sign in or create a customer account to discover independent salons
+            and barber shops across India.
+          </p>
+          <div class="login-location-action" id="login-location-action">
+            <button
+              class="button-secondary"
+              data-login-locate
+              type="button"
+              aria-describedby="login-location-status"
+            >
+              Find my location
+            </button>
+            <p
+              class="login-location-status"
+              id="login-location-status"
+              role="status"
+              aria-live="polite"
+            >
+              Share your location to find nearby registered shops. Browser
+              permission is required; results may be approximate. Location is
+              used for this search only, not saved to your account.
+            </p>
+            <p class="login-location-note">
+              Requires device location and a secure connection (HTTPS or
+              localhost).
+            </p>
+          </div>
+          <div
+            class="login-roles"
+            role="group"
+            aria-label="Choose sign-in type"
+            hidden
+          >
+            <button
+              class="login-role active"
+              data-login-role="customer"
+              type="button"
+            >
+              Customer
+            </button>
+          </div>
+          <form class="login-form" id="login-form">
+            <div class="login-owner-switch" id="login-owner-switch">
+              <button
+                class="text-button active"
+                id="owner-signin-mode"
+                type="button"
+              >
+                Owner sign in</button
+              ><button class="text-button" id="owner-signup-mode" type="button">
+                Create owner account
+              </button>
+            </div>
+            <p class="signup-welcome" id="signup-welcome" hidden>
+              Create your customer account to save bookings and membership
+              details.
+            </p>
+            <div class="signup-fields" id="signup-fields" hidden>
+              <div class="field">
+                <label for="login-name">Full name</label
+                ><input
+                  id="login-name"
+                  name="name"
+                  autocomplete="name"
+                  minlength="2"
+                />
+              </div>
+              <div class="field">
+                <label for="login-phone"
+                  >Mobile number
+                  <span style="font-weight: 400">(optional)</span></label
+                ><input
+                  id="login-phone"
+                  name="phone"
+                  type="tel"
+                  autocomplete="tel"
+                  inputmode="tel"
+                />
+              </div>
+              <div class="field">
+                <label for="signup-gender">Gender</label
+                ><select id="signup-gender" name="gender">
+                  <option value="" selected disabled>
+                    Choose your profile
+                  </option>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="nonbinary">Non-binary</option>
+                  <option value="unspecified">Prefer not to say</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="signup-barber-gender"
+                  >Barber preference
+                  <span style="font-weight: 400">(optional)</span></label
+                ><select id="signup-barber-gender" name="barberPreference">
+                  <option value="any">Any gender</option>
+                  <option value="female">Women barbers</option>
+                  <option value="male">Men barbers</option>
+                  <option value="nonbinary">Non-binary barbers</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="signup-location">Your city</label
+                ><select id="signup-location" name="location">
+                  <option>Delhi NCR</option>
+                  <option>Mumbai</option>
+                  <option>Bengaluru</option>
+                  <option>Chennai</option>
+                  <option>Hyderabad</option>
+                  <option>Pune</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="signup-state">State / Union Territory</label
+                ><select id="signup-state" name="state"></select>
+              </div>
+            </div>
+            <div class="field" id="owner-name-field" hidden>
+              <label for="owner-name">Owner name</label
+              ><input
+                id="owner-name"
+                name="ownerName"
+                autocomplete="name"
+                minlength="2"
+              />
+            </div>
+            <div class="field">
+              <label for="login-email" id="login-identity-label">Email</label
+              ><input
+                id="login-email"
+                name="email"
+                type="text"
+                inputmode="email"
+                autocomplete="username"
+                required
+                placeholder="you@example.in"
+              />
+            </div>
+            <div class="field">
+              <label for="login-password">Password</label>
+              <div class="password-control">
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                  minlength="10"
+                  placeholder="Create a password (10+ characters)"
+                /><button
+                  class="password-toggle"
+                  type="button"
+                  data-password-toggle="login-password"
+                  aria-pressed="false"
+                >
+                  Show
+                </button>
+              </div>
+            </div>
+            <div class="auth-mode-switch" id="auth-mode-switch">
+              <button class="text-button active" id="signin-mode" type="button">
+                Sign in</button
+              ><button class="text-button" id="signup-mode" type="button">
+                Create an account
+              </button>
+            </div>
+            <div class="login-help-row" id="customer-login-help">
+              <button class="text-button" id="forgot-password" type="button">
+                Forgot password?</button
+              ><span class="login-auth-hint" id="customer-auth-hint"
+                >Customer accounts only</span
+              >
+            </div>
+            <p class="login-error" id="login-error" role="alert"></p>
+            <button class="button-primary" type="submit">
+              Continue as customer
+            </button>
+          </form>
+          <div class="demo-credentials" id="demo-credentials" hidden></div>
+          <p class="login-platform-note">
+            Fade Masters is the platform. Independent shop owners register their
+            own shops and services; platform fees are estimates only.
+          </p>
+          <p class="login-disclaimer">
+            Passwords are stored as salted hashes on the local server. No shop
+            listings, employee credentials, or payment accounts are pre-seeded.
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <div class="app" id="shop-app" hidden>
+      <aside class="sidebar">
+        <a class="brand" href="#" aria-label="Fade Masters home">
+          <span class="brand-mark" aria-hidden="true"
+            ><svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M7 4v16M17 4v16M7 8h10M7 16h10"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <circle cx="7" cy="8" r="2.1" fill="#e8c668" />
+              <circle cx="17" cy="16" r="2.1" fill="#e8c668" /></svg
+          ></span>
+          <span
+            ><span class="brand-name">Fade Masters</span
+            ><span class="brand-caption">Marketplace · India</span></span
+          >
+        </a>
+        <div class="nav-label">Workspace</div>
+        <nav class="nav" aria-label="Main navigation">
+          <button
+            class="nav-button active"
+            type="button"
+            data-view="shops"
+            title="Discover salons"
+          >
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M3 10.5 12 4l9 6.5V20H3v-9.5Z"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M9 20v-6h6v6M4 10h16"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              /></svg
+            ><span>Explore</span>
+          </button>
+          <button
+            class="nav-button"
+            type="button"
+            data-view="facilities"
+            title="Men's & Women's Salon Facilities"
+          >
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect x="4" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7" />
+              <rect x="13" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7" />
+              <rect x="4" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7" />
+              <rect x="13" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7" />
+            </svg><span>Men &amp; Women</span>
+          </button>
+          <button
+            class="nav-button"
+            type="button"
+            data-view="services"
+            title="Services"
+          >
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M4 7h16M4 12h16M4 17h10"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <circle
+                cx="18"
+                cy="17"
+                r="2"
+                stroke="currentColor"
+                stroke-width="1.6"
+              /></svg
+            ><span>Services</span>
+          </button>
+          <button
+            class="nav-button"
+            type="button"
+            data-view="customer"
+            title="My bookings"
+          >
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect
+                x="4"
+                y="5"
+                width="16"
+                height="16"
+                rx="2"
+                stroke="currentColor"
+                stroke-width="1.7"
+              />
+              <path
+                d="M8 3v4m8-4v4M4 9.5h16"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              /></svg
+            ><span>My bookings</span>
+          </button>
+          <button
+            class="nav-button"
+            type="button"
+            data-view="barber"
+            title="Role dashboard"
+          >
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M4 19V9m8 10V5m8 14v-7M2 19h20"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              /></svg
+            ><span>Role dashboard</span
+            ><span class="nav-badge" id="pending-badge">0</span>
+          </button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="studio-card">
+            <div class="open">
+              <span class="open-dot"></span> Live Marketplace Sync
+            </div>
+            <strong>Good shops, closer.</strong>
+            <p>
+              Real-time booking tracker, verified reviews, and multi-service
+              checkout.
+            </p>
+          </div>
+          <div class="profile">
+            <div class="avatar" id="profile-avatar">FM</div>
+            <div class="profile-copy">
+              <strong id="profile-name">Member</strong
+              ><span id="profile-role">Customer</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div class="breadcrumbs">
+            Fade Masters <span aria-hidden="true"> / </span>
+            <strong id="crumb">Explore</strong>
+          </div>
+          <button
+            class="topbar-location-pill"
+            id="topbar-location-pill"
+            type="button"
+            title="Change GPS location or 6-digit Indian pincode"
+          >
+            <span class="loc-pin-dot" aria-hidden="true">📍</span>
+            <span id="topbar-location-text">All India · Set GPS / PIN</span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div class="top-actions">
+            <button
+              class="cmdk-trigger"
+              id="cmdk-button"
+              type="button"
+              title="Quick search (Ctrl+K)"
+            >
+              <svg viewBox="0 0 24 24" fill="none">
+                <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8" />
+                <path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+              <span>Quick search</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <button
+              class="icon-button theme-toggle-btn"
+              id="theme-toggle"
+              type="button"
+              aria-label="Toggle dark mode"
+              title="Switch Light / Dark theme"
+            >
+              <svg viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7" />
+                <path d="M12 3v2m0 14v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M3 12h2m14 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              </svg>
+            </button>
+            <span class="live-dot-pill" id="live-sync-pill" title="Real-time updates active"
+              ><span class="open-dot"></span> Live</span
+            >
+            <span class="session-chip" id="session-role">Guest</span>
+            <div class="notif-wrap" id="notif-wrap">
+              <button
+                class="icon-button"
+                id="notif-button"
+                type="button"
+                aria-label="Notifications"
+                title="Notifications"
+              >
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M15 17H5l1.4-1.4A4 4 0 0 0 7.5 12.8V10a4.5 4.5 0 1 1 9 0v2.8a4 4 0 0 0 1.1 2.8L19 17h-4Z"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M10 20a2 2 0 0 0 4 0"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                  />
+                </svg>
+                <span class="notif-badge" id="notif-badge" hidden>0</span>
+              </button>
+              <div class="notif-drawer" id="notif-drawer" hidden></div>
+            </div>
+            <button
+              class="icon-button"
+              id="security-button"
+              type="button"
+              aria-label="Change password"
+              title="Change password"
+            >
+              <svg viewBox="0 0 24 24" fill="none">
+                <rect x="5" y="11" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.7" />
+                <path d="M8 11V7.5a4 4 0 0 1 8 0V11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button
+              class="icon-button"
+              id="account-button"
+              type="button"
+              aria-label="Edit customer profile"
+              title="Edit customer profile"
+            >
+              <svg viewBox="0 0 24 24" fill="none">
+                <circle
+                  cx="12"
+                  cy="8"
+                  r="3.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+                <path
+                  d="M4.5 20a7.5 7.5 0 0 1 15 0"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+            <button class="button-quiet" id="partner-login-button" type="button">
+              Partner / Barber
+            </button>
+            <button class="button-primary" id="signin-cta-button" type="button">
+              Sign in / Join
+            </button>
+            <button class="button-secondary" id="logout-button" type="button">
+              Sign out
+            </button>
+          </div>
+        </header>
+        <div class="content" id="app-content" aria-live="polite"></div>
+        <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Quick navigation">
+          <button class="mobile-nav-btn active" type="button" data-view="shops">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M3 10.5 12 4l9 6.5V20H3v-9.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20v-6h6v6" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            <span>Explore</span>
+          </button>
+          <button class="mobile-nav-btn" type="button" data-view="facilities">
+            <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/></svg>
+            <span>Men &amp; Women</span>
+          </button>
+          <button class="mobile-nav-btn" type="button" data-view="customer" id="mobile-bookings-btn">
+            <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 3v4m8-4v4M4 9.5h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span>Bookings</span>
+          </button>
+          <button class="mobile-nav-btn" type="button" id="mobile-account-btn">
+            <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span id="mobile-account-label">Sign in</span>
+          </button>
+        </nav>
+      </main>
+    </div>
+
+    <div class="cart-bar" id="booking-cart-bar" hidden>
+      <div class="cart-bar-inner">
+        <div>
+          <strong id="cart-bar-summary">0 services</strong>
+          <span id="cart-bar-sub">Add services to book together</span>
+        </div>
+        <div class="cart-bar-actions">
+          <button class="button-secondary" type="button" id="cart-clear-btn">
+            Clear
+          </button>
+          <button class="button-primary" type="button" id="cart-checkout-btn">
+            Proceed to book →
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-backdrop" id="booking-modal" hidden>
+      <form class="modal modal-wide" id="booking-form">
+        <div class="modal-header">
+          <div>
+            <h2>Checkout your visit.</h2>
+            <p>Review selected services, apply offers, and lock your chair slot.</p>
+          </div>
+          <button
+            class="close-button"
+            data-close-modal
+            type="button"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <div class="form-grid">
+          <div class="field full">
+            <label for="booking-shop">Salon / Barber shop</label
+            ><select id="booking-shop" name="shop" required></select>
+          </div>
+          <div class="field full">
+            <label>Selected services (<span id="cart-total-duration">0 min</span>)</label>
+            <div class="checkout-cart-list" id="checkout-cart-list"></div>
+            <div class="checkout-add-row">
+              <select id="booking-service" name="service" aria-label="Add another service"></select>
+              <button class="button-quiet" type="button" id="add-to-cart-modal-btn">
+                + Add service
+              </button>
+            </div>
+          </div>
+          <div class="field full" id="membership-use-field" hidden>
+            <label for="booking-benefit">Fresh Monthly benefit</label
+            ><select id="booking-benefit" name="benefit">
+              <option value="">Pay listed prices</option>
+              <option value="use">Use this month's included visit</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="booking-barber">Choose your barber</label
+            ><select id="booking-barber" name="barber" required></select>
+          </div>
+          <div class="field">
+            <label for="booking-date">Date</label
+            ><input id="booking-date" name="date" type="date" required />
+          </div>
+          <div class="field full">
+            <label for="booking-time">Available time slots</label>
+            <div class="slot-chips" id="booking-slot-chips"></div>
+            <select id="booking-time" name="time" required hidden></select>
+          </div>
+          <div class="field">
+            <label for="booking-promo">Promo code <span style="font-weight: 400">(optional)</span></label>
+            <div class="password-control">
+              <input id="booking-promo" name="promoCode" placeholder="e.g. FADE20" />
+              <button class="password-toggle" type="button" id="apply-promo-btn">
+                Apply
+              </button>
+            </div>
+            <small class="promo-feedback" id="promo-feedback"></small>
+          </div>
+          <div class="field">
+            <label for="booking-payment-method">Payment option</label>
+            <select id="booking-payment-method" name="paymentMethod">
+              <option value="at_salon">Pay at salon (Cash / UPI in studio)</option>
+              <option value="upi_intent">UPI / Online intent preview (Demo)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="booking-name">Your name</label
+            ><input
+              id="booking-name"
+              name="name"
+              autocomplete="name"
+              required
+              readonly
+            />
+          </div>
+          <div class="field">
+            <label for="booking-email">Email</label
+            ><input
+              id="booking-email"
+              name="email"
+              type="email"
+              autocomplete="email"
+              required
+            />
+          </div>
+          <div class="field full">
+            <label for="booking-note"
+              >Anything we should know?
+              <span style="font-weight: 400">(optional)</span></label
+            ><textarea
+              id="booking-note"
+              name="note"
+              maxlength="240"
+              placeholder="Your usual, skin sensitivity, extra time…"
+            ></textarea>
+          </div>
+        </div>
+        <div class="checkout-bill" id="checkout-bill"></div>
+        <div class="modal-note" id="checkout-payment-note">
+          Your booking generates a 4-digit check-in PIN for the barber. Payments
+          are recorded at the salon; no real money is debited in this prototype.
+        </div>
+        <div class="upi-qr-box" id="upi-qr-preview" hidden></div>
+        <div class="modal-actions">
+          <button class="button-secondary" data-close-modal type="button">
+            Not now</button
+          ><button class="button-primary" type="submit" id="checkout-submit-btn">
+            Confirm booking request
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <div class="modal-backdrop" id="secondary-modal" hidden></div>
+    <div class="modal-backdrop" id="cmdk-modal" hidden>
+      <div class="modal cmdk-dialog" role="dialog" aria-label="Quick command search">
+        <div class="cmdk-input-row">
+          <svg viewBox="0 0 24 24" fill="none">
+            <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8" />
+            <path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <input
+            id="cmdk-input"
+            type="search"
+            placeholder="Jump to a salon, service, or action…"
+            autocomplete="off"
+          />
+          <kbd>Esc</kbd>
+        </div>
+        <div class="cmdk-results" id="cmdk-results"></div>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./js/app.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,5238 @@
+(async () => {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  const servicePhotos = {
+    Hair: "/assets/images/salon-lounge-cover.jpg",
+    Beard: "/assets/images/mens-beard-shave.jpg",
+    Face: "/assets/images/womens-facial-glow.jpg",
+    Threading: "/assets/images/womens-facial-glow.jpg",
+    Waxing: "/assets/images/womens-facial-glow.jpg",
+    Nails: "/assets/images/womens-nails-pedicure.jpg",
+    Makeup: "/assets/images/womens-bridal-makeup.jpg",
+    Spa: "/assets/images/mens-facial-spa.jpg",
+    "Bridal & Events": "/assets/images/womens-bridal-makeup.jpg",
+    Care: "/assets/images/mens-facial-spa.jpg",
+    Combos: "/assets/images/mens-fade-haircut.jpg",
+  };
+
+  const facilityWings = {
+    male: [
+      {
+        title: "Skin Fade & Precision Barbershop",
+        sub: "Zero-gap fades, taper trims, crop textures & crisp razor line-ups",
+        price: "From ₹249",
+        duration: "30–50 min",
+        photo: "/assets/images/mens-fade-haircut.jpg",
+        category: "Hair",
+        badge: "Most Booked",
+      },
+      {
+        title: "Royal Hot Towel Beard & Shave",
+        sub: "Aromatic eucalyptus steam towels, straight-razor sculpt & beard balm",
+        price: "From ₹99",
+        duration: "15–30 min",
+        photo: "/assets/images/mens-beard-shave.jpg",
+        category: "Beard",
+        badge: "Signature",
+      },
+      {
+        title: "Charcoal Detox & De-Tan Facial",
+        sub: "Activated charcoal deep cleanse, pore extraction & brightening mask",
+        price: "From ₹349",
+        duration: "30–45 min",
+        photo: "/assets/images/mens-facial-spa.jpg",
+        category: "Face",
+        badge: "Skin Care",
+      },
+      {
+        title: "Moroccan Oil Scalp Spa & Keratin",
+        sub: "Warm argan oil mist dome, neck massage & men's frizz-control keratin",
+        price: "From ₹549",
+        duration: "40–75 min",
+        photo: "/assets/images/mens-fade-haircut.jpg",
+        category: "Spa",
+        badge: "Relaxation",
+      },
+      {
+        title: "Executive Men's Foot Spa & Pedicure",
+        sub: "Callus smoothing, sea-salt exfoliation, nail care & reflexology massage",
+        price: "From ₹549",
+        duration: "45 min",
+        photo: "/assets/images/mens-facial-spa.jpg",
+        category: "Care",
+        badge: "Executive",
+      },
+      {
+        title: "Royal Groom VIP Lounge Package",
+        sub: "Skin fade, hot-towel beard sculpt, charcoal facial & private lounge brew",
+        price: "₹1,499",
+        duration: "105 min",
+        photo: "/assets/images/salon-lounge-cover.jpg",
+        category: "Combos",
+        badge: "Groom VIP",
+      },
+    ],
+    female: [
+      {
+        title: "Signature Layers, Butterfly & Blowout",
+        sub: "Face-framing butterfly cuts, wolf cuts, curtain bangs & mirror blow-dry",
+        price: "From ₹499",
+        duration: "45–70 min",
+        photo: "/assets/images/womens-hair-styling.jpg",
+        category: "Hair",
+        badge: "Trending",
+      },
+      {
+        title: "Hydra-Glow Facial & Brow Bar",
+        sub: "Aqua-peel hydra glow, deep cleanse facial, precision threading & tint",
+        price: "From ₹149",
+        duration: "20–60 min",
+        photo: "/assets/images/womens-facial-glow.jpg",
+        category: "Face",
+        badge: "Glow Suite",
+      },
+      {
+        title: "Gel Nails, Nail Art & Rose Spa Pedicure",
+        sub: "UV gel extensions, chrome nail art & botanical rosewater foot spa",
+        price: "From ₹399",
+        duration: "40–100 min",
+        photo: "/assets/images/womens-nails-pedicure.jpg",
+        category: "Nails",
+        badge: "Nail Bar",
+      },
+      {
+        title: "Bridal Trial & HD Soft Glam Vanity",
+        sub: "HD airbrush bridal makeup, floral hair updo & occasion styling",
+        price: "From ₹899",
+        duration: "60–150 min",
+        photo: "/assets/images/womens-bridal-makeup.jpg",
+        category: "Bridal & Events",
+        badge: "Bridal VIP",
+      },
+      {
+        title: "Global Balayage & Silk Keratin Therapy",
+        sub: "Hand-painted dimensional colour, bond repair & frizz-free hair botox",
+        price: "From ₹699",
+        duration: "60–150 min",
+        photo: "/assets/images/womens-hair-styling.jpg",
+        category: "Spa",
+        badge: "Luxe Hair",
+      },
+      {
+        title: "Private Women's Wing & Rica Wax Spa",
+        sub: "Curtained luxury suites, Italian Rica roll-on wax & body polish rituals",
+        price: "From ₹249",
+        duration: "25–75 min",
+        photo: "/assets/images/salon-lounge-cover.jpg",
+        category: "Waxing",
+        badge: "Private Suite",
+      },
+    ],
+  };
+
+  const studioAmenities = [
+    ["UV Tool Sterilization", "Fresh blades & sanitized tools per visit"],
+    ["Private Women's Wing", "Dedicated enclosed suites & female stylists"],
+    ["Instant Check-in PIN", "4-digit chair verification with zero waiting"],
+    ["Complimentary Brews", "Fresh espresso, green tea & warm face towels"],
+    ["Branded Formulations", "Dermat-tested serums, Rica wax & Moroccan oils"],
+    ["Digital GST Invoices", "Verified pricing & downloadable visit receipts"],
+  ];
+
+  const indiaRegions = [
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
+    "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka",
+    "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram",
+    "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu",
+    "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal",
+    "Andaman and Nicobar Islands", "Chandigarh",
+    "Dadra and Nagar Haveli and Daman and Diu", "Jammu and Kashmir",
+    "Ladakh", "Lakshadweep", "Delhi", "Puducherry",
+  ];
+
+  const cityPresets = {
+    "Delhi NCR": { lat: 28.6139, lng: 77.209, region: "Delhi" },
+    Mumbai: { lat: 19.076, lng: 72.8777, region: "Maharashtra" },
+    Bengaluru: { lat: 12.9716, lng: 77.5946, region: "Karnataka" },
+    Chennai: { lat: 13.0827, lng: 80.2707, region: "Tamil Nadu" },
+    Hyderabad: { lat: 17.385, lng: 78.4867, region: "Telangana" },
+    Pune: { lat: 18.5204, lng: 73.8567, region: "Maharashtra" },
+    Jaipur: { lat: 26.9124, lng: 75.7873, region: "Rajasthan" },
+    Kolkata: { lat: 22.5726, lng: 88.3639, region: "West Bengal" },
+  };
+
+  const femaleServiceIds = new Set([
+    "layercut", "wolfcut", "butterflycut", "curtainfringe", "blowdry",
+    "haircolor", "threading", "browdesign", "waxing", "fullarmswax",
+    "manicure", "pedicure", "nailart", "nailextensions", "deepcleanse",
+    "makeup", "bridaltrial", "partyhair", "bodypolish",
+    "womens_hydrafacial", "womens_balayage", "womens_keratin",
+    "womens_spapedi", "womens_ricawax", "womens_bridal_lounge",
+  ]);
+  const maleServiceIds = new Set([
+    "haircut", "fade", "taper", "texturedcrop", "frenchcrop", "buzz",
+    "pompadour", "colour", "beardshape", "boxedbeard", "stubble",
+    "hotshave", "beardtrim", "cutbeard", "grooming",
+    "mens_keratin", "mens_charcoal_facial", "mens_detan",
+    "mens_scalp_ritual", "mens_pedicure", "mens_groom_vip",
+  ]);
+
+  const membershipPlan = { name: "Fresh Monthly", price: 499 };
+  const emptyCustomer = {
+    id: "", name: "", email: "", phone: "", gender: "",
+    preferredBarberGender: "any", location: "", state: "",
+  };
+
+  let services = [];
+  let shops = [];
+  let barbers = [];
+  let state = {
+    appointments: [], customers: [], customer: { ...emptyCustomer },
+    owners: [], shops: [], shopOverrides: {}, payrollPaid: {},
+    memberships: [], reviews: [], favorites: [], notifications: [],
+    selectedCity: "", selectedState: "All India", barbers: [],
+    promotions: [], shopStaff: {}, ownerSettings: {}, customServices: [],
+    commissionRate: 3, incentivePlan: 2500, incentiveTarget: 20,
+  };
+
+  let backendReady = false;
+  let backendError = "";
+  let saveQueue = Promise.resolve();
+  let placesEnabled = false;
+  let emailConfigured = false;
+  let nearbyShopIds = null;
+  let placesResults = [];
+  const invitePasswords = new Map();
+
+  const content = document.getElementById("app-content");
+  const modal = document.getElementById("booking-modal");
+  const secondaryModal = document.getElementById("secondary-modal");
+  const bookingForm = document.getElementById("booking-form");
+  const toast = document.getElementById("toast");
+
+  let currentView = "shops";
+  let authScreenOpen = false;
+  let activeSegment = "all";
+  let themeMode = (() => {
+    try {
+      return localStorage.getItem("fm_theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  })();
+  let appointmentFilter = "all";
+  let barberFilter = "all";
+  let ownerTab = "overview";
+  let loginRole = "customer";
+  let authMode = "signin";
+  let currentUser = null;
+  let signedInOwnerId = "";
+  let signedInBarberId = "";
+  let currentOwnerShopId = "";
+  let selectedShopId = "";
+  let selectedShopDetailId = null;
+  let locationCoordinates = null;
+  let capturedLocation = null;
+  let pincodeQuery = "";
+  let directoryListings = [];
+  let demoSeedEnabled = false;
+  let directoryMeta = { liveSource: "curated_fallback", count: 0, loading: false };
+  let directorySegment = "all";
+  let pendingClaimDirectory = null;
+  let shopSearch = "";
+  let stateFilter = "All India";
+  let serviceCategory = "All";
+  let discoveryCategory = "All";
+  let discoveryShortcut = ""; // feature 4: active category shortcut
+  let dirRatings = {}; // feature 1: { listingId: { avg, count } }
+  let lastDirectorySearchQuery = "";
+  let discoveryFilters = {
+    minRating: 0,
+    offersOnly: false,
+    openNow: false,
+    maxPrice: 0,
+    favoritesOnly: false,
+    maxDistanceKm: 0,
+    verifiedPhoneOnly: false,
+    specialtyChip: "",
+    sort: "recommended",
+    viewMode: "grid",
+  };
+  let selectedMapShopId = "";
+  let bookingCart = { shopId: "", serviceIds: [], promoCode: "" };
+  let availableSlotsCache = [];
+  let toastTimer;
+  let searchTimer;
+  let eventSource = null;
+  let sseRefreshTimer = null;
+
+  function saveLocationPrefs() {
+    try {
+      const payload = {
+        locationCoordinates,
+        capturedLocation,
+        pincodeQuery,
+        stateFilter,
+      };
+      localStorage.setItem("fm_saved_location", JSON.stringify(payload));
+    } catch {}
+  }
+
+  function clearSavedLocationPrefs() {
+    try {
+      localStorage.removeItem("fm_saved_location");
+    } catch {}
+  }
+
+  function loadSavedLocationPrefs() {
+    try {
+      const raw = localStorage.getItem("fm_saved_location");
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        if (parsed.locationCoordinates && Number.isFinite(Number(parsed.locationCoordinates.latitude)) && Number.isFinite(Number(parsed.locationCoordinates.longitude))) {
+          locationCoordinates = parsed.locationCoordinates;
+        }
+        if (parsed.capturedLocation && typeof parsed.capturedLocation === "object") {
+          capturedLocation = parsed.capturedLocation;
+        }
+        if (typeof parsed.pincodeQuery === "string") pincodeQuery = parsed.pincodeQuery;
+        if (typeof parsed.stateFilter === "string" && parsed.stateFilter) stateFilter = parsed.stateFilter;
+        return Boolean(locationCoordinates || capturedLocation || pincodeQuery);
+      }
+    } catch {}
+    return false;
+  }
+
+  function updateTopbarLocationPill() {
+    const label = document.getElementById("topbar-location-text");
+    if (!label) return;
+    if (capturedLocation?.city || capturedLocation?.area) {
+      const place = capturedLocation.area && capturedLocation.city && capturedLocation.area !== capturedLocation.city
+        ? `${capturedLocation.area}, ${capturedLocation.city}`
+        : (capturedLocation.city || capturedLocation.area);
+      const pin = capturedLocation.pincode ? ` · ${capturedLocation.pincode}` : "";
+      label.textContent = `${place}${pin}`;
+      return;
+    }
+    if (locationCoordinates) {
+      label.textContent = `GPS ${locationCoordinates.latitude.toFixed(3)}, ${locationCoordinates.longitude.toFixed(3)}`;
+      return;
+    }
+    if (stateFilter && stateFilter !== "All India") {
+      label.textContent = `${stateFilter} · Change PIN`;
+      return;
+    }
+    label.textContent = "All India · Set GPS / PIN";
+  }
+
+  const dateOffset = (days) => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 10);
+  };
+
+  async function apiRequest(url, options = {}) {
+    const headers = { Accept: "application/json", ...(options.headers || {}) };
+    if (options.body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(url, {
+      ...options,
+      headers,
+      credentials: "same-origin",
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `Request failed (${response.status}).`);
+    }
+    return data;
+  }
+
+  function resolvedServicePhoto(service) {
+    if (service.photo) return service.photo;
+    const aud = serviceAudience(service);
+    if (aud === "male") {
+      if (service.category === "Beard") return "/assets/images/mens-beard-shave.jpg";
+      if (["Face", "Spa", "Care"].includes(service.category)) return "/assets/images/mens-facial-spa.jpg";
+      return "/assets/images/mens-fade-haircut.jpg";
+    }
+    if (aud === "female") {
+      if (service.category === "Nails") return "/assets/images/womens-nails-pedicure.jpg";
+      if (["Makeup", "Bridal & Events"].includes(service.category)) return "/assets/images/womens-bridal-makeup.jpg";
+      if (["Face", "Threading", "Waxing"].includes(service.category)) return "/assets/images/womens-facial-glow.jpg";
+      return "/assets/images/womens-hair-styling.jpg";
+    }
+    return servicePhotos[service.category] || "/assets/images/salon-lounge-cover.jpg";
+  }
+
+  function applyTheme(mode) {
+    themeMode = mode === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = themeMode;
+    try {
+      localStorage.setItem("fm_theme", themeMode);
+    } catch {}
+    const btn = document.getElementById("theme-toggle");
+    if (btn) {
+      btn.title = themeMode === "dark" ? "Switch to Light mode" : "Switch to Dark mode";
+      btn.setAttribute("aria-pressed", String(themeMode === "dark"));
+      btn.innerHTML =
+        themeMode === "dark"
+          ? '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"/><path d="M12 3v2m0 14v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M3 12h2m14 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 7 7 0 1 0 20 14.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+    }
+  }
+  applyTheme(themeMode);
+
+  function openAuthScreen(role = "customer", mode = "signin", toastMessage = "") {
+    authScreenOpen = true;
+    selectLoginRole(role);
+    if (mode && (mode === "signup" || mode === "owner-signup" || mode === "signin")) {
+      setAuthMode(mode);
+    }
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (toastMessage) showToast(toastMessage);
+  }
+
+  function closeAuthScreen() {
+    authScreenOpen = false;
+    render();
+  }
+
+  function applyBootstrap(data) {
+    const previousShopId = selectedShopId;
+    const previousOwnerShopId = currentOwnerShopId;
+    state = data.state;
+    state.customer = state.customer || { ...emptyCustomer };
+    state.customers = state.customers || [];
+    state.owners = state.owners || [];
+    state.shopStaff = state.shopStaff || {};
+    state.customServices = state.customServices || [];
+    state.reviews = state.reviews || [];
+    state.favorites = state.favorites || [];
+    state.notifications = state.notifications || [];
+    shops = state.shops || [];
+    barbers = state.barbers || [];
+    const catalog = (data.catalog || []).map((service) => ({
+      ...service,
+      photo: resolvedServicePhoto(service),
+    }));
+    const custom = state.customServices.map((service) => ({
+      ...service,
+      photo: resolvedServicePhoto(service),
+    }));
+    services = [...catalog, ...custom];
+    backendReady = true;
+    backendError = "";
+    placesEnabled = Boolean(data.placesEnabled);
+    emailConfigured = Boolean(data.emailConfigured);
+    demoSeedEnabled = Boolean(data.demoSeedEnabled);
+    currentUser = data.user?.role || null;
+    if (currentUser) authScreenOpen = false;
+    signedInOwnerId = data.user?.role === "owner" ? data.user.id : "";
+    signedInBarberId = data.user?.role === "barber" ? data.user.id : "";
+    const ownerShopIds = state.owners[0]?.shopIds || [];
+    currentOwnerShopId = ownerShopIds.includes(previousOwnerShopId)
+      ? previousOwnerShopId
+      : ownerShopIds[0] || "";
+    selectedShopId = shops.some((shop) => shop.id === previousShopId)
+      ? previousShopId
+      : shops[0]?.id || "";
+    if (!stateFilter || stateFilter === "All India") {
+      stateFilter = state.customer.state || state.selectedState || "All India";
+    }
+    if (currentUser) connectEvents();
+    else disconnectEvents();
+  }
+
+  function connectEvents() {
+    if (eventSource || typeof EventSource === "undefined") return;
+    eventSource = new EventSource("/api/events");
+    const refresh = () => {
+      clearTimeout(sseRefreshTimer);
+      sseRefreshTimer = setTimeout(async () => {
+        try {
+          const data = await apiRequest("/api/bootstrap");
+          applyBootstrap(data);
+          render();
+        } catch {}
+      }, 220);
+    };
+    eventSource.addEventListener("booking.created", refresh);
+    eventSource.addEventListener("booking.updated", refresh);
+    eventSource.addEventListener("review.created", refresh);
+    eventSource.addEventListener("membership.updated", refresh);
+    eventSource.addEventListener("notification", (evt) => {
+      try {
+        const notif = JSON.parse(evt.data);
+        if (notif?.title) showToast(`${notif.title}: ${notif.body}`);
+      } catch {}
+      refresh();
+    });
+    eventSource.onerror = () => {
+      const pill = document.getElementById("live-sync-pill");
+      if (pill) pill.title = "Reconnecting live sync…";
+    };
+    eventSource.onopen = () => {
+      const pill = document.getElementById("live-sync-pill");
+      if (pill) pill.title = "Real-time updates active";
+    };
+  }
+
+  function disconnectEvents() {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+  }
+
+  const escapeHtml = (value) =>
+    String(value ?? "").replace(/[&<>"']/g, (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]),
+    );
+
+  const safeImageUrl = (value) => {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    if (/^\/(uploads|assets\/images)\/[a-zA-Z0-9._-]+$/.test(raw)) return raw;
+    try {
+      const url = new URL(raw, window.location.href);
+      return url.protocol === "https:" ? url.href : "";
+    } catch {
+      return "";
+    }
+  };
+
+  const shopCoverPhoto = (shop) =>
+    safeImageUrl(shop?.photo) || "/assets/images/salon-lounge-cover.jpg";
+
+  const imageFrame = (url, className, alt, fallback) => {
+    const src = safeImageUrl(url);
+    return `<div class="photo-frame ${className}"><span class="photo-fallback">${escapeHtml(fallback)}</span>${
+      src
+        ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">`
+        : ""
+    }</div>`;
+  };
+
+  const ownerShops = () => shops.filter((shop) => shop.ownerId === signedInOwnerId);
+  const ownerBarbers = () =>
+    barbers.filter(
+      (barber) =>
+        barber.active !== false &&
+        (barber.ownerId === signedInOwnerId ||
+          ownerShops().some((shop) => shopBarberIds(shop).includes(barber.id))),
+    );
+
+  document.getElementById("signup-state").innerHTML = indiaRegions
+    .map((region) => `<option value="${escapeHtml(region)}">${escapeHtml(region)}</option>`)
+    .join("");
+
+  const serviceFor = (id, shopId) => {
+    const service = services.find((item) => item.id === id) || services[0] || {
+      id, name: id, price: 0, duration: 30, category: "Hair", description: "",
+    };
+    const shop = shopId ? shops.find((item) => item.id === shopId) : null;
+    const price =
+      shop && shop.servicePrices && Number.isFinite(Number(shop.servicePrices[id]))
+        ? Number(shop.servicePrices[id])
+        : service.price;
+    return { ...service, price };
+  };
+
+  const appointmentServices = (appointment) => {
+    const ids =
+      Array.isArray(appointment.serviceIds) && appointment.serviceIds.length
+        ? appointment.serviceIds
+        : [appointment.serviceId];
+    return ids.map((id) => serviceFor(id, appointment.shopId));
+  };
+
+  const appointmentAmount = (appointment) =>
+    Number.isFinite(Number(appointment.price))
+      ? Number(appointment.price)
+      : serviceFor(appointment.serviceId, appointment.shopId).price;
+
+  const servicesForShop = (shop) => {
+    if (!shop) return [];
+    const custom = (state.customServices || []).filter((service) => service.shopId === shop.id);
+    const customIds = new Set(custom.map((service) => service.id));
+    return [
+      ...services.filter(
+        (service) => (shop.services || []).includes(service.id) && !customIds.has(service.id),
+      ),
+      ...custom,
+    ];
+  };
+
+  const serviceAudience = (service) => {
+    if (["male", "female", "all"].includes(service.audience)) return service.audience;
+    if (
+      femaleServiceIds.has(service.id) ||
+      ["threading", "waxing", "nails", "makeup", "bridal"].includes(
+        String(service.category).toLowerCase(),
+      )
+    )
+      return "female";
+    if (maleServiceIds.has(service.id) || String(service.category).toLowerCase() === "beard")
+      return "male";
+    return "all";
+  };
+
+  const activeBrowseGender = () => {
+    if (currentUser === "customer" && ["male", "female", "nonbinary"].includes(state.customer.gender)) {
+      return state.customer.gender;
+    }
+    return activeSegment === "male" || activeSegment === "female" ? activeSegment : "all";
+  };
+
+  const servicesForGender = (list, gender = activeBrowseGender()) => {
+    if (gender === "all" || gender === "nonbinary") return list;
+    if (gender === "male" || gender === "female") {
+      return list.filter(
+        (service) => serviceAudience(service) === gender || serviceAudience(service) === "all",
+      );
+    }
+    return [];
+  };
+
+  const servicesForCustomer = (shop) => servicesForGender(servicesForShop(shop));
+  const genderCatalogLabel = () => {
+    const g = activeBrowseGender();
+    return g === "female"
+      ? "women's"
+      : g === "male"
+        ? "men's"
+        : g === "nonbinary" || g === "all"
+          ? "men's & women's"
+          : "";
+  };
+
+  const customerShopListings = () => {
+    const g = activeBrowseGender();
+    return shops.filter(
+      (shop) => !["male", "female"].includes(g) || servicesForCustomer(shop).length > 0,
+    );
+  };
+
+  const barberFor = (id) =>
+    barbers.find((barber) => barber.id === id) || {
+      id: "", name: "Barber", initials: "FM", specialty: "", gender: "", rating: "New", reviews: 0,
+    };
+
+  const shopFor = (id) =>
+    shops.find((shop) => shop.id === id) || {
+      id: "", name: "Registered shop", city: "", area: "", region: "",
+      services: [], barberIds: [], servicePrices: {}, closedDays: [],
+    };
+
+  const shopBarberIds = (shop) => {
+    if (!shop) return [];
+    const ids =
+      state.shopStaff && Array.isArray(state.shopStaff[shop.id])
+        ? state.shopStaff[shop.id]
+        : shop.barberIds || [];
+    return ids.filter((id) =>
+      barbers.some((barber) => barber.id === id && barber.active !== false),
+    );
+  };
+
+  const barbersForShop = (shop, gender = state.customer.preferredBarberGender || "any") => {
+    const team = shopBarberIds(shop).map(barberFor);
+    return gender === "any" ? team : team.filter((barber) => barber.gender === gender);
+  };
+
+  const shopForAppointment = (appointment) =>
+    shops.find((shop) => shop.id === appointment.shopId) ||
+    shops.find((shop) => (shop.barberIds || []).includes(appointment.barberId)) || {
+      id: "", name: "Registered shop", city: "",
+    };
+
+  const regionForCity = (city) =>
+    ({
+      "Delhi NCR": "Delhi", Mumbai: "Maharashtra", Bengaluru: "Karnataka",
+      Chennai: "Tamil Nadu", Hyderabad: "Telangana", Pune: "Maharashtra",
+    }[city] || "Delhi");
+
+  const isOwner = () => currentUser === "owner" || currentUser === "admin";
+  const currentRoleLabel = () =>
+    currentUser === "customer" ? "Customer" : currentUser === "barber" ? "Barber" : "Shop owner";
+
+  const activePromotionsForShop = (shopId) => {
+    const today = dateOffset(0);
+    return (state.promotions || []).filter(
+      (p) => p.shopId === shopId && (!p.ends || p.ends >= today),
+    );
+  };
+
+  const isShopOpenNow = (shop) => {
+    const now = new Date();
+    const dayName = now.toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
+    const closed = Array.isArray(shop.closedDays) ? shop.closedDays.map((d) => String(d).toLowerCase()) : [];
+    if (closed.includes(dayName)) return false;
+    const toMin = (hhmm) => {
+      const [h, m] = String(hhmm || "09:00").split(":").map(Number);
+      return h * 60 + m;
+    };
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    return nowMin >= toMin(shop.openTime || "09:00") && nowMin < toMin(shop.closeTime || "20:30");
+  };
+
+  // Feature 2: smart hours parser for directory/unlisted cards (24h, AM/PM, 24/7, overnight)
+  const isDirectoryOpenNow = (openHoursStr) => {
+    const str = String(openHoursStr || "09:30–20:30").trim();
+    if (!str || /24\s*\/\s*7/i.test(str)) return true;
+    const now = new Date();
+    const dayTwo = ["su", "mo", "tu", "we", "th", "fr", "sa"][now.getDay()];
+    if (new RegExp(`\\b${dayTwo}\\s+off\\b`, "i").test(str)) return false;
+    const match = str.match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[–—\-~]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i);
+    if (!match) return true;
+    const toMin = (token) => {
+      const m = String(token).trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i);
+      if (!m) return null;
+      let h = Number(m[1]);
+      const min = Number(m[2] || 0);
+      const mer = (m[3] || "").toLowerCase();
+      if (mer === "pm" && h < 12) h += 12;
+      if (mer === "am" && h === 12) h = 0;
+      return h * 60 + min;
+    };
+    const startMin = toMin(match[1]);
+    const endMin = toMin(match[2]);
+    if (startMin === null || endMin === null) return true;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    if (endMin < startMin) return nowMin >= startMin || nowMin < endMin;
+    return nowMin >= startMin && nowMin < endMin;
+  };
+
+  // Feature 4: unified category shortcut matcher across registered & directory listings
+  const DISCOVERY_SHORTCUTS = [
+    { key: "", icon: "✨", label: "All Salons" },
+    { key: "haircut", icon: "✂️", label: "Haircut" },
+    { key: "beard", icon: "🧔", label: "Beard" },
+    { key: "facial", icon: "💆", label: "Facial & Spa" },
+    { key: "bridal", icon: "💍", label: "Bridal" },
+    { key: "makeup", icon: "💄", label: "Makeup" },
+    { key: "nails", icon: "💅", label: "Nails" },
+  ];
+
+  const SHORTCUT_RULES = {
+    haircut: { rx: /(hair|cut|fade|trim|blowout|blow|style|layer|salon|saloon|barber|unisex)/ },
+    beard: { excludeAud: "female", rx: /(beard|shave|moustache|gents|barber|unisex)/ },
+    facial: { rx: /(facial|face|glow|skin|spa|clean|detox|hydra|massage|beauty\s*parl)/ },
+    bridal: { excludeAud: "male", matchAud: "female", rx: /(bridal|bride|wedding|mehendi|ladies|women|beauty\s*parl)/ },
+    makeup: { excludeAud: "male", matchAud: "female", rx: /(makeup|make.up|cosmetic|glam|ladies|beauty\s*parl)/ },
+    nails: { rx: /(nail|pedicure|manicure)/ },
+  };
+
+  function matchesDiscoveryShortcut(blob, audience, shortcutKey) {
+    if (!shortcutKey) return true;
+    const rule = SHORTCUT_RULES[shortcutKey];
+    if (!rule) return true;
+    if (rule.excludeAud && audience === rule.excludeAud) return false;
+    if (rule.matchAud && audience === rule.matchAud) return true;
+    return rule.rx.test(String(blob || "").toLowerCase());
+  }
+
+  function ratingForDirectoryItem(item) {
+    const cached = dirRatings[item.id];
+    if (cached && cached.count > 0) return cached;
+    if (Number(item.ratingCount) > 0 && Number.isFinite(Number(item.rating))) {
+      return { avg: Number(item.rating), count: Number(item.ratingCount) };
+    }
+    return null;
+  }
+
+  const completedVisitsThisMonth = (barberId) => {
+    const month = new Date().toISOString().slice(0, 7);
+    return state.appointments.filter(
+      (item) =>
+        item.barberId === barberId &&
+        item.status === "completed" &&
+        item.date.slice(0, 7) === month,
+    ).length;
+  };
+
+  const currentOwnerSettings = () =>
+    (state.ownerSettings && state.ownerSettings[signedInOwnerId]) || {
+      amount: state.incentivePlan || 2500,
+      target: state.incentiveTarget || 20,
+    };
+
+  const barberIncentive = (barberId) => {
+    const settings = currentOwnerSettings();
+    return completedVisitsThisMonth(barberId) >= Number(settings.target || 0)
+      ? Number(settings.amount || 0)
+      : 0;
+  };
+
+  const money = (value) =>
+    new Intl.NumberFormat("en-IN", {
+      style: "currency", currency: "INR", maximumFractionDigits: 0,
+    }).format(Number(value) || 0);
+
+  const initials = (name) =>
+    String(name || "")
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0] || "")
+      .join("")
+      .toUpperCase();
+
+  const localDate = (date) => new Date(`${date}T12:00:00`);
+  const displayDate = (date) =>
+    localDate(date).toLocaleDateString("en-IN", {
+      weekday: "short", month: "short", day: "numeric",
+    });
+
+  const dateTile = (date) =>
+    `<div class="date-tile"><strong>${localDate(date).getDate()}</strong><span>${localDate(date).toLocaleDateString("en-IN", { month: "short" })}</span></div>`;
+
+  function showToast(message) {
+    toast.textContent = message;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 3200);
+  }
+
+  function statusPill(status) {
+    const labels = {
+      pending: "Requested",
+      confirmed: "Confirmed",
+      in_progress: "In Chair",
+      completed: "Completed",
+      cancelled: "Cancelled",
+    };
+    return `<span class="status status-${escapeHtml(status)}">${escapeHtml(labels[status] || status)}</span>`;
+  }
+
+  function barberGenderLabel(gender) {
+    return (
+      { female: "Woman barber", male: "Man barber", nonbinary: "Non-binary barber" }[gender] ||
+      "Gender not shared"
+    );
+  }
+
+  function saveState() {
+    if (!backendReady) {
+      showToast(backendError || "Server unavailable. Changes were not saved.");
+      return Promise.resolve(false);
+    }
+    const snapshot = JSON.parse(JSON.stringify(state));
+    saveQueue = saveQueue
+      .catch(() => false)
+      .then(async () => {
+        const result = await apiRequest("/api/state", {
+          method: "PUT",
+          body: { state: snapshot },
+        });
+        applyBootstrap(result);
+        render();
+        return true;
+      })
+      .catch(async (error) => {
+        showToast(error.message || "Could not save changes.");
+        try {
+          applyBootstrap(await apiRequest("/api/bootstrap"));
+          render();
+        } catch (refreshError) {
+          backendReady = false;
+          backendError = refreshError.message;
+        }
+        return false;
+      });
+    return saveQueue;
+  }
+
+  function updateCartBar() {
+    const bar = document.getElementById("booking-cart-bar");
+    if (!bar) return;
+    const active =
+      currentUser === "customer" &&
+      modal.hidden &&
+      secondaryModal.hidden &&
+      cmdkModal.hidden &&
+      bookingCart.shopId &&
+      bookingCart.serviceIds.length > 0 &&
+      (currentView === "shops" || currentView === "services");
+    bar.hidden = !active;
+    if (!active) return;
+    const shop = shopFor(bookingCart.shopId);
+    const items = bookingCart.serviceIds.map((id) => serviceFor(id, shop.id));
+    const total = items.reduce((s, item) => s + item.price, 0);
+    const duration = items.reduce((s, item) => s + (Number(item.duration) || 30), 0);
+    document.getElementById("cart-bar-summary").textContent =
+      `${items.length} ${items.length === 1 ? "service" : "services"} · ${duration} min · ${money(total)}`;
+    document.getElementById("cart-bar-sub").textContent =
+      `${shop.name}${bookingCart.promoCode ? ` · Promo ${bookingCart.promoCode}` : ""}`;
+  }
+
+  function renderNotifications() {
+    const unread = (state.notifications || []).filter((n) => !n.read).length;
+    const badge = document.getElementById("notif-badge");
+    const drawer = document.getElementById("notif-drawer");
+    if (badge) {
+      badge.textContent = String(unread);
+      badge.hidden = unread === 0;
+    }
+    if (drawer) {
+      const list = state.notifications || [];
+      drawer.innerHTML = `
+        <div class="notif-head">
+          <strong>Notifications</strong>
+          ${list.length ? `<button class="text-button" type="button" data-mark-notif-read>Mark all read</button>` : ""}
+        </div>
+        <div class="notif-list">
+          ${
+            list.length
+              ? list
+                  .map(
+                    (n) => `<div class="notif-item ${n.read ? "" : "unread"}">
+                      <strong>${escapeHtml(n.title)}</strong>
+                      <p>${escapeHtml(n.body)}</p>
+                      <small>${new Date(n.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>
+                    </div>`,
+                  )
+                  .join("")
+              : `<div class="empty-state" style="padding:18px">No notifications yet.</div>`
+          }
+        </div>
+      `;
+    }
+  }
+
+  function setView(view) {
+    if (!currentUser && (view === "customer" || view === "barber")) {
+      openAuthScreen(
+        view === "barber" ? "owner" : "customer",
+        "signin",
+        view === "barber"
+          ? "Sign in as a partner or barber to open your dashboard."
+          : "Sign in or join free to view your bookings and check-in PINs.",
+      );
+      return;
+    }
+    if (isOwner() || currentUser === "barber") view = "barber";
+    else if (view === "barber") return;
+    if (view === "services" && !selectedShopDetailId) {
+      if (selectedShopId) {
+        selectedShopDetailId = selectedShopId;
+      } else {
+        currentView = "shops";
+        render();
+        showToast("Choose a shop first to see its services and barber team.");
+        return;
+      }
+    }
+    const keepShopSelection = view === "services";
+    selectedShopDetailId = keepShopSelection ? selectedShopId : null;
+    currentView = ["services", "customer", "barber", "facilities"].includes(view) ? view : "shops";
+    document.querySelectorAll(".nav [data-view], #mobile-bottom-nav [data-view]").forEach((button) =>
+      button.classList.toggle("active", button.dataset.view === currentView),
+    );
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function render() {
+    const signedIn = Boolean(currentUser);
+    const showAuth = !signedIn && authScreenOpen;
+    document.getElementById("login-shell").hidden = !showAuth;
+    document.getElementById("shop-app").hidden = showAuth;
+    if (showAuth) {
+      updateCartBar();
+      return;
+    }
+    const browseMode = !signedIn || currentUser === "customer";
+    document.getElementById("crumb").textContent =
+      currentView === "barber"
+        ? `${currentRoleLabel()} dashboard`
+        : currentView === "facilities"
+          ? "Men's & Women's Facilities"
+          : currentView === "services"
+            ? "Services"
+            : currentView === "customer"
+              ? "My bookings"
+              : selectedShopDetailId
+                ? shopFor(selectedShopDetailId).name
+                : "Explore";
+
+    document.querySelector('.nav [data-view="shops"]').hidden = !browseMode;
+    document.querySelector('.nav [data-view="facilities"]').hidden = !browseMode;
+    document.querySelector('.nav [data-view="customer"]').hidden = !signedIn || currentUser !== "customer";
+    document.querySelector('.nav [data-view="services"]').hidden = !browseMode || !selectedShopDetailId;
+    document.querySelector('.nav [data-view="barber"]').hidden = !signedIn || currentUser === "customer";
+
+    const signedInBarber = barbers.find((barber) => barber.id === signedInBarberId);
+    document.getElementById("profile-name").textContent = !signedIn
+      ? "Guest Explorer"
+      : currentUser === "customer"
+        ? state.customer.name
+        : currentUser === "barber"
+          ? signedInBarber?.name || "Barber"
+          : state.owners.find((owner) => owner.id === signedInOwnerId)?.name || "Shop owner";
+    document.getElementById("profile-role").textContent = signedIn ? currentRoleLabel() : "Browse menus & shops";
+    document.getElementById("profile-avatar").textContent = !signedIn
+      ? "FM"
+      : currentUser === "customer"
+        ? initials(state.customer.name) || "FM"
+        : signedInBarber?.initials || "FM";
+    document.getElementById("session-role").textContent = signedIn ? currentRoleLabel() : "Guest browsing";
+
+    document.getElementById("account-button").hidden = currentUser !== "customer";
+    document.getElementById("security-button").hidden = !signedIn;
+    document.getElementById("logout-button").hidden = !signedIn;
+    document.getElementById("notif-wrap").hidden = !signedIn;
+    document.getElementById("live-sync-pill").hidden = !signedIn;
+    document.getElementById("signin-cta-button").hidden = signedIn;
+    document.getElementById("partner-login-button").hidden = signedIn;
+
+    const mobileBookingsBtn = document.getElementById("mobile-bookings-btn");
+    const mobileAccountLabel = document.getElementById("mobile-account-label");
+    if (mobileBookingsBtn) mobileBookingsBtn.hidden = !browseMode;
+    if (mobileAccountLabel) {
+      mobileAccountLabel.textContent = !signedIn
+        ? "Sign in"
+        : currentUser === "customer"
+          ? "Profile"
+          : "Dashboard";
+    }
+    const navMatchView = currentView === "services" ? "shops" : currentView;
+    document.querySelectorAll(".nav [data-view], #mobile-bottom-nav [data-view]").forEach((button) =>
+      button.classList.toggle("active", button.dataset.view === navMatchView),
+    );
+
+    const pendingCount = state.appointments.filter((a) => a.status === "pending").length;
+    document.getElementById("pending-badge").textContent = String(pendingCount);
+    document.getElementById("pending-badge").hidden = pendingCount === 0;
+
+    renderNotifications();
+    updateTopbarLocationPill();
+
+    if (isOwner()) {
+      renderOwner();
+    } else if (currentUser === "barber") {
+      renderBarber();
+    } else if (selectedShopDetailId) {
+      renderShopDetail(shopFor(selectedShopDetailId));
+    } else if (currentView === "facilities") {
+      renderFacilitiesView();
+    } else if (currentView === "shops") {
+      renderShops();
+    } else if (currentView === "services") {
+      renderServices();
+    } else {
+      renderCustomer();
+      content.insertAdjacentHTML("beforeend", membershipPanel());
+    }
+    updateCartBar();
+  }
+
+  function welcome(eyebrow, title, copy, button = true) {
+    return `<div class="welcome"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p>${copy}</p></div>${
+      button
+        ? `<button class="button-primary" type="button" data-book><svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Book a visit</button>`
+        : ""
+    }</div>`;
+  }
+
+  function stat(label, value, note, icon) {
+    return `<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${icon}</span></div><strong class="stat-value">${value}</strong><div class="stat-note">${note}</div></div>`;
+  }
+
+  const icons = {
+    calendar: '<svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5" width="17" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M7.5 3v4m9-4v4M4 9.5h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.4 4.4L19.5 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    coin: '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7"/><path d="M15 8.5c-.6-.7-1.6-1-2.8-1-1.6 0-2.7.8-2.7 2s1 1.7 2.7 2c1.7.3 2.8.8 2.8 2 0 1.3-1.2 2.2-3 2.2-1.2 0-2.3-.4-3-1.1M12 6v12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="none"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+  };
+
+  function liveBookingStepper(appointment) {
+    if (appointment.status === "cancelled") return "";
+    const stages = [
+      { key: "pending", label: "Requested" },
+      { key: "confirmed", label: "Confirmed" },
+      { key: "in_progress", label: "In Chair" },
+      { key: "completed", label: "Completed" },
+    ];
+    const currentIndex = stages.findIndex((s) => s.key === appointment.status);
+    return `<div class="booking-stepper" aria-label="Booking progress">${stages
+      .map((stage, idx) => {
+        const cls = idx < currentIndex ? "done" : idx === currentIndex ? "active" : "";
+        return `<span class="stepper-step ${cls}"><i></i>${stage.label}</span>`;
+      })
+      .join("")}</div>`;
+  }
+
+  function appointmentCard(appointment, manager = false) {
+    const svcs = appointmentServices(appointment);
+    const serviceLabel = svcs.map((s) => s.name).join(" + ");
+    const barber = barberFor(appointment.barberId);
+    const shop = shopForAppointment(appointment);
+    const customer = escapeHtml(appointment.customer);
+    const priceLabel = appointment.membershipBenefit
+      ? "Included"
+      : money(appointmentAmount(appointment));
+
+    let actions = "";
+    if (manager) {
+      actions = `
+        ${appointment.status === "pending" ? `<button class="button-quiet" data-action="approve" data-id="${escapeHtml(appointment.id)}" type="button">Approve</button>` : ""}
+        ${
+          appointment.status === "confirmed"
+            ? `<div class="pin-verify-inline">
+                <input type="text" inputmode="numeric" maxlength="4" placeholder="PIN" class="pin-input" data-pin-input="${escapeHtml(appointment.id)}" aria-label="Customer 4-digit check-in PIN" />
+                <button class="button-quiet" data-checkin-id="${escapeHtml(appointment.id)}" type="button">Check in</button>
+              </div>`
+            : ""
+        }
+        ${appointment.status === "in_progress" || appointment.status === "confirmed" ? `<button class="button-secondary" data-action="complete" data-id="${escapeHtml(appointment.id)}" type="button">Complete</button>` : ""}
+        ${appointment.status !== "cancelled" && appointment.status !== "completed" && appointment.status !== "in_progress" ? `<button class="button-danger" data-action="cancel" data-id="${escapeHtml(appointment.id)}" type="button">Cancel</button>` : ""}
+        ${appointment.status === "completed" && appointment.paymentStatus !== "paid" && !appointment.membershipBenefit ? `<button class="button-quiet" data-action="paid" data-id="${escapeHtml(appointment.id)}" type="button">Record payment</button>` : ""}
+        ${appointment.status === "completed" ? `<button class="button-secondary" data-receipt-id="${escapeHtml(appointment.id)}" type="button">Receipt</button>` : ""}
+      `;
+    } else {
+      if (appointment.status === "pending" || appointment.status === "confirmed") {
+        actions = `
+          <button class="button-quiet" data-reschedule-id="${escapeHtml(appointment.id)}" type="button">Reschedule</button>
+          <button class="button-danger" data-action="cancel" data-id="${escapeHtml(appointment.id)}" type="button">Cancel</button>
+        `;
+      } else if (appointment.status === "completed") {
+        actions = `
+          ${!appointment.reviewed ? `<button class="button-quiet" data-review-id="${escapeHtml(appointment.id)}" type="button">Rate &amp; review ★</button>` : `<span class="tier-chip">★ ${escapeHtml(appointment.reviewRating)} reviewed</span>`}
+          <button class="button-secondary" data-receipt-id="${escapeHtml(appointment.id)}" type="button">Receipt</button>
+          <button class="button-secondary" data-rebook-id="${escapeHtml(appointment.id)}" type="button">Rebook</button>
+        `;
+      }
+    }
+
+    const paymentLabel = appointment.membershipBenefit
+      ? "Fresh Monthly benefit"
+      : appointment.paymentStatus === "paid"
+        ? `Paid (${appointment.paymentMethod === "upi_intent" ? "UPI preview" : "studio"})`
+        : appointment.status === "completed"
+          ? "Payment due"
+          : appointment.promoCode
+            ? `Code ${appointment.promoCode} (-${money(appointment.discountAmount)})`
+            : manager
+              ? `Note: ${appointment.note ? escapeHtml(appointment.note) : "—"}`
+              : appointment.paymentMethod === "upi_intent"
+                ? "UPI intent · pay at studio"
+                : "Pay at studio";
+
+    const pinChip =
+      !manager && appointment.checkinCode && ["pending", "confirmed"].includes(appointment.status)
+        ? `<span class="pin-chip" title="Share this PIN with your barber at the chair">Check-in PIN: <strong>${escapeHtml(appointment.checkinCode)}</strong><button class="pin-copy-btn" type="button" data-copy-pin="${escapeHtml(appointment.checkinCode)}">Copy</button></span>`
+        : "";
+    const inChairBadge =
+      appointment.status === "in_progress" && appointment.checkedInAt
+        ? `<span class="next-slot-badge">Started ${new Date(appointment.checkedInAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>`
+        : "";
+
+    return `<article class="${manager ? "barber-appointment" : "appointment"}">
+      ${dateTile(appointment.date)}
+      <div class="appointment-info">
+        ${
+          manager
+            ? `<div class="customer-line"><span class="customer-initial">${escapeHtml(initials(appointment.customer))}</span><strong>${customer}</strong></div>`
+            : `<strong>${escapeHtml(serviceLabel)}</strong>`
+        }
+        <p>${
+          manager
+            ? `${escapeHtml(serviceLabel)} · ${escapeHtml(barber.name)}`
+            : `${escapeHtml(barber.name)} · ${escapeHtml(appointment.time)}`
+        } · ${escapeHtml(shop.name)}${manager ? ` · ${escapeHtml(appointment.time)}` : ""} (${appointment.durationMinutes || 30} min)</p>
+        <div class="appointment-meta">
+          ${statusPill(appointment.status)}
+          <span class="payment-label">${escapeHtml(paymentLabel)}</span>
+          ${pinChip}
+          ${inChairBadge}
+        </div>
+        ${!manager ? liveBookingStepper(appointment) : ""}
+      </div>
+      <div class="appointment-side">
+        <strong class="appointment-price">${priceLabel}</strong>
+        ${actions ? `<div class="appointment-actions">${actions}</div>` : ""}
+      </div>
+    </article>`;
+  }
+
+  function renderCustomer() {
+    const mine = state.appointments
+      .filter((a) => a.email.toLowerCase() === state.customer.email.toLowerCase())
+      .sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`));
+    const future = mine.filter(
+      (a) => a.date >= dateOffset(0) && !["completed", "cancelled"].includes(a.status),
+    );
+    const completed = mine.filter((a) => a.status === "completed").length;
+    const next = [...future].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))[0];
+    const list = mine.length
+      ? mine.map((a) => appointmentCard(a)).join("")
+      : `<div class="empty-state"><strong>Nothing on the books just yet.</strong>Explore nearby salons and add services to book your chair.</div>`;
+    const nearBy = visibleShops().slice(0, 2);
+    const membership = membershipForCustomer();
+
+    content.innerHTML = `
+      ${welcome(
+        "Your bookings & live status",
+        `Good to see you, ${escapeHtml(state.customer.name.split(" ")[0] || "friend")}.`,
+        `Track live appointment status, share your 4-digit check-in PIN at the salon, and review completed visits.`,
+      )}
+      <div class="stats">
+        ${stat("UPCOMING VISITS", future.length, "Active & confirmed bookings", icons.calendar)}
+        ${stat("VISITS COMPLETED", completed, "Rate visits to unlock insights", icons.check)}
+        ${stat("MEMBERSHIP", membership ? (membership.status === "active" ? "Active" : "Pending") : "Guest", membership ? (membership.status === "active" ? "Fresh Monthly ready" : "Awaiting shop approval") : "Monthly savings plan", icons.star)}
+        ${stat("TOTAL STUDIO SPEND", completed ? money(mine.filter((i) => i.status === "completed").reduce((sum, i) => sum + appointmentAmount(i), 0)) : "—", "Completed visits total", icons.coin)}
+      </div>
+      <div class="columns">
+        <section>
+          <div class="section-heading">
+            <div><h2>Your appointments</h2><p>Live progress stepper &amp; check-in PINs.</p></div>
+            <button class="section-link" type="button" data-view="shops">Explore salons →</button>
+          </div>
+          <div class="panel">
+            <div class="panel-heading"><strong>Appointment history</strong><span>${mine.length} ${mine.length === 1 ? "visit" : "visits"}</span></div>
+            <div class="appointment-list">${list}</div>
+          </div>
+        </section>
+        <aside>
+          <div class="next-visit">
+            <div class="eyebrow">${next ? "Live next visit" : "Ready for a fresh cut?"}</div>
+            <h3>${next ? escapeHtml(displayDate(next.date)) : "Your chair is waiting."}</h3>
+            <p>${
+              next
+                ? `${escapeHtml(next.time)} · ${escapeHtml(appointmentServices(next).map((s) => s.name).join(" + "))}<br>With ${escapeHtml(barberFor(next.barberId).name)}${next.checkinCode ? `<br>Check-in PIN: <strong>${escapeHtml(next.checkinCode)}</strong>` : ""}`
+                : "Discover top-rated salons nearby and bundle services in one visit."
+            }</p>
+            <button class="button-secondary" type="button" ${next ? `data-view="customer"` : 'data-view="shops"'}>${next ? "Live status active" : "Explore nearby salons"}</button>
+          </div>
+          <div class="loyalty-card">
+            <div class="loyalty-icon">${icons.star}</div>
+            <div class="loyalty-copy">
+              <strong>Fresh Monthly, matched to you.</strong>
+              <span>${
+                membershipBenefitIds().length
+                  ? `${membershipBenefitIds().map((id) => serviceFor(id).name).join(", ")} · ${money(membershipPlan.price)}/month.`
+                  : "Set your gender in profile to unlock monthly plan benefits."
+              }</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div class="discovery-summary">
+        <div><h2>Popular near you</h2><p>Top registered salons in ${escapeHtml(stateFilter)}.</p></div>
+        <button class="section-link" type="button" data-view="shops">Explore all →</button>
+      </div>
+      <div class="shop-grid">${
+        nearBy.length
+          ? nearBy.map(shopCard).join("")
+          : `<div class="empty-search">No registered shops found in ${escapeHtml(stateFilter)} yet. Switch to All India or explore nearby on Google Maps.</div>`
+      }</div>
+    `;
+  }
+
+  function distanceBetween(lat1, lng1, lat2, lng2) {
+    const toRad = (v) => (v * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function fuzzyContains(haystack, query) {
+    if (!query) return true;
+    const h = haystack.toLowerCase();
+    const q = query.trim().toLowerCase();
+    if (h.includes(q)) return true;
+    return q.split(/\s+/).every((tok) => {
+      if (h.includes(tok)) return true;
+      if (tok.length < 4) return false;
+      return h.split(/[^a-z0-9]+/).some((word) => {
+        if (Math.abs(word.length - tok.length) > 2) return false;
+        let diff = 0;
+        for (let i = 0; i < Math.max(word.length, tok.length); i += 1) {
+          if (word[i] !== tok[i]) diff += 1;
+          if (diff > 2) return false;
+        }
+        return true;
+      });
+    });
+  }
+
+  function visibleShops() {
+    const query = shopSearch.trim().toLowerCase();
+    const favSet = new Set(state.favorites || []);
+    let results = customerShopListings().filter((shop) => {
+      if (!locationCoordinates && stateFilter !== "All India" && shop.region !== stateFilter)
+        return false;
+      if (locationCoordinates && nearbyShopIds && !nearbyShopIds.has(shop.id)) return false;
+      const svcs = servicesForCustomer(shop).map((s) => serviceFor(s.id, shop.id));
+      const minPrice = svcs.length ? Math.min(...svcs.map((s) => s.price)) : 999999;
+      if (discoveryCategory !== "All" && !svcs.some((s) => s.category === discoveryCategory))
+        return false;
+      if (discoveryFilters.minRating > 0 && (Number(shop.rating) || 0) < discoveryFilters.minRating)
+        return false;
+      if (discoveryFilters.offersOnly && activePromotionsForShop(shop.id).length === 0)
+        return false;
+      if (discoveryFilters.openNow && !isShopOpenNow(shop)) return false;
+      if (discoveryFilters.maxPrice > 0 && minPrice > discoveryFilters.maxPrice) return false;
+      if (discoveryFilters.favoritesOnly && !favSet.has(shop.id)) return false;
+      if (discoveryFilters.verifiedPhoneOnly && !String(shop.phone || "").trim()) return false;
+      if (discoveryFilters.specialtyChip === "bridal") {
+        const text = `${shop.name} ${shop.tag} ${svcs.map((s) => `${s.name} ${s.category}`).join(" ")}`.toLowerCase();
+        if (!/(bridal|glow|hydra|facial|makeup|wax|nail|women|parlour)/.test(text)) return false;
+      } else if (discoveryFilters.specialtyChip === "fade") {
+        const text = `${shop.name} ${shop.tag} ${svcs.map((s) => `${s.name} ${s.category}`).join(" ")}`.toLowerCase();
+        if (!/(fade|beard|shave|haircut|groom|men|barber)/.test(text)) return false;
+      }
+      if (discoveryShortcut) {
+        const blob = `${shop.name} ${shop.tag} ${svcs.map((s) => `${s.name} ${s.category}`).join(" ")}`;
+        const seg = activeSegment === "male" || activeSegment === "female" ? activeSegment : "all";
+        if (!matchesDiscoveryShortcut(blob, seg, discoveryShortcut)) return false;
+      }
+      if (!query) return true;
+      const blob = [
+        shop.name, shop.area, shop.city, shop.region, shop.address, shop.tag,
+        "salon", "parlour", "barber shop", "grooming",
+        ...svcs.map((s) => `${s.name} ${s.category}`),
+      ].join(" ");
+      return fuzzyContains(blob, query);
+    });
+
+    results = results.map((shop) => {
+      const svcs = servicesForCustomer(shop).map((s) => serviceFor(s.id, shop.id));
+      const minPrice = svcs.length ? Math.min(...svcs.map((s) => s.price)) : 999999;
+      const distanceKm =
+        locationCoordinates && Number.isFinite(shop.lat) && Number.isFinite(shop.lng)
+          ? distanceBetween(
+              locationCoordinates.latitude,
+              locationCoordinates.longitude,
+              shop.lat,
+              shop.lng,
+            )
+          : shop.distanceKm ?? null;
+      return { ...shop, minPrice, distanceKm };
+    });
+
+    if (locationCoordinates) {
+      const limitKm = discoveryFilters.maxDistanceKm > 0 ? discoveryFilters.maxDistanceKm : 40;
+      results = results.filter((s) => s.distanceKm === null || s.distanceKm <= limitKm);
+    }
+
+    results.sort((a, b) => {
+      if (discoveryFilters.sort === "distance")
+        return (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999);
+      if (discoveryFilters.sort === "rating")
+        return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+      if (discoveryFilters.sort === "price_asc") return a.minPrice - b.minPrice;
+      if (locationCoordinates) return (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999);
+      return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+    });
+    return results;
+  }
+
+  function customerShopDescription(shop) {
+    if (currentUser === "customer" && !["male", "female", "nonbinary"].includes(state.customer.gender)) {
+      return "Independent Fade Masters listing. Set your gender in profile to personalize menus and prices.";
+    }
+    const serviceNames = servicesForCustomer(shop).slice(0, 3).map((s) => s.name);
+    if (!serviceNames.length) return shop.description || shop.tag || "Independent studio";
+    return `${shop.tag || "Independent studio"} · ${serviceNames.join(", ")}${
+      servicesForCustomer(shop).length > serviceNames.length ? " and more" : ""
+    }`;
+  }
+
+  function googleMapsSearchUrl() {
+    const location = locationCoordinates
+      ? `${locationCoordinates.latitude}, ${locationCoordinates.longitude}`
+      : [capturedLocation?.pincode, capturedLocation?.city, shopSearch, stateFilter === "All India" ? "" : stateFilter, "India"]
+          .filter(Boolean)
+          .join(", ");
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+      `salons, barber shops and beauty parlours near ${location}`,
+    )}`;
+  }
+
+  function shopCard(shop) {
+    const availableServices = servicesForCustomer(shop).map((s) => serviceFor(s.id, shop.id));
+    const serviceNames = availableServices.slice(0, 2).map((s) => s.name);
+    const hasDist = Number.isFinite(Number(shop.distanceKm));
+    const distance = hasDist
+      ? `${Number(shop.distanceKm).toFixed(1)} km away`
+      : shop.city;
+    const etaMins = hasDist ? Math.max(4, Math.round(Number(shop.distanceKm) * 3.2)) : null;
+    const distOverlay = hasDist
+      ? `<span class="dir-distance-pill">${Number(shop.distanceKm).toFixed(1)} km · ~${etaMins} min</span>`
+      : "";
+    const mapUrl = shortestDirectionsUrl(shop.lat, shop.lng, "", `${shop.name} ${shop.address}`);
+    const startingPrice = availableServices.length
+      ? `Services from <strong>${money(Math.min(...availableServices.map((s) => s.price)))}</strong>`
+      : "Set gender in profile for prices";
+    const promos = activePromotionsForShop(shop.id);
+    const topPromo = promos[0];
+    const fav = (state.favorites || []).includes(shop.id);
+    const openNow = isShopOpenNow(shop);
+    const staffCount = shopBarberIds(shop).length;
+    const avail = shop.availability || {};
+    const hasTodaySlot = String(avail.nextSlotLabel || "").startsWith("Today");
+    const waitBadgeText = hasTodaySlot
+      ? `${Number(avail.waitMinutes) <= 30 ? "Next today" : `~${avail.waitMinutes}m wait`} · ${avail.nextSlotLabel}`
+      : avail.nextSlotLabel
+        ? `Next: ${avail.nextSlotLabel}`
+        : "";
+    const nextHint =
+      staffCount > 0
+        ? waitBadgeText ||
+          (openNow
+            ? `⚡ Book today · ${staffCount} ${staffCount === 1 ? "chair" : "chairs"}`
+            : `Opens ${escapeHtml(shop.openTime || "09:00")}`)
+        : "No chairs active";
+
+    return `<article class="shop-card is-registered" data-registered-shop="${escapeHtml(shop.id)}">
+      <div class="shop-card-media">
+        ${imageFrame(shopCoverPhoto(shop), "shop-photo", `${shop.name} studio`, shop.name)}
+        <button class="fav-btn ${fav ? "active" : ""}" type="button" data-toggle-fav="${escapeHtml(shop.id)}" aria-label="${fav ? "Remove from saved" : "Save salon"}" title="${fav ? "Saved" : "Save salon"}">${fav ? "♥" : "♡"}</button>
+        ${topPromo ? `<div class="offer-ribbon">${escapeHtml(topPromo.discount)}% OFF${topPromo.code ? ` · ${escapeHtml(topPromo.code)}` : ""}</div>` : ""}
+        ${distOverlay}
+      </div>
+      <div class="shop-card-body">
+        <div class="shop-card-head">
+          <div>
+            <div class="shop-badges-row">
+              <span class="badge-registered-gold">★ Registered · Book Online</span>
+              <span class="open-badge ${openNow ? "is-open" : "is-closed"}">${openNow ? "Open now" : "Closed now"}</span>
+              <span class="${hasTodaySlot ? "eta-badge" : "next-slot-badge"}">${escapeHtml(nextHint)}</span>
+            </div>
+            <h3>${escapeHtml(shop.name)}</h3>
+            <p>${escapeHtml(shop.area)} · ${escapeHtml(shop.city)}, ${escapeHtml(shop.region)}${shop.pincode ? ` · PIN ${escapeHtml(shop.pincode)}` : ""}</p>
+          </div>
+          <span class="rating-pill">★ ${escapeHtml(shop.rating || "New")} <span style="font-weight:400">(${shop.reviews ? shop.reviews : "new"})</span></span>
+        </div>
+        <p class="shop-blurb">${escapeHtml(customerShopDescription(shop))}</p>
+        <div class="shop-meta">
+          <span>${staffCount} ${staffCount === 1 ? "barber" : "barbers"}</span>
+          ${serviceNames.map((n) => `<span>${escapeHtml(n)}</span>`).join("")}
+        </div>
+        <div class="shop-card-foot">
+          <div class="shop-price">
+            ${startingPrice}
+            <div class="shop-distance">${escapeHtml(distance)}</div>
+            <a class="maps-link" href="${mapUrl}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
+          </div>
+          <div class="appointment-actions">
+            <button class="button-primary" type="button" data-shop-detail="${escapeHtml(shop.id)}">View menu &amp; book</button>
+          </div>
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function renderInteractiveMap(results) {
+    const geoShops = results.filter(
+      (s) => Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng)),
+    );
+    if (!geoShops.length) {
+      return `<div class="empty-search"><strong>No shops in this filter have map coordinates yet.</strong><br>Ask shop owners to add latitude/longitude coordinates, or switch back to Grid View.</div>`;
+    }
+    const lats = geoShops.map((s) => Number(s.lat));
+    const lngs = geoShops.map((s) => Number(s.lng));
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const minLng = Math.min(...lngs);
+    const maxLng = Math.max(...lngs);
+    const latSpan = Math.max(0.04, maxLat - minLat);
+    const lngSpan = Math.max(0.04, maxLng - minLng);
+
+    if (!geoShops.some((s) => s.id === selectedMapShopId)) {
+      selectedMapShopId = geoShops[0].id;
+    }
+    const activeShop = geoShops.find((s) => s.id === selectedMapShopId) || geoShops[0];
+    const pins = geoShops
+      .map((shop) => {
+        const x = 14 + (((Number(shop.lng) - minLng) / lngSpan) * 72);
+        const y = 84 - (((Number(shop.lat) - minLat) / latSpan) * 68);
+        const minP = shop.minPrice && shop.minPrice < 999999 ? money(shop.minPrice) : "Menu";
+        return `<button class="map-pin ${shop.id === activeShop.id ? "active" : ""}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%" type="button" data-map-select="${escapeHtml(shop.id)}">
+          <span>★ ${escapeHtml(shop.rating || "New")}</span>
+          <strong>${escapeHtml(minP)}</strong>
+        </button>`;
+      })
+      .join("");
+
+    return `<div class="map-explorer">
+      <div class="map-canvas" role="region" aria-label="Interactive salon map">
+        <div class="map-grid-lines"></div>
+        <div class="map-legend">Interactive Locality Map · ${geoShops.length} pinned salons</div>
+        ${pins}
+      </div>
+      <div class="map-preview">${shopCard(activeShop)}</div>
+    </div>`;
+  }
+
+  function facilityWingSection(wingKey, title, subtitle, eyebrowText) {
+    const cards = facilityWings[wingKey] || [];
+    const catalogServices = services
+      .filter((s) => serviceAudience(s) === wingKey)
+      .slice(0, 12);
+
+    return `<section class="facility-wing" data-facility-section="${wingKey}">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">${escapeHtml(eyebrowText)}</div>
+          <h2>${escapeHtml(title)}</h2>
+          <p>${escapeHtml(subtitle)}</p>
+        </div>
+        <button class="section-link" type="button" data-segment="${wingKey === "male" ? "male" : "female"}" data-scroll-shops>Filter salons for ${wingKey === "male" ? "Men" : "Women"} →</button>
+      </div>
+      <div class="facility-showcase-grid">
+        ${cards
+          .map(
+            (card) => `<article class="facility-photo-card" data-facility-filter="${escapeHtml(card.category)}" data-facility-segment="${wingKey}">
+              <div class="facility-card-media">
+                <img src="${escapeHtml(card.photo)}" alt="${escapeHtml(card.title)}" loading="lazy" />
+                <span class="facility-badge">${escapeHtml(card.badge)}</span>
+                <span class="facility-price-tag">${escapeHtml(card.price)}</span>
+              </div>
+              <div class="facility-card-body">
+                <h3>${escapeHtml(card.title)}</h3>
+                <p>${escapeHtml(card.sub)}</p>
+                <div class="facility-card-foot">
+                  <span>⏱ ${escapeHtml(card.duration)}</span>
+                  <button class="button-quiet" type="button" data-facility-filter="${escapeHtml(card.category)}" data-facility-segment="${wingKey}">Explore ${escapeHtml(card.category)} →</button>
+                </div>
+              </div>
+            </article>`,
+          )
+          .join("")}
+      </div>
+      <div class="facility-menu-strip">
+        <div class="facility-menu-head">
+          <strong>${wingKey === "male" ? "Complete Men's Service & Price Directory" : "Complete Women's Beauty & Glow Directory"}</strong>
+          <span>${catalogServices.length} curated services ready to book</span>
+        </div>
+        <div class="facility-menu-grid">
+          ${catalogServices
+            .map(
+              (svc) => `<div class="facility-menu-card">
+                <img src="${escapeHtml(safeImageUrl(svc.photo) || "/assets/images/salon-lounge-cover.jpg")}" alt="${escapeHtml(svc.name)}" loading="lazy" />
+                <div class="facility-menu-info">
+                  <strong>${escapeHtml(svc.name)}</strong>
+                  <span>${escapeHtml(svc.category)} · ${svc.duration} min</span>
+                </div>
+                <div class="facility-menu-right">
+                  <b>${money(svc.price)}</b>
+                  <button class="button-quiet" type="button" data-facility-filter="${escapeHtml(svc.category)}" data-facility-segment="${wingKey}">Find shop</button>
+                </div>
+              </div>`,
+            )
+            .join("")}
+        </div>
+      </div>
+    </section>`;
+  }
+
+  function renderFacilitiesShowcase(segment = activeSegment) {
+    const showMale = segment === "all" || segment === "male";
+    const showFemale = segment === "all" || segment === "female";
+    return `
+      <section class="facilities-hub" id="facilities-hub">
+        <div class="segment-bar">
+          <div>
+            <div class="eyebrow">Curated Men's &amp; Women's Wings</div>
+            <h2>Explore Salon Facilities &amp; Suites</h2>
+          </div>
+          <div class="segment-switcher" role="group" aria-label="Choose salon wing">
+            <button class="segment-pill ${segment === "all" ? "active" : ""}" type="button" data-segment="all">All Studios</button>
+            <button class="segment-pill ${segment === "male" ? "active" : ""}" type="button" data-segment="male">Men's Section</button>
+            <button class="segment-pill ${segment === "female" ? "active" : ""}" type="button" data-segment="female">Women's Section</button>
+          </div>
+        </div>
+        ${showMale ? facilityWingSection("male", "Men's Grooming Wing", "Signature skin fades, royal hot-towel shaves, charcoal facials & scalp spa suites.", "Men's Section · Verified Facilities") : ""}
+        ${showFemale ? facilityWingSection("female", "Women's Beauty & Spa Wing", "Layered styling, hydra-glow facials, rose spa pedicures, balayage & bridal glam rooms.", "Women's Section · Verified Facilities") : ""}
+        <section class="amenities-panel">
+          <div class="section-heading" style="margin-top:0">
+            <div>
+              <div class="eyebrow">Every Partner Studio</div>
+              <h2>Verified Hygiene &amp; Lounge Facilities</h2>
+            </div>
+          </div>
+          <div class="amenities-grid">
+            ${studioAmenities
+              .map(
+                ([name, desc]) => `<div class="amenity-card">
+                  <span class="amenity-dot">✓</span>
+                  <div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(desc)}</span></div>
+                </div>`,
+              )
+              .join("")}
+          </div>
+        </section>
+      </section>
+    `;
+  }
+
+  function renderFacilitiesView() {
+    content.innerHTML = `
+      <section class="market-hero">
+        <div class="market-hero-media" aria-hidden="true">
+          <img src="/assets/images/salon-lounge-cover.jpg" alt="" />
+        </div>
+        <div class="market-hero-copy">
+          <div class="eyebrow">Men's &amp; Women's Salon Directory</div>
+          <h1>Dedicated Grooming &amp; Beauty Suites.</h1>
+          <p>Inspect curated Men's and Women's salon facilities, transparent ₹ pricing, and verified hygiene standards before you book.</p>
+        </div>
+      </section>
+      ${renderFacilitiesShowcase(activeSegment)}
+    `;
+  }
+
+  function renderQuickRebookBanner() {
+    if (currentUser !== "customer") return "";
+    const lastCompleted = (state.appointments || []).find((a) => a.status === "completed");
+    if (!lastCompleted) return "";
+    const shop = shopFor(lastCompleted.shopId);
+    const svcNames = appointmentServices(lastCompleted).map((s) => s.name).join(" + ");
+    return `<section class="rebook-banner">
+      <div>
+        <div class="eyebrow">1-Tap Repeat Visit</div>
+        <strong>Book your usual at ${escapeHtml(shop.name)}</strong>
+        <span>${escapeHtml(svcNames)} · with ${escapeHtml(barberFor(lastCompleted.barberId).name)}</span>
+      </div>
+      <button class="button-primary" type="button" data-rebook-id="${escapeHtml(lastCompleted.id)}">Book again →</button>
+    </section>`;
+  }
+
+  function renderGpsCapturedCard() {
+    if (!capturedLocation && !locationCoordinates) return "";
+    const loc = capturedLocation || {
+      fullAddress: `GPS coordinates (${locationCoordinates.latitude.toFixed(5)}, ${locationCoordinates.longitude.toFixed(5)})`,
+      area: "",
+      city: "",
+      district: "",
+      state: "",
+      pincode: "",
+      lat: locationCoordinates.latitude,
+      lng: locationCoordinates.longitude,
+      accuracyMeters: locationCoordinates.accuracyMeters || null,
+      postOffices: [],
+      source: "browser-gps",
+    };
+    const coordStr =
+      Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng))
+        ? `${Number(loc.lat).toFixed(5)}, ${Number(loc.lng).toFixed(5)}`
+        : "District center";
+    const accuracyText = loc.accuracyMeters ? ` · ±${loc.accuracyMeters}m accuracy` : "";
+    const badgeText = locationCoordinates
+      ? `GPS Location Captured${accuracyText}`
+      : `Location Resolved (${escapeHtml(loc.source || "india-pincode")})`;
+    const postOfficeNote =
+      Array.isArray(loc.postOffices) && loc.postOffices.length
+        ? `<p class="gps-postoffices">Post offices in PIN ${escapeHtml(loc.pincode || "")}: ${escapeHtml(loc.postOffices.join(", "))}</p>`
+        : "";
+    return `<section class="gps-captured-card" id="gps-captured-card" aria-live="polite">
+      <div class="gps-captured-top">
+        <span class="gps-captured-badge">◎ ${badgeText}</span>
+        <button class="button-quiet" type="button" data-clear-location>Clear location</button>
+      </div>
+      <div class="gps-captured-address" id="gps-full-address">${escapeHtml(loc.fullAddress || [loc.area, loc.city, loc.state, loc.pincode].filter(Boolean).join(", "))}</div>
+      <div class="gps-captured-meta">
+        <div class="gps-meta-cell"><span>Locality / Street</span><strong>${escapeHtml(loc.street || loc.area || "Captured area")}</strong></div>
+        <div class="gps-meta-cell"><span>City / District</span><strong>${escapeHtml([loc.city, loc.district].filter((v, i, a) => v && a.indexOf(v) === i).join(", ") || "—")}</strong></div>
+        <div class="gps-meta-cell"><span>State &amp; Pincode</span><strong>${escapeHtml([loc.state, loc.pincode ? `PIN ${loc.pincode}` : ""].filter(Boolean).join(" · ") || "India")}</strong></div>
+        <div class="gps-meta-cell"><span>Coordinates</span><strong>${escapeHtml(coordStr)}</strong></div>
+      </div>
+      ${postOfficeNote}
+    </section>`;
+  }
+
+  function shortestDirectionsUrl(lat, lng, fallbackUrl, label) {
+    const hasDest = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+    const hasOrigin =
+      locationCoordinates &&
+      Number.isFinite(Number(locationCoordinates.latitude)) &&
+      Number.isFinite(Number(locationCoordinates.longitude));
+    if (hasDest) {
+      const params = new URLSearchParams({
+        api: "1",
+        destination: `${Number(lat)},${Number(lng)}`,
+        travelmode: "driving",
+      });
+      if (hasOrigin) {
+        params.set("origin", `${locationCoordinates.latitude},${locationCoordinates.longitude}`);
+      }
+      return `https://www.google.com/maps/dir/?${params.toString()}`;
+    }
+    if (fallbackUrl) return fallbackUrl;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(label || "Salon")}`;
+  }
+
+  function directoryCard(item) {
+    const primaryPhoto = safeImageUrl(item.photo || item.fallbackPhoto) || "/assets/images/salon-lounge-cover.jpg";
+    const fallbackPhoto = safeImageUrl(item.fallbackPhoto) || "/assets/images/salon-lounge-cover.jpg";
+    const badgeClass = item.audience === "female" ? "female" : item.audience === "male" ? "male" : "all";
+    const hasDist = Number.isFinite(Number(item.distanceKm));
+    const etaMins = hasDist ? Math.max(4, Math.round(Number(item.distanceKm) * 3.2)) : null;
+    const distPill = hasDist
+      ? `<span class="dir-distance-pill">${Number(item.distanceKm).toFixed(1)} km · ~${etaMins} min</span>`
+      : "";
+    const openNow = isDirectoryOpenNow(item.open);
+    const openPill = `<span class="dir-open-pill ${openNow ? "open" : "closed"}">${openNow ? "Open Now" : "Closed"}</span>`;
+    const hoursLabel = item.open ? `<span>🕒 ${escapeHtml(item.open)}</span>` : "";
+    const phoneLabel = item.phone ? `<span>📞 ${escapeHtml(item.phone)}</span>` : "";
+    const sourceBadge = item.source === "community"
+      ? `<span class="dir-community-pill">✓ Added Local</span>`
+      : `<span>${item.source === "openstreetmap" ? "Local Area" : "India Directory"}</span>`;
+    const dirUrl = shortestDirectionsUrl(item.lat, item.lng, item.mapsUrl, `${item.name} ${item.address}`);
+    const ratingData = ratingForDirectoryItem(item);
+    const hasRating = Boolean(ratingData && ratingData.count > 0);
+    const starDisplay = hasRating
+      ? `<span class="dir-star-avg">★ ${ratingData.avg.toFixed(1)}</span><span class="dir-star-count">(${ratingData.count})</span>`
+      : `<span class="dir-star-avg dir-star-none">☆ Rate</span>`;
+    const starRow = `<button class="dir-rating-row" type="button" data-rate-dir="${escapeHtml(item.id)}">${starDisplay}<span class="dir-star-tap-hint">Tap to rate</span></button>`;
+    const cleanTel = String(item.phone || "").split(/[;,/]/)[0].replace(/[^+\d]/g, "");
+    const callBtn = cleanTel.length >= 6
+      ? `<a class="button-quiet" href="tel:${escapeHtml(cleanTel)}">📞 Call</a>`
+      : "";
+    return `<article class="directory-card" data-directory-id="${escapeHtml(item.id)}">
+      <div class="directory-media">
+        <span class="photo-fallback">${escapeHtml(item.typeLabel || "Salon Listing")}</span>
+        <img src="${escapeHtml(primaryPhoto)}" data-fallback="${escapeHtml(fallbackPhoto)}" alt="${escapeHtml(item.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback;}else{this.hidden=true;}" />
+        <div class="directory-media-badges">
+          <span class="dir-type-badge ${badgeClass}">${escapeHtml(item.typeLabel || "Salon & Parlour")}</span>
+          <span class="dir-status-badge">Listing Only · Not Registered</span>
+        </div>
+        ${distPill}
+        ${openPill}
+      </div>
+      <div class="directory-body">
+        <div class="directory-head">
+          <h3>${escapeHtml(item.name)}</h3>
+          ${item.pincode ? `<span class="directory-pin">PIN ${escapeHtml(item.pincode)}</span>` : ""}
+        </div>
+        <p class="directory-sub">${escapeHtml(item.address || [item.area, item.city, item.region].filter(Boolean).join(", "))}</p>
+        ${starRow}
+        <div class="directory-meta-row">
+          <span>${escapeHtml(item.region || "India")}</span>
+          ${hoursLabel}
+          ${phoneLabel}
+          ${sourceBadge}
+        </div>
+        <p class="claim-note">Public listing only — online slot booking, menus, promos &amp; 4-digit check-in unlock once owner registers.</p>
+        <div class="directory-actions">
+          <button class="button-primary" type="button" data-claim-directory="${escapeHtml(item.id)}">Claim &amp; Register →</button>
+          <a class="button-quiet" href="${escapeHtml(dirUrl)}" target="_blank" rel="noopener noreferrer">Directions ↗</a>
+          ${callBtn}
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function unifiedNearbyItems(registeredResults = visibleShops()) {
+    const refLat = locationCoordinates?.latitude ?? capturedLocation?.lat ?? null;
+    const refLng = locationCoordinates?.longitude ?? capturedLocation?.lng ?? null;
+    const hasRef = Number.isFinite(Number(refLat)) && Number.isFinite(Number(refLng));
+    const query = shopSearch.trim().toLowerCase();
+
+    const items = [];
+    for (const shop of registeredResults) {
+      let dist = Number.isFinite(Number(shop.distanceKm)) ? Number(shop.distanceKm) : null;
+      if (dist === null && hasRef && Number.isFinite(Number(shop.lat)) && Number.isFinite(Number(shop.lng))) {
+        dist = distanceBetween(Number(refLat), Number(refLng), Number(shop.lat), Number(shop.lng));
+      }
+      if (dist !== null) shop.distanceKm = dist;
+      if (discoveryFilters.maxDistanceKm > 0 && dist !== null && dist > discoveryFilters.maxDistanceKm) continue;
+      items.push({ kind: "registered", dist, item: shop });
+    }
+
+    if (directorySegment !== "registered") {
+      for (const dir of directoryListings) {
+        if (directorySegment === "female" && dir.audience === "male") continue;
+        if (directorySegment === "male" && dir.audience === "female") continue;
+        if (discoveryFilters.verifiedPhoneOnly && !String(dir.phone || "").trim()) continue;
+        if (discoveryFilters.openNow && !isDirectoryOpenNow(dir.open)) continue;
+        if (discoveryFilters.minRating > 0) {
+          const r = ratingForDirectoryItem(dir);
+          if (!r || r.avg < discoveryFilters.minRating) continue;
+        }
+        if (discoveryFilters.offersOnly || discoveryFilters.maxPrice > 0 || discoveryFilters.favoritesOnly) continue;
+        const textBlob = `${dir.name} ${dir.typeLabel} ${dir.address} ${dir.area} ${dir.city} ${dir.region} ${dir.pincode} ${dir.phone || ""}`;
+        if (query && !fuzzyContains(textBlob, query)) continue;
+        if (discoveryFilters.specialtyChip === "bridal") {
+          const lower = textBlob.toLowerCase();
+          if (dir.audience === "male" || (!/(bridal|ladies|women|beauty|parlour|parlor|glow|facial|nail|makeup)/.test(lower) && dir.audience !== "female")) continue;
+        } else if (discoveryFilters.specialtyChip === "fade") {
+          const lower = textBlob.toLowerCase();
+          if (dir.audience === "female" || (!/(barber|gents|men|fade|beard|shave|hair|salon|saloon)/.test(lower) && dir.audience !== "male")) continue;
+        }
+        if (!matchesDiscoveryShortcut(textBlob, dir.audience, discoveryShortcut)) continue;
+        let dist = Number.isFinite(Number(dir.distanceKm)) ? Number(dir.distanceKm) : null;
+        if (dist === null && hasRef && Number.isFinite(Number(dir.lat)) && Number.isFinite(Number(dir.lng))) {
+          dist = distanceBetween(Number(refLat), Number(refLng), Number(dir.lat), Number(dir.lng));
+        }
+        if (discoveryFilters.maxDistanceKm > 0 && dist !== null && dist > discoveryFilters.maxDistanceKm) continue;
+        items.push({ kind: "directory", dist, item: dir });
+      }
+    }
+
+    if (discoveryFilters.sort === "rating") {
+      items.sort((a, b) => {
+        const ra = a.kind === "registered" ? (Number(a.item.rating) || 0) : (ratingForDirectoryItem(a.item)?.avg || 0);
+        const rb = b.kind === "registered" ? (Number(b.item.rating) || 0) : (ratingForDirectoryItem(b.item)?.avg || 0);
+        if (Math.abs(rb - ra) > 0.05) return rb - ra;
+        return a.kind === "registered" ? -1 : 1;
+      });
+    } else if (hasRef || discoveryFilters.sort === "distance") {
+      items.sort((a, b) => {
+        const da = a.dist ?? 99999;
+        const db = b.dist ?? 99999;
+        if (Math.abs(da - db) > 0.05) return da - db;
+        return a.kind === "registered" ? -1 : 1;
+      });
+    } else {
+      items.sort((a, b) => {
+        if (a.kind !== b.kind) return a.kind === "registered" ? -1 : 1;
+        return 0;
+      });
+    }
+    return items.slice(0, 40);
+  }
+
+  async function openRateDirectoryModal(listingId) {
+    const item = directoryListings.find((d) => d.id === listingId);
+    if (!item) return;
+    const currentRating = ratingForDirectoryItem(item);
+    const renderStars = (val) =>
+      [1, 2, 3, 4, 5]
+        .map(
+          (n) => `<button type="button" class="star-pick-btn ${n <= val ? "active" : ""}" data-pick-star="${n}" aria-label="${n} star">★</button>`,
+        )
+        .join("");
+    secondaryModal.innerHTML = `<form class="modal" id="rate-directory-form" data-listing-id="${escapeHtml(listingId)}">
+      <div class="modal-header">
+        <div>
+          <h2>Rate ${escapeHtml(item.name)}</h2>
+          <p>${escapeHtml([item.area, item.city, item.pincode ? `PIN ${item.pincode}` : ""].filter(Boolean).join(" · "))}</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button" aria-label="Close">×</button>
+      </div>
+      <div class="form-grid">
+        <div class="field full">
+          <label>Your rating (1–5 stars)</label>
+          <input type="hidden" name="stars" id="dir-rating-stars-input" value="5" />
+          <div class="star-picker-row" id="dir-star-picker">${renderStars(5)}</div>
+        </div>
+        <div class="field full">
+          <label for="dir-rating-comment">Short review <span style="font-weight:400">(optional)</span></label>
+          <textarea id="dir-rating-comment" name="comment" maxlength="300" placeholder="Share cleanliness, service quality, pricing, or crowd info…"></textarea>
+        </div>
+        <div class="field full">
+          <label>Community Reviews ${currentRating ? `(★ ${currentRating.avg.toFixed(1)} · ${currentRating.count})` : ""}</label>
+          <div class="dir-reviews-list" id="dir-reviews-list"><span style="color:var(--muted);font-size:12px">Loading reviews…</span></div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="button-secondary" data-close-secondary type="button">Cancel</button>
+        <button class="button-primary" type="submit">Save rating</button>
+      </div>
+    </form>`;
+    secondaryModal.hidden = false;
+    try {
+      const res = await apiRequest(`/api/directory/ratings?listingId=${encodeURIComponent(listingId)}`);
+      const listEl = document.getElementById("dir-reviews-list");
+      if (!listEl) return;
+      const rows = Array.isArray(res.ratings) ? res.ratings : [];
+      listEl.innerHTML = rows.length
+        ? rows
+            .map(
+              (r) => `<div class="dir-review-item"><strong>${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)}</strong>${r.comment ? ` — ${escapeHtml(r.comment)}` : " · Rated"}</div>`,
+            )
+            .join("")
+        : `<span style="color:var(--muted);font-size:12px">No written reviews yet — be the first to rate!</span>`;
+    } catch {
+      const listEl = document.getElementById("dir-reviews-list");
+      if (listEl) listEl.innerHTML = `<span style="color:var(--muted);font-size:12px">Could not load past reviews.</span>`;
+    }
+  }
+
+  function renderDirectoryCardsMarkup(registeredResults = visibleShops()) {
+    if (directoryMeta.loading && !registeredResults.length) {
+      return `<div class="empty-search">Loading nearby salons &amp; Women's Beauty Parlours near you…</div>`;
+    }
+    const items = unifiedNearbyItems(registeredResults);
+    if (!items.length) {
+      return `<div class="empty-search"><strong>No salons or beauty parlours match this filter yet.</strong><br>Missing your neighborhood shop? Add it cleanly in 10 seconds so everyone in this pincode can discover it!<div class="empty-launch-actions" style="margin-top:10px"><button class="button-primary" type="button" data-open-add-missing>＋ Add Missing Local Salon / Parlour</button></div></div>`;
+    }
+    return `<div class="unified-results-list">${items
+      .map((entry) => (entry.kind === "registered" ? shopCard(entry.item) : directoryCard(entry.item)))
+      .join("")}</div>`;
+  }
+
+  function renderDirectorySection(registeredResults = visibleShops()) {
+    const unified = unifiedNearbyItems(registeredResults);
+    const regCount = unified.filter((i) => i.kind === "registered").length;
+    const dirCount = unified.filter((i) => i.kind === "directory").length;
+    const sourceCopy = capturedLocation || locationCoordinates
+      ? `Sorted strictly nearest-first within ${discoveryFilters.maxDistanceKm || 25} km (${regCount} Registered · ${dirCount} Nearby Local Listings).`
+      : `Sorted across India (${regCount} Registered · Book Online, ${dirCount} Local Directory · Listing Only). Share GPS or enter any 6-digit pincode.`;
+    const launchStrip =
+      shops.length === 0
+        ? `<div class="launch-strip">
+            <span><strong>Local shop missing in your town/pincode?</strong> Add any salon or beauty parlour below, or register your own studio free.</span>
+            <div class="launch-strip-actions">
+              <button class="button-secondary" type="button" data-open-add-missing>＋ Add Missing Salon / Parlour</button>
+              ${demoSeedEnabled ? `<button class="button-quiet" type="button" data-seed-demo>Load sample demos</button>` : ""}
+              <button class="button-primary" type="button" data-open-auth-owner>List your salon →</button>
+            </div>
+          </div>`
+        : "";
+
+    return `<section class="directory-section" id="directory-section">
+      <div class="discovery-summary">
+        <div>
+          <h2>Salons &amp; Women's Beauty Parlours Near You</h2>
+          <p id="directory-source-copy">${escapeHtml(sourceCopy)}</p>
+        </div>
+        <span class="shop-count" id="directory-count-pill">${unified.length} ${unified.length === 1 ? "listing" : "listings"}</span>
+      </div>
+      ${launchStrip}
+      <div class="directory-controls">
+        <div class="directory-tabs" role="group" aria-label="Filter nearby feed">
+          <button class="filter-button ${directorySegment === "all" ? "active" : ""}" type="button" data-dir-segment="all">All Nearby</button>
+          <button class="filter-button ${directorySegment === "registered" ? "active" : ""}" type="button" data-dir-segment="registered">★ Registered · Book Online</button>
+          <button class="filter-button ${directorySegment === "female" ? "active" : ""}" type="button" data-dir-segment="female">Women's Beauty Parlours</button>
+          <button class="filter-button ${directorySegment === "male" ? "active" : ""}" type="button" data-dir-segment="male">Men's Barber Studios</button>
+        </div>
+        <button class="button-secondary" type="button" data-open-add-missing>＋ Add Missing Local Shop</button>
+      </div>
+      <div id="directory-grid-wrap">${renderDirectoryCardsMarkup(registeredResults)}</div>
+    </section>`;
+  }
+
+  function openAddMissingSalonModal() {
+    const loc = capturedLocation || {};
+    const defaultPin = loc.pincode || (/^\d{6}$/.test(pincodeQuery.trim()) ? pincodeQuery.trim() : "");
+    const defaultState = (loc.state && indiaRegions.includes(loc.state))
+      ? loc.state
+      : (stateFilter !== "All India" && indiaRegions.includes(stateFilter) ? stateFilter : "West Bengal");
+    const defaultCoords = locationCoordinates
+      ? `${Number(locationCoordinates.latitude).toFixed(5)}, ${Number(locationCoordinates.longitude).toFixed(5)}`
+      : (Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng))
+          ? `${Number(loc.lat).toFixed(5)}, ${Number(loc.lng).toFixed(5)}`
+          : "");
+    const regionOpts = indiaRegions
+      .map((r) => `<option value="${escapeHtml(r)}" ${r === defaultState ? "selected" : ""}>${escapeHtml(r)}</option>`)
+      .join("");
+    const defaultSeg = directorySegment === "female" ? "female" : directorySegment === "male" ? "male" : "all";
+
+    secondaryModal.innerHTML = `<form class="modal" id="add-missing-salon-form">
+      <div class="modal-header">
+        <div>
+          <h2>Add Missing Local Salon / Beauty Parlour</h2>
+          <p>List any town, market, or village barber shop or Women's Beauty Parlour in your pincode (listed publicly until the owner registers).</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button" aria-label="Close">×</button>
+      </div>
+      <div class="form-grid">
+        <div class="field full">
+          <label for="missing-name">Salon or Beauty Parlour name</label>
+          <input id="missing-name" name="name" required minlength="2" maxlength="100" placeholder="e.g. Shanti Ladies Beauty Parlour" />
+        </div>
+        <div class="field">
+          <label for="missing-audience">Type</label>
+          <select id="missing-audience" name="audience" required>
+            <option value="female" ${defaultSeg === "female" ? "selected" : ""}>Women's Beauty Parlour</option>
+            <option value="male" ${defaultSeg === "male" ? "selected" : ""}>Men's Barber Studio</option>
+            <option value="all" ${defaultSeg === "all" ? "selected" : ""}>Unisex Salon &amp; Parlour</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="missing-pincode">6-digit Pincode</label>
+          <input id="missing-pincode" name="pincode" inputmode="numeric" maxlength="6" pattern="\\d{6}" required value="${escapeHtml(defaultPin)}" placeholder="e.g. 713408" />
+        </div>
+        <div class="field">
+          <label for="missing-area">Village / Locality / Market</label>
+          <input id="missing-area" name="area" required minlength="2" value="${escapeHtml(loc.area || loc.street || "")}" placeholder="e.g. Jamalpur Bazar" />
+        </div>
+        <div class="field">
+          <label for="missing-city">City / Block / Town</label>
+          <input id="missing-city" name="city" required minlength="2" value="${escapeHtml(loc.city || loc.district || "")}" placeholder="e.g. Jamalpur" />
+        </div>
+        <div class="field">
+          <label for="missing-region">State / Union Territory</label>
+          <select id="missing-region" name="region" required>${regionOpts}</select>
+        </div>
+        <div class="field">
+          <label for="missing-phone">Phone (optional)</label>
+          <input id="missing-phone" name="phone" type="tel" maxlength="30" placeholder="+91 98..." />
+        </div>
+        <div class="field full">
+          <label for="missing-address">Street / Full Address / Landmark</label>
+          <input id="missing-address" name="address" required minlength="4" maxlength="240" value="${escapeHtml(loc.fullAddress || "")}" placeholder="Near Bus Stand, Main Road, Jamalpur..." />
+        </div>
+        <div class="field">
+          <label for="missing-hours">Hours (optional)</label>
+          <input id="missing-hours" name="open" value="09:30–20:30" maxlength="60" />
+        </div>
+        <div class="field">
+          <label for="missing-photo">Shop photo URL or upload (optional)</label>
+          <div class="upload-row">
+            <input id="missing-photo" name="photo" type="text" placeholder="Auto studio photo if blank" />
+            <label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label>
+          </div>
+        </div>
+        <div class="field full">
+          <label for="missing-coords">Shop GPS Coordinates (for shortest turn-by-turn directions)</label>
+          <div class="pincode-row">
+            <input id="missing-coords" name="coordinates" value="${escapeHtml(defaultCoords)}" placeholder="Auto-filled from pincode or tap Capture GPS" />
+            <button class="button-quiet" type="button" data-fill-missing-gps>📍 Use Current GPS</button>
+          </div>
+          <small class="promo-feedback" id="missing-gps-status"></small>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="button-secondary" data-close-secondary type="button">Cancel</button>
+        <button class="button-primary" type="submit">Add Listing Free →</button>
+      </div>
+    </form>`;
+    secondaryModal.hidden = false;
+  }
+
+  function renderShops() {
+    const results = visibleShops();
+    const locationLabel = capturedLocation?.fullAddress
+      ? `📍 ${escapeHtml(capturedLocation.fullAddress)}`
+      : locationCoordinates
+        ? `📍 GPS (${locationCoordinates.latitude.toFixed(4)}, ${locationCoordinates.longitude.toFixed(4)})`
+        : `${escapeHtml(stateFilter)} · click ◎ Use GPS or enter any 6-digit Indian pincode`;
+    const regionOptions = `<option value="All India" ${!locationCoordinates && stateFilter === "All India" ? "selected" : ""}>All India</option>${indiaRegions
+      .map((region) => `<option ${!locationCoordinates && stateFilter === region ? "selected" : ""} value="${escapeHtml(region)}">${escapeHtml(region)}</option>`)
+      .join("")}`;
+    const genderSelected = !currentUser || ["male", "female", "nonbinary"].includes(state.customer.gender);
+
+    const storyThumb = (cat) => {
+      if (cat === "All") return "/assets/images/salon-lounge-cover.jpg";
+      if (activeSegment === "male" && cat === "Hair") return "/assets/images/mens-fade-haircut.jpg";
+      if (activeSegment === "female" && cat === "Hair") return "/assets/images/womens-hair-styling.jpg";
+      if (activeSegment === "male" && cat === "Face") return "/assets/images/mens-facial-spa.jpg";
+      return servicePhotos[cat] || "/assets/images/salon-lounge-cover.jpg";
+    };
+    const visibleCategories = new Set(servicesForGender(services).map((s) => s.category));
+    const categoryPills = ["All", ...visibleCategories].map(
+      (cat) =>
+        `<button class="cat-story ${discoveryCategory === cat ? "active" : ""}" type="button" data-discovery-cat="${escapeHtml(cat)}"><img src="${escapeHtml(storyThumb(cat))}" alt="" loading="lazy" /><span>${escapeHtml(cat)}</span></button>`,
+    ).join("");
+
+    const noGenderMessage = genderSelected
+      ? ""
+      : `<div class="salon-note"><strong>Select a gender in your profile to filter personalized menus, prices, and category pills.</strong> <button class="section-link" type="button" data-edit-profile>Edit profile</button></div>`;
+
+    const externalPlacesPanel =
+      placesEnabled && locationCoordinates
+        ? `<section class="maps-discovery"><div><div class="eyebrow">Google Places API</div><h2>Live Google Places Results</h2><button class="button-quiet" type="button" data-places-search>Refresh Google Places</button><div id="places-results">${placesResults
+            .map(
+              (place) =>
+                `<article class="place-result"><strong>${escapeHtml(place.name)}</strong><span>${escapeHtml(place.address)}</span>${
+                  place.rating ? `<span>★ ${escapeHtml(place.rating)} · ${Number(place.reviewCount || 0)} external reviews</span>` : ""
+                }<a href="${escapeHtml(place.mapsUrl)}" target="_blank" rel="noopener noreferrer">Open external listing ↗</a></article>`,
+            )
+            .join("")}</div></div></section>`
+        : "";
+
+    content.innerHTML = `
+      <section class="market-hero">
+        <div class="market-hero-media" aria-hidden="true">
+          <img src="/assets/images/salon-lounge-cover.jpg" alt="" />
+        </div>
+        <div class="market-hero-copy">
+          <div class="eyebrow">India's Grooming &amp; Salon Marketplace</div>
+          <h1>Discover Salons &amp; Beauty Parlours Around You.</h1>
+          <p>Tap Use GPS or search any 6-digit Indian pincode to browse nearby Men's Salons &amp; Women's Beauty Parlours, sorted nearest-first with instant booking for registered studios.</p>
+          <div class="hero-segment-pills">
+            <button class="hero-pill ${activeSegment === "all" ? "active" : ""}" type="button" data-segment="all">All Studios</button>
+            <button class="hero-pill ${activeSegment === "male" ? "active" : ""}" type="button" data-segment="male">Men's Wing</button>
+            <button class="hero-pill ${activeSegment === "female" ? "active" : ""}" type="button" data-segment="female">Women's Wing</button>
+          </div>
+        </div>
+        <div class="hero-highlights">
+          <div class="hero-stat-chip"><strong>25 km Live</strong><span>GPS &amp; Pincode</span></div>
+          <div class="hero-stat-chip"><strong>Up to 40</strong><span>Nearest Listings</span></div>
+        </div>
+      </section>
+
+      ${renderQuickRebookBanner()}
+
+      <section class="discover-toolbar">
+        <div class="field">
+          <label for="state-filter">Location / State</label>
+          <select id="state-filter">${regionOptions}</select>
+        </div>
+        <div class="field">
+          <label for="pincode-input">6-digit Pincode / Town</label>
+          <div class="pincode-row">
+            <input id="pincode-input" type="text" inputmode="search" value="${escapeHtml(pincodeQuery)}" placeholder="e.g. 721101, 560038, Bardhaman" />
+            <button class="button-quiet" id="pincode-lookup-btn" type="button">Locate PIN</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="shop-search">Search salons, parlours, areas</label>
+          <input id="shop-search" type="search" value="${escapeHtml(shopSearch)}" placeholder="e.g. beauty parlour, fade, bridal, Keranitola..." />
+        </div>
+        <button class="button-secondary" data-locate type="button">◎ Use GPS</button>
+        <button class="button-primary" data-search-shops type="button">Find salons</button>
+        <div class="location-helper" id="location-helper">${locationLabel}</div>
+      </section>
+
+      ${renderGpsCapturedCard()}
+
+      <div class="shortcut-rail" role="group" aria-label="Quick category shortcuts">
+        ${DISCOVERY_SHORTCUTS.map(
+          (sc) => `<button class="shortcut-pill ${discoveryShortcut === sc.key ? "active" : ""}" type="button" data-category-shortcut="${escapeHtml(sc.key)}"><span>${sc.icon}</span><span>${escapeHtml(sc.label)}</span></button>`,
+        ).join("")}
+      </div>
+
+      <div class="cat-story-rail" role="group" aria-label="Service categories">${categoryPills}</div>
+
+      <div class="filter-bar">
+        <div class="filter-chips">
+          <button class="filter-chip ${discoveryFilters.maxDistanceKm === 5 ? "active" : ""}" type="button" data-filter-chip="dist5">Within 5 km</button>
+          <button class="filter-chip ${discoveryFilters.maxDistanceKm === 15 ? "active" : ""}" type="button" data-filter-chip="dist15">Within 15 km</button>
+          <button class="filter-chip ${discoveryFilters.verifiedPhoneOnly ? "active" : ""}" type="button" data-filter-chip="verifiedPhone">Verified Phone</button>
+          <button class="filter-chip ${discoveryFilters.specialtyChip === "bridal" ? "active" : ""}" type="button" data-filter-chip="bridal">Bridal &amp; Glow</button>
+          <button class="filter-chip ${discoveryFilters.specialtyChip === "fade" ? "active" : ""}" type="button" data-filter-chip="fade">Fade &amp; Beard</button>
+          <button class="filter-chip ${discoveryFilters.openNow ? "active" : ""}" type="button" data-filter-chip="openNow">Open now</button>
+          <button class="filter-chip ${discoveryFilters.minRating === 4 ? "active" : ""}" type="button" data-filter-chip="rating4">★ 4.0+</button>
+          <button class="filter-chip ${discoveryFilters.offersOnly ? "active" : ""}" type="button" data-filter-chip="offersOnly">Offers</button>
+          <button class="filter-chip ${discoveryFilters.maxPrice === 300 ? "active" : ""}" type="button" data-filter-chip="under300">Under ₹300</button>
+          <button class="filter-chip ${discoveryFilters.favoritesOnly ? "active" : ""}" type="button" data-filter-chip="favoritesOnly">Saved ♥</button>
+        </div>
+        <div class="filter-right">
+          <select id="discovery-sort" aria-label="Sort salons">
+            <option value="recommended" ${discoveryFilters.sort === "recommended" ? "selected" : ""}>Sort: Recommended</option>
+            <option value="rating" ${discoveryFilters.sort === "rating" ? "selected" : ""}>Sort: Top Rated</option>
+            <option value="price_asc" ${discoveryFilters.sort === "price_asc" ? "selected" : ""}>Sort: Price Low → High</option>
+            <option value="distance" ${discoveryFilters.sort === "distance" ? "selected" : ""}>Sort: Nearest</option>
+          </select>
+        </div>
+      </div>
+
+      ${noGenderMessage}
+
+      ${renderDirectorySection(results)}
+
+      ${externalPlacesPanel}
+
+      ${renderFacilitiesShowcase(activeSegment)}
+    `;
+  }
+
+  function serviceCards(list = services, shopId = selectedShopId) {
+    const art = [
+      '<svg viewBox="0 0 48 48" fill="none"><path d="M15 10v28M33 10v28M15 18h18M15 30h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="18" r="4" stroke="currentColor" stroke-width="2"/><circle cx="33" cy="30" r="4" stroke="currentColor" stroke-width="2"/></svg>',
+      '<svg viewBox="0 0 48 48" fill="none"><path d="M12 13c4 0 7 3 8 7 3 10 6 14 12 14 5 0 8-4 8-9 0-4-3-7-7-7-3 0-5 2-6 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+      '<svg viewBox="0 0 48 48" fill="none"><path d="M12 15h24M15 15l2 23h14l2-23M20 15l2-5h4l2 5M19 22v10m10-10v10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    ];
+    return list
+      .map((service, index) => {
+        const inCart = bookingCart.shopId === shopId && bookingCart.serviceIds.includes(service.id);
+        return `<article class="service-card">
+          <div class="service-art photo-frame" data-category="${escapeHtml(service.category)}">
+            <span class="photo-fallback">${escapeHtml(service.category)}</span>
+            ${safeImageUrl(service.photo) ? `<img src="${escapeHtml(safeImageUrl(service.photo))}" alt="${escapeHtml(service.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">` : ""}
+            ${art[index % art.length]}
+            <span class="eyebrow">${escapeHtml(service.category)}</span>
+          </div>
+          <div>
+            <div class="service-title"><strong>${escapeHtml(service.name)}</strong><b>${money(service.price)}</b></div>
+            <p>${escapeHtml(service.description)}</p>
+            <div class="service-foot">
+              <span>${service.duration} min</span>
+              <div class="service-card-btns">
+                <button class="button-secondary ${inCart ? "is-added" : ""}" data-cart-toggle="${escapeHtml(service.id)}" data-cart-shop="${escapeHtml(shopId)}" type="button">${inCart ? "✓ Added" : "+ Add"}</button>
+                <button class="button-quiet" data-book="${escapeHtml(service.id)}" data-book-shop="${escapeHtml(shopId)}" type="button">Book</button>
+              </div>
+            </div>
+          </div>
+        </article>`;
+      })
+      .join("");
+  }
+
+  function renderShopDetail(shop) {
+    const shopTeam = shopBarberIds(shop).map((id) => barberFor(id));
+    const availableBarbers = barbersForShop(shop);
+    const barberRows =
+      availableBarbers
+        .map(
+          (barber) =>
+            `<div class="barber-row">
+              ${imageFrame(barber.photo, "barber-photo-image", `${barber.name}`, barber.initials)}
+              <div class="barber-info">
+                <strong>${escapeHtml(barber.name)}</strong>
+                <span>${escapeHtml(barber.specialty)} · ${escapeHtml(barber.duties || "")}</span>
+                <div class="barber-chips">
+                  <span class="gender-chip">${escapeHtml(barberGenderLabel(barber.gender))}</span>
+                  <span class="tier-chip">${escapeHtml(barber.tier || "regular")}</span>
+                </div>
+              </div>
+              <span class="barber-rating">★ ${escapeHtml(barber.rating || "New")}${barber.reviews ? ` (${barber.reviews})` : ""}</span>
+              <button class="button-quiet" data-book-barber="${escapeHtml(barber.id)}" data-book-shop="${escapeHtml(shop.id)}" type="button">Book</button>
+              ${
+                (barber.workPhotos || []).length
+                  ? `<div class="work-gallery">${barber.workPhotos
+                      .slice(0, 3)
+                      .map((p, idx) =>
+                        imageFrame(
+                          typeof p === "string" ? p : p.url,
+                          "work-photo",
+                          `${barber.name} work ${idx + 1}`,
+                          "Work",
+                        ),
+                      )
+                      .join("")}</div>`
+                  : ""
+              }
+            </div>`,
+        )
+        .join("") ||
+      `<div class="empty-state">${shopTeam.length ? "No barbers match this gender filter. Choose Any gender." : "No active barbers at this shop yet."}</div>`;
+
+    const servicesAtShop = servicesForCustomer(shop).map((s) => serviceFor(s.id, shop.id));
+    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(shop.address)}`;
+    const gallery = (shop.workPhotos || [])
+      .map((p, idx) => imageFrame(p.url || p, "work-photo", `${shop.name} work ${idx + 1}`, "Shop work"))
+      .join("");
+    const barberPreference = state.customer.preferredBarberGender || "any";
+    const preferenceOptions = [
+      ["any", "Any gender"], ["female", "Women barbers"],
+      ["male", "Men barbers"], ["nonbinary", "Non-binary barbers"],
+    ];
+    const genderNotice = currentUser === "customer" && !["male", "female", "nonbinary"].includes(state.customer.gender)
+      ? `<div class="salon-note">Set your gender in profile to view matching services. <button class="section-link" type="button" data-edit-profile>Edit profile</button></div>`
+      : "";
+    const guestSegmentBar = !currentUser
+      ? `<div class="segment-switcher" style="margin:0 0 12px" role="group" aria-label="Filter menu by section">
+          <button class="segment-pill ${activeSegment === "all" ? "active" : ""}" type="button" data-segment="all">All Services</button>
+          <button class="segment-pill ${activeSegment === "male" ? "active" : ""}" type="button" data-segment="male">Men's Menu</button>
+          <button class="segment-pill ${activeSegment === "female" ? "active" : ""}" type="button" data-segment="female">Women's Menu</button>
+        </div>`
+      : "";
+    const serviceMenu = servicesAtShop.length
+      ? serviceCards(servicesAtShop, shop.id)
+      : `<div class="empty-state">${genderNotice ? "Select a gender in your profile first." : "No services matching this filter yet."}</div>`;
+
+    const promos = activePromotionsForShop(shop.id);
+    const shopReviews = (state.reviews || []).filter((r) => r.shopId === shop.id);
+    const fav = (state.favorites || []).includes(shop.id);
+    const openNow = isShopOpenNow(shop);
+
+    content.innerHTML = `
+      <div class="shop-detail-hero">
+        ${imageFrame(shopCoverPhoto(shop), "shop-photo", `${shop.name}`, shop.name)}
+        <div>
+          <button class="button-secondary" data-view="shops" type="button">← Back to explore</button>
+          <div class="eyebrow" style="margin-top:16px">${escapeHtml(shop.area)} · ${escapeHtml(shop.city)}, ${escapeHtml(shop.region)} · ${openNow ? "OPEN NOW" : "CLOSED"} (${escapeHtml(shop.openTime || "09:00")}–${escapeHtml(shop.closeTime || "20:30")})</div>
+          <h1>${escapeHtml(shop.name)}</h1>
+          <p>${escapeHtml(customerShopDescription(shop))}</p>
+          <p>${escapeHtml(shop.address)}${shop.phone ? ` · ${escapeHtml(shop.phone)}` : ""} · ★ ${escapeHtml(shop.rating || "New")} (${shop.reviews || 0} verified reviews)</p>
+          <div class="hero-actions">
+            <button class="button-primary" data-book-shop="${escapeHtml(shop.id)}" ${availableBarbers.length && servicesAtShop.length ? "" : "disabled"}>Checkout &amp; book</button>
+            <button class="button-secondary" type="button" data-toggle-fav="${escapeHtml(shop.id)}">${fav ? "♥ Saved" : "♡ Save salon"}</button>
+            <a class="maps-link" href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="color:#f5e1a4">Google Maps ↗</a>
+          </div>
+        </div>
+      </div>
+
+      ${
+        promos.length
+          ? `<div class="promo-strip">${promos
+              .map(
+                (p) => `<div class="promo-pill">
+                  <div><strong>${escapeHtml(p.discount)}% OFF</strong> · ${escapeHtml(p.name)}${p.minSpend ? ` (Min ${money(p.minSpend)})` : ""}</div>
+                  ${
+                    p.code
+                      ? `<button class="button-quiet" type="button" data-apply-shop-promo="${escapeHtml(p.code)}" data-promo-shop="${escapeHtml(shop.id)}">Use ${escapeHtml(p.code)}</button>`
+                      : ""
+                  }
+                </div>`,
+              )
+              .join("")}</div>`
+          : ""
+      }
+
+      ${gallery ? `<div class="section-heading"><div><h2>Work gallery</h2><p>Portfolio photos shared by the shop.</p></div></div><div class="work-gallery">${gallery}</div>` : ""}
+
+      <div class="columns">
+        <section>
+          <div class="section-heading">
+            <div>
+              <h2>${genderCatalogLabel() ? `${genderCatalogLabel()} service menu` : "Service menu"}</h2>
+              <p>Tap <strong>+ Add</strong> to bundle multiple services into one appointment.</p>
+            </div>
+          </div>
+          ${genderNotice}
+          ${guestSegmentBar}
+          <div class="services-grid">${serviceMenu}</div>
+
+          <div class="section-heading">
+            <div><h2>Verified customer reviews</h2><p>${shopReviews.length} verified post-visit reviews</p></div>
+          </div>
+          <div class="panel">
+            ${
+              shopReviews.length
+                ? (() => {
+                    const avgHygiene = (
+                      shopReviews.reduce((s, r) => s + (r.hygieneRating || 5), 0) / shopReviews.length
+                    ).toFixed(1);
+                    const avgPunct = (
+                      shopReviews.reduce((s, r) => s + (r.punctualityRating || 5), 0) / shopReviews.length
+                    ).toFixed(1);
+                    const bars = [5, 4, 3, 2, 1]
+                      .map((star) => {
+                        const count = shopReviews.filter((r) => r.rating === star).length;
+                        const pct = Math.round((count / shopReviews.length) * 100);
+                        return `<div class="dist-row"><span>${star} ★</span><div class="dist-track"><div class="dist-fill" style="width:${pct}%"></div></div><span>${count}</span></div>`;
+                      })
+                      .join("");
+                    return `<div class="rating-summary-card">
+                      <div class="rating-big">
+                        <strong>★ ${escapeHtml(shop.rating)}</strong>
+                        <span>${shopReviews.length} verified ${shopReviews.length === 1 ? "review" : "reviews"}<br>Hygiene ${avgHygiene}/5 · Punctuality ${avgPunct}/5</span>
+                      </div>
+                      <div class="rating-bars">${bars}</div>
+                    </div>`;
+                  })()
+                : ""
+            }
+            <div class="appointment-list">
+              ${
+                shopReviews.length
+                  ? shopReviews
+                      .map(
+                        (r) => `<article class="review-row">
+                          <div class="review-head">
+                            <strong>${escapeHtml(r.customerName)}</strong>
+                            <span class="rating-pill">★ ${r.rating}.0</span>
+                          </div>
+                          <div class="review-sub">Hygiene ${r.hygieneRating}/5 · Punctuality ${r.punctualityRating}/5 · ${new Date(r.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</div>
+                          ${r.comment ? `<p class="review-comment">${escapeHtml(r.comment)}</p>` : ""}
+                          ${(r.tags || []).length ? `<div class="review-tags">${r.tags.map((t) => `<span class="tier-chip">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
+                        </article>`,
+                      )
+                      .join("")
+                  : `<div class="empty-state">No verified reviews yet. Complete a visit here to leave the first rating.</div>`
+              }
+            </div>
+          </div>
+        </section>
+        <aside>
+          <div class="panel">
+            <div class="panel-heading"><strong>The team</strong><span>${availableBarbers.length} of ${shopTeam.length} shown</span></div>
+            <div class="gender-preference">
+              <div class="field">
+                <label for="barber-gender-filter">Preferred barber gender</label>
+                <select id="barber-gender-filter">${preferenceOptions
+                  .map(([v, l]) => `<option value="${v}" ${barberPreference === v ? "selected" : ""}>${l}</option>`)
+                  .join("")}</select>
+              </div>
+            </div>
+            <div class="appointment-list">${barberRows}</div>
+          </div>
+          <div class="shop-note">${escapeHtml(shop.open || "Shop hours vary")} · All prices in INR.</div>
+        </aside>
+      </div>
+    `;
+  }
+
+  function renderServices() {
+    const currentShop = shopFor(selectedShopId);
+    const shopServices = servicesForCustomer(currentShop).map((s) => serviceFor(s.id, currentShop.id));
+    const categories = ["All", ...new Set(shopServices.map((s) => s.category))];
+    if (!categories.includes(serviceCategory)) serviceCategory = "All";
+    const filteredServices =
+      serviceCategory === "All"
+        ? shopServices
+        : shopServices.filter((s) => s.category === serviceCategory);
+
+    content.innerHTML = `
+      ${welcome("Service menu", escapeHtml(currentShop.name), `Add one or multiple services to your cart and pick an open slot.`)}
+      <div class="filter-tabs" role="group" aria-label="Filter by category" style="margin-bottom:14px">
+        ${categories
+          .map(
+            (cat) => `<button class="filter-button ${serviceCategory === cat ? "active" : ""}" type="button" data-service-category="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`,
+          )
+          .join("")}
+      </div>
+      <div class="services-grid">${
+        filteredServices.length
+          ? serviceCards(filteredServices, currentShop.id)
+          : `<div class="empty-state">No matching services registered at this shop.</div>`
+      }</div>
+    `;
+  }
+
+  function generatedEmployeeId() {
+    return `FM-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Date.now().toString().slice(-4)}`;
+  }
+
+  function generatedTemporaryPassword() {
+    return `Fm${Math.random().toString(36).slice(2, 7)}${Math.floor(10 + Math.random() * 90)}!`;
+  }
+
+  function selectedOwnerShop() {
+    const owned = ownerShops();
+    if (!owned.some((s) => s.id === currentOwnerShopId)) currentOwnerShopId = owned[0]?.id || "";
+    return owned.find((s) => s.id === currentOwnerShopId) || null;
+  }
+
+  function renderShopRegistrationForm() {
+    const claim = pendingClaimDirectory;
+    const defaultServiceIds = claim?.audience === "female"
+      ? ["layercut", "wolfcut", "threading", "waxing", "manicure", "pedicure", "womens_hydrafacial", "womens_keratin", "bridaltrial"]
+      : claim?.audience === "male"
+        ? ["haircut", "fade", "taper", "beardshape", "hotshave", "mens_charcoal_facial", "mens_scalp_ritual"]
+        : ["haircut", "fade", "beardshape", "faceclean", "layercut", "threading", "manicure", "cleanup"];
+    const serviceOptions = services
+      .filter((s) => !(state.customServices || []).some((c) => c.id === s.id))
+      .map(
+        (s) =>
+          `<label><input type="checkbox" name="services" value="${escapeHtml(s.id)}" ${
+            defaultServiceIds.includes(s.id) ? "checked" : ""
+          }>${escapeHtml(s.name)} · ${money(s.price)}</label>`,
+      )
+      .join("");
+    const claimRegion = claim?.region && indiaRegions.includes(claim.region) ? claim.region : "";
+    const regionOptions = indiaRegions
+      .map((r) => `<option value="${escapeHtml(r)}" ${r === claimRegion ? "selected" : ""}>${escapeHtml(r)}</option>`)
+      .join("");
+    const presetButtons = Object.entries(cityPresets)
+      .map(
+        ([city, data]) =>
+          `<button class="button-quiet" type="button" data-fill-city="${escapeHtml(city)}">${escapeHtml(city)}</button>`,
+      )
+      .join("");
+    const claimCoords =
+      claim && Number.isFinite(Number(claim.lat)) && Number.isFinite(Number(claim.lng))
+        ? `${Number(claim.lat).toFixed(5)}, ${Number(claim.lng).toFixed(5)}`
+        : "";
+    const claimBanner = claim
+      ? `<div class="salon-note full"><div><strong>Claiming directory listing: ${escapeHtml(claim.name)}</strong><br><span>${escapeHtml([claim.city, claim.region, claim.pincode ? `PIN ${claim.pincode}` : ""].filter(Boolean).join(" · "))} — submit below to unlock live bookings, menus, promos &amp; receipts.</span></div><button class="button-quiet" type="button" data-cancel-claim>Clear prefill</button></div>`
+      : "";
+    const claimDesc = claim
+      ? `${claim.name} (${claim.typeLabel || "Salon & Beauty Parlour"}) in ${claim.area || claim.city}${claim.pincode ? `, PIN ${claim.pincode}` : ""}. Book online on Fade Masters.`
+      : "";
+
+    return `<form class="panel shop-details-form" id="shop-form">
+      ${claimBanner}
+      <input type="hidden" name="directoryId" value="${escapeHtml(claim?.id || "")}" />
+      <div class="field"><label>Shop name</label><input name="name" required minlength="2" value="${escapeHtml(claim?.name || "")}" /></div>
+      <div class="field"><label>City</label><input name="city" required placeholder="Jaipur" value="${escapeHtml(claim?.city || "")}" /></div>
+      <div class="field"><label>District / neighborhood</label><input name="area" required value="${escapeHtml(claim?.area || claim?.city || "")}" /></div>
+      <div class="field"><label>State / Union Territory</label><select name="region" required>${regionOptions}</select></div>
+      <div class="field"><label>Pincode (6 digits)</label><input name="pincode" inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="e.g. 721101" value="${escapeHtml(claim?.pincode || "")}" /></div>
+      <div class="field"><label>Contact phone</label><input name="phone" type="tel" value="${escapeHtml(claim?.phone || "")}" /></div>
+      <div class="field full"><label>Full address</label><input name="address" required value="${escapeHtml(claim?.address || "")}" /></div>
+      <div class="field">
+        <label>Shop photo URL or upload</label>
+        <div class="upload-row">
+          <input name="photo" type="text" placeholder="https://... or upload" value="${escapeHtml(claim?.photo || claim?.fallbackPhoto || "")}" />
+          <label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label>
+        </div>
+      </div>
+      <div class="field full">
+        <label>Gallery photo URL or upload (optional)</label>
+        <div class="upload-row">
+          <input name="workPhoto" type="text" placeholder="https://... or upload" value="${escapeHtml(claim?.fallbackPhoto || "")}" />
+          <label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="workPhoto" hidden /></label>
+        </div>
+      </div>
+      <div class="field full"><label>Description</label><textarea name="description" required maxlength="500">${escapeHtml(claimDesc)}</textarea></div>
+      <div class="field full">
+        <label>Map coordinates (latitude, longitude)</label>
+        <input name="coordinates" placeholder="26.9124, 75.7873" value="${escapeHtml(claimCoords)}" />
+        <div class="preset-row">Quick presets: ${presetButtons}</div>
+      </div>
+      <div class="field full"><label>Initial services</label><div class="facility-picker">${serviceOptions}</div></div>
+      <button class="button-primary full" type="submit">${claim ? "Claim & Activate My Shop →" : "Register my shop"}</button>
+    </form>`;
+  }
+
+  function renderOwnerAnalytics(ownerAppointments) {
+    const activeAppts = ownerAppointments.filter((a) => a.status !== "cancelled");
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const dateStr = dateOffset(i - 6);
+      const dayAppts = activeAppts.filter((a) => a.date === dateStr);
+      const revenue = dayAppts.reduce((sum, a) => sum + appointmentAmount(a), 0);
+      const label = localDate(dateStr).toLocaleDateString("en-IN", { weekday: "short" });
+      return { dateStr, label, count: dayAppts.length, revenue };
+    });
+    const maxRev = Math.max(1000, ...days.map((d) => d.revenue));
+    const serviceCounts = new Map();
+    const hourCounts = new Map();
+    for (const appt of activeAppts) {
+      for (const svc of appointmentServices(appt)) {
+        serviceCounts.set(svc.name, (serviceCounts.get(svc.name) || 0) + 1);
+      }
+      const hr = Number(String(appt.time || "10:00").slice(0, 2));
+      if (Number.isFinite(hr)) hourCounts.set(hr, (hourCounts.get(hr) || 0) + 1);
+    }
+    const topService = [...serviceCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "No visits yet";
+    const peakHourEntry = [...hourCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+    const peakHour = peakHourEntry
+      ? `${peakHourEntry[0] % 12 || 12}:00 ${peakHourEntry[0] >= 12 ? "PM" : "AM"}`
+      : "—";
+    const weekTotal = days.reduce((s, d) => s + d.revenue, 0);
+
+    return `<section class="panel analytics-panel">
+      <div class="panel-heading">
+        <strong>7-Day Revenue &amp; Demand Analytics</strong>
+        <span>Last 7 days: ${money(weekTotal)}</span>
+      </div>
+      <div class="analytics-body">
+        <div class="analytics-bars" role="img" aria-label="7 day revenue bar chart">
+          ${days
+            .map((d) => {
+              const pct = d.revenue > 0 ? Math.max(12, Math.round((d.revenue / maxRev) * 100)) : 6;
+              return `<div class="analytics-bar-col">
+                <small class="analytics-val">${d.revenue ? money(d.revenue) : "₹0"}</small>
+                <div class="analytics-bar-track"><div class="analytics-bar-fill ${d.revenue > 0 ? "has-data" : ""}" style="height:${pct}%"></div></div>
+                <span>${escapeHtml(d.label)}</span>
+              </div>`;
+            })
+            .join("")}
+        </div>
+        <div class="analytics-insights">
+          <div class="analytics-kpi"><span>Top service</span><strong>${escapeHtml(topService)}</strong></div>
+          <div class="analytics-kpi"><span>Peak hour</span><strong>${escapeHtml(peakHour)}</strong></div>
+          <div class="analytics-kpi"><span>Active visits</span><strong>${activeAppts.length}</strong></div>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  function renderOwner() {
+    const owned = ownerShops();
+    const shop = selectedOwnerShop();
+    const shopBarbers = shop ? shopBarberIds(shop).map(barberFor) : [];
+    const allOwnedBarbers = ownerBarbers();
+    const ownedIds = new Set(owned.map((i) => i.id));
+    const ownerAppointments = state.appointments
+      .filter((a) => ownedIds.has(a.shopId))
+      .sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`));
+    const filteredAppointments =
+      appointmentFilter === "all"
+        ? ownerAppointments
+        : appointmentFilter === "upcoming"
+          ? ownerAppointments.filter((a) => ["pending", "confirmed", "in_progress"].includes(a.status))
+          : ownerAppointments.filter((a) => a.status === appointmentFilter);
+
+    const attributed = ownerAppointments.filter(
+      (i) => !i.membershipBenefit && (i.status === "completed" || i.paymentStatus === "paid"),
+    );
+    const gross = attributed.reduce((sum, i) => sum + appointmentAmount(i), 0);
+    const rate = Math.min(5, Math.max(1, Number(state.commissionRate) || 3));
+    const fee = Math.round((gross * rate) / 100);
+    const shopOptions = owned
+      .map((i) => `<option value="${escapeHtml(i.id)}" ${i.id === shop?.id ? "selected" : ""}>${escapeHtml(i.name)} · ${escapeHtml(i.city)}</option>`)
+      .join("");
+
+    const tabs = [
+      ["overview", "Overview & Orders"],
+      ["shop", "Shop & Menu"],
+      ["team", "Team & Shifts"],
+      ["promos", "Offers & Promos"],
+      ["payroll", "Payroll & Finance"],
+    ];
+
+    let tabHtml = "";
+    if (ownerTab === "overview") {
+      tabHtml = `
+        ${renderOwnerAnalytics(ownerAppointments)}
+        <div class="section-heading"><div><h2>Live Appointment Desk</h2><p>Approve bookings, verify customer check-in PINs, complete visits, and view receipts.</p></div></div>
+        <div class="panel">
+          <div class="panel-heading"><strong>Bookings across your shops</strong><span>${ownerAppointments.length} total</span></div>
+          <div class="appointment-list">
+            <div class="management-toolbar" style="padding:13px 0 5px">
+              <div class="filter-tabs">
+                ${[["all", "All"], ["pending", "Requests"], ["upcoming", "Active"], ["completed", "Completed"]]
+                  .map(([k, l]) => `<button type="button" class="filter-button ${appointmentFilter === k ? "active" : ""}" data-filter="${k}">${l}</button>`)
+                  .join("")}
+              </div>
+            </div>
+            ${
+              filteredAppointments.length
+                ? filteredAppointments.map((a) => appointmentCard(a, true)).join("")
+                : `<div class="empty-state"><strong>No bookings in this view.</strong>New customer bookings appear here in real time.</div>`
+            }
+          </div>
+        </div>
+        ${membershipRequestsPanel()}
+      `;
+    } else if (ownerTab === "shop") {
+      const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+      tabHtml = `
+        ${
+          shop
+            ? `<section class="owner-shop-overview panel">${imageFrame(shop.photo, "shop-photo", shop.name, "Your shop")}<div class="shop-card-body"><div class="eyebrow">${escapeHtml(shop.area)} · ${escapeHtml(shop.city)}</div><h2>${escapeHtml(shop.name)}</h2><p class="shop-blurb">${escapeHtml(shop.description || "")}</p><p class="shop-blurb">${escapeHtml(shop.address)} · ★ ${escapeHtml(shop.rating || "New")} (${shop.reviews || 0} reviews)</p></div></section>
+            <div class="section-heading"><div><h2>Opening hours &amp; closed days</h2><p>Controls real-time open/closed status and customer booking slots.</p></div></div>
+            <form class="panel management-form" id="shop-schedule-form">
+              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+              <div class="field"><label>Opening time</label><input type="time" name="openTime" value="${escapeHtml(shop.openTime || "09:00")}" required /></div>
+              <div class="field"><label>Closing time</label><input type="time" name="closeTime" value="${escapeHtml(shop.closeTime || "20:30")}" required /></div>
+              <div class="field full"><label>Weekly closed days</label><div class="facility-picker">${days
+                .map(
+                  (d) => `<label><input type="checkbox" name="closedDays" value="${d}" ${(shop.closedDays || []).includes(d) ? "checked" : ""}>${d.toUpperCase()}</label>`,
+                )
+                .join("")}</div></div>
+              <button class="button-primary full" type="submit">Save shop schedule</button>
+            </form>
+            <div class="section-heading"><div><h2>Shop profile &amp; services</h2><p>Upload photos or update catalog services.</p></div></div>
+            <form class="panel management-form" id="shop-settings-form">
+              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+              <div class="field"><label>Shop name</label><input name="name" value="${escapeHtml(shop.name)}" required /></div>
+              <div class="field"><label>Contact phone</label><input name="phone" value="${escapeHtml(shop.phone || "")}" /></div>
+              <div class="field full"><label>Shop photo URL or upload</label><div class="upload-row"><input name="photo" type="text" value="${escapeHtml(shop.photo || "")}" /><label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label></div></div>
+              <div class="field full"><label>Description</label><textarea name="description" required maxlength="500">${escapeHtml(shop.description || "")}</textarea></div>
+              <div class="field full"><label>Facilities &amp; services</label><div class="facility-picker">${services
+                .filter((s) => !(state.customServices || []).some((c) => c.id === s.id))
+                .map(
+                  (s) => `<label><input type="checkbox" name="services" value="${escapeHtml(s.id)}" ${shop.services.includes(s.id) ? "checked" : ""}>${escapeHtml(s.name)} · ${money(serviceFor(s.id, shop.id).price)}</label>`,
+                )
+                .join("")}${(state.customServices || [])
+                .filter((s) => s.shopId === shop.id)
+                .map(
+                  (s) => `<label><input type="checkbox" name="services" value="${escapeHtml(s.id)}" checked>${escapeHtml(s.name)} · ${money(s.price)}</label>`,
+                )
+                .join("")}</div></div>
+              <button class="button-primary full" type="submit">Save shop settings</button>
+            </form>
+            <div class="section-heading"><div><h2>Adjust service price</h2></div></div>
+            <form class="panel management-form" id="service-price-form">
+              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+              <div class="field"><label>Service</label><select name="service">${servicesForShop(shop).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("")}</select></div>
+              <div class="field"><label>New price (₹)</label><input name="price" type="number" min="0" step="1" value="${Number(serviceFor(servicesForShop(shop)[0]?.id, shop.id).price)}" required /></div>
+              <button class="button-primary full" type="submit">Update shop price</button>
+            </form>
+            <div class="section-heading"><div><h2>Add custom service</h2></div></div>
+            <form class="panel management-form" id="custom-service-form">
+              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+              <div class="field"><label>Service name</label><input name="name" required maxlength="60" placeholder="e.g. Modern mullet cut" /></div>
+              <div class="field"><label>Category</label><select name="category"><option>Hair</option><option>Beard</option><option>Face</option><option>Threading</option><option>Waxing</option><option>Nails</option><option>Makeup</option><option>Spa</option><option>Care</option><option>Combos</option></select></div>
+              <div class="field"><label>Catalog</label><select name="audience"><option value="all">All genders</option><option value="male">Men's</option><option value="female">Women's</option></select></div>
+              <div class="field"><label>Price (₹)</label><input name="price" type="number" min="0" required /></div>
+              <div class="field"><label>Duration (min)</label><input name="duration" type="number" min="5" max="240" step="5" value="30" required /></div>
+              <div class="field full"><label>Description</label><input name="description" maxlength="160" /></div>
+              <button class="button-primary full" type="submit">Add service</button>
+            </form>`
+            : `<div class="empty-state">Register your first shop below to configure hours and services.</div>`
+        }
+        <div class="section-heading"><div><h2>Register a new shop</h2></div></div>
+        ${renderShopRegistrationForm()}
+      `;
+    } else if (ownerTab === "team") {
+      tabHtml = `
+        <div class="section-heading"><div><h2>Add barber to ${shop ? escapeHtml(shop.name) : "your shop"}</h2><p>Generates an employee ID &amp; temporary password and emails them to the barber's personal Gmail.</p></div><span class="tier-chip">${emailConfigured ? "Gmail SMTP: Connected" : "Gmail SMTP: Preview (.env needed)"}</span></div>
+        <form class="panel management-form" id="staff-form">
+          <div class="field"><label>Barber name</label><input name="name" required minlength="2" /></div>
+          <div class="field"><label>Personal email</label><input name="email" type="email" required /></div>
+          <div class="field"><label>Employee ID</label><div class="password-control"><input name="employeeId" value="${escapeHtml(generatedEmployeeId())}" readonly required /><button class="password-toggle" data-generate-staff type="button">Regenerate</button></div></div>
+          <div class="field"><label>Temporary password</label><input name="password" value="${escapeHtml(generatedTemporaryPassword())}" readonly required /></div>
+          <div class="field"><label>Specialization</label><input name="specialty" required placeholder="Skin fades, beard design" /></div>
+          <div class="field"><label>Tier</label><select name="tier"><option value="intern">Intern</option><option value="regular">Regular</option><option value="specialist">Specialist</option></select></div>
+          <div class="field"><label>Gender (optional)</label><select name="gender"><option value="">Prefer not to say</option><option value="female">Woman</option><option value="male">Man</option><option value="nonbinary">Non-binary</option></select></div>
+          <div class="field"><label>Assigned shop</label><select name="shop" ${shopOptions ? "required" : "disabled"}>${shopOptions}</select></div>
+          <div class="field"><label>Base salary (₹)</label><input name="base" type="number" min="0" step="500" value="18000" required /></div>
+          <div class="field"><label>Commission (₹)</label><input name="commission" type="number" min="0" step="500" value="3000" required /></div>
+          <div class="field full"><label>Profile photo URL or upload</label><div class="upload-row"><input name="photo" type="text" placeholder="https://... or upload" /><label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label></div></div>
+          <button class="button-primary full" type="submit" ${shopOptions ? "" : "disabled"}>Add barber &amp; create login</button>
+        </form>
+        <div class="staff-grid" style="margin-top:12px">
+          ${
+            shopBarbers
+              .map(
+                (barber) => `<article class="staff-card">
+                  ${imageFrame(barber.photo, "barber-photo-image", barber.name, barber.initials)}
+                  <h3 style="margin-top:9px">${escapeHtml(barber.name)} <span class="tier-chip">${escapeHtml(barber.tier || "regular")}</span> <span class="rating-pill">★ ${escapeHtml(barber.rating || "New")}</span></h3>
+                  <p>${escapeHtml(barber.specialty)}<br>Employee ID: <strong>${escapeHtml(barber.employeeId || "Legacy")}</strong> · Shift ${escapeHtml(barber.shiftStart || "09:00")}–${escapeHtml(barber.shiftEnd || "20:30")}${barber.breakStart && barber.breakEnd ? ` · Break ${escapeHtml(barber.breakStart)}–${escapeHtml(barber.breakEnd)}` : ""}<br>Base ${money(barber.base)} · Commission ${money(barber.commission)}</p>
+                  <div class="staff-card-actions">
+                    <a class="button-quiet" href="mailto:${encodeURIComponent(barber.email || "")}?subject=${encodeURIComponent("Fade Masters barber access")}&body=${encodeURIComponent(`Employee ID: ${barber.employeeId || ""} Temp password: ${invitePasswords.get(barber.id) || "(shared by owner)"}`)}">Email draft</a>
+                    <button class="button-danger" type="button" data-remove-barber="${escapeHtml(barber.id)}">Remove</button>
+                  </div>
+                  <details><summary>Edit details &amp; shift</summary>
+                    <form class="management-form" data-edit-barber-form="${escapeHtml(barber.id)}">
+                      <div class="field"><label>Name</label><input name="name" value="${escapeHtml(barber.name)}" required /></div>
+                      <div class="field"><label>Specialty</label><input name="specialty" value="${escapeHtml(barber.specialty)}" required /></div>
+                      <div class="field"><label>Tier</label><select name="tier"><option value="intern" ${barber.tier === "intern" ? "selected" : ""}>Intern</option><option value="regular" ${barber.tier === "regular" ? "selected" : ""}>Regular</option><option value="specialist" ${barber.tier === "specialist" ? "selected" : ""}>Specialist</option></select></div>
+                      <div class="field"><label>Gender</label><select name="gender"><option value="" ${!barber.gender ? "selected" : ""}>Not shared</option><option value="female" ${barber.gender === "female" ? "selected" : ""}>Woman</option><option value="male" ${barber.gender === "male" ? "selected" : ""}>Man</option><option value="nonbinary" ${barber.gender === "nonbinary" ? "selected" : ""}>Non-binary</option></select></div>
+                      <div class="field"><label>Base ₹</label><input name="base" type="number" min="0" value="${Number(barber.base)}" required /></div>
+                      <div class="field"><label>Commission ₹</label><input name="commission" type="number" min="0" value="${Number(barber.commission)}" required /></div>
+                      <div class="field"><label>Break start</label><input name="breakStart" type="time" value="${escapeHtml(barber.breakStart || "")}" /></div>
+                      <div class="field"><label>Break end</label><input name="breakEnd" type="time" value="${escapeHtml(barber.breakEnd || "")}" /></div>
+                      <div class="field full"><label>Photo URL</label><input name="photo" type="text" value="${escapeHtml(barber.photo || "")}" /></div>
+                      <button class="button-primary full" type="submit">Save barber</button>
+                    </form>
+                  </details>
+                </article>`,
+              )
+              .join("") || `<div class="empty-state">No barbers assigned to this shop yet.</div>`
+          }
+        </div>
+      `;
+    } else if (ownerTab === "promos") {
+      const myPromos = (state.promotions || []).filter((p) => ownedIds.has(p.shopId));
+      tabHtml = `
+        <div class="section-heading"><div><h2>Create promo code &amp; offer</h2><p>Customers can apply these codes during checkout.</p></div></div>
+        <form class="panel management-form" id="promo-form">
+          <div class="field"><label>Shop</label><select name="shop" required>${shopOptions}</select></div>
+          <div class="field"><label>Offer title</label><input name="name" required placeholder="First Fade Special" /></div>
+          <div class="field"><label>Promo code</label><input name="code" placeholder="FADE20" style="text-transform:uppercase" /></div>
+          <div class="field"><label>Discount (%)</label><input name="discount" type="number" min="1" max="90" value="20" required /></div>
+          <div class="field"><label>Min spend (₹)</label><input name="minSpend" type="number" min="0" value="250" /></div>
+          <div class="field"><label>Valid until</label><input name="ends" type="date" /></div>
+          <div class="field full"><label>Offer details</label><input name="description" required placeholder="20% off orders above ₹250" /></div>
+          <button class="button-primary full" type="submit" ${shopOptions ? "" : "disabled"}>Publish offer</button>
+        </form>
+        <div class="staff-grid" style="margin-top:12px">
+          ${
+            myPromos
+              .map(
+                (p) => `<article class="staff-card">
+                  <span class="tier-chip">${p.discount}% OFF${p.code ? ` · ${escapeHtml(p.code)}` : ""}</span>
+                  <h3 style="margin-top:8px">${escapeHtml(p.name)}</h3>
+                  <p>${escapeHtml(shopFor(p.shopId).name)} · ${escapeHtml(p.description)}${p.minSpend ? `<br>Min order: ${money(p.minSpend)}` : ""}${p.ends ? ` · Ends ${escapeHtml(p.ends)}` : ""}</p>
+                  <button class="button-danger" type="button" data-delete-promo="${escapeHtml(p.id)}">Remove offer</button>
+                </article>`,
+              )
+              .join("") || `<div class="empty-state">No active offers yet. Create one above.</div>`
+          }
+        </div>
+      `;
+    } else {
+      const payrollRows = allOwnedBarbers
+        .map((b) => {
+          const paid = Boolean(state.payrollPaid[b.id]);
+          return `<tr><td><div class="customer-line"><span class="customer-initial">${escapeHtml(b.initials)}</span><strong>${escapeHtml(b.name)}</strong></div></td><td><span class="tier-chip">${escapeHtml(b.tier || "regular")}</span></td><td>${money(b.base)}</td><td>${money(b.commission)}</td><td class="salary-total">${money(b.base + b.commission + barberIncentive(b.id))}</td><td><span class="payroll-status ${paid ? "" : "unpaid"}">${paid ? "Paid" : "Ready"}</span></td><td><button class="${paid ? "button-secondary" : "button-quiet"}" type="button" data-payroll="${escapeHtml(b.id)}">${paid ? "Undo" : "Mark paid"}</button></td></tr>`;
+        })
+        .join("");
+      tabHtml = `
+        <div class="section-heading"><div><h2>Barber payroll &amp; incentives</h2></div><button class="button-secondary" type="button" data-export-payroll>Export CSV</button></div>
+        <div class="panel" style="overflow-x:auto"><table class="salary-table"><thead><tr><th>Barber</th><th>Tier</th><th>Base</th><th>Commission</th><th>Total incl. bonus</th><th>Status</th><th></th></tr></thead><tbody>${payrollRows}</tbody></table></div>
+        <div class="section-heading"><div><h2>Incentive &amp; platform fee</h2></div></div>
+        <form class="panel management-form" id="incentive-form">
+          <div class="field"><label>Monthly bonus (₹)</label><input name="amount" type="number" min="0" step="500" value="${Number(currentOwnerSettings().amount)}" required /></div>
+          <div class="field"><label>Completed visits target</label><input name="target" type="number" min="1" value="${Number(currentOwnerSettings().target)}" required /></div>
+          <button class="button-primary full" type="submit">Save incentive plan</button>
+        </form>
+        <form class="panel management-form" id="commission-form" style="margin-top:12px">
+          <div class="field"><label>Platform fee rate</label><select name="rate">${[1, 2, 3, 4, 5].map((v) => `<option value="${v}" ${rate === v ? "selected" : ""}>${v}%</option>`).join("")}</select></div>
+          <div class="field"><label>Attributed sales</label><input value="${escapeHtml(`${attributed.length} visits · ${money(gross)} gross · ${money(fee)} fee`)}" readonly /></div>
+          <button class="button-primary full" type="submit">Save demo rate</button>
+        </form>
+      `;
+    }
+
+    content.innerHTML = `
+      ${welcome("Partner Console", `Welcome, ${escapeHtml(state.owners.find((o) => o.id === signedInOwnerId)?.name || "owner")}.`, "Manage live orders, shop hours, staff shifts, promo codes, and payroll.", false)}
+      <div class="stats">
+        ${stat("YOUR SHOPS", owned.length, "Active partner listings", icons.star)}
+        ${stat("BARBER TEAM", allOwnedBarbers.length, "Active staff", icons.check)}
+        ${stat("ATTRIBUTED SALES", money(gross), "Completed / paid bookings", icons.coin)}
+        ${stat(`PLATFORM FEE · ${rate}%`, money(fee), `${attributed.length} bookings`, icons.calendar)}
+      </div>
+      ${
+        owned.length
+          ? `<div class="partner-top-row">
+              <div class="field" style="max-width:340px"><label for="owner-shop-select">Managing shop</label><select id="owner-shop-select">${shopOptions}</select></div>
+              <div class="filter-tabs" role="tablist">
+                ${tabs.map(([k, l]) => `<button type="button" class="filter-button ${ownerTab === k ? "active" : ""}" data-owner-tab="${k}">${l}</button>`).join("")}
+              </div>
+            </div>`
+          : ""
+      }
+      ${owned.length ? tabHtml : renderShopRegistrationForm()}
+    `;
+  }
+
+  function renderBarber() {
+    const barber = barbers.find((item) => item.id === signedInBarberId) || barbers[0];
+    if (!barber) {
+      content.innerHTML = `<div class="empty-state">Barber profile not found.</div>`;
+      return;
+    }
+    const todayMonth = new Date().toISOString().slice(0, 7);
+    const visits = state.appointments.filter(
+      (item) => item.barberId === barber.id && item.date.slice(0, 7) === todayMonth,
+    );
+    const filtered =
+      barberFilter === "all"
+        ? visits
+        : visits.filter((v) => v.status === barberFilter);
+    const upcomingCount = visits.filter((i) =>
+      ["pending", "confirmed", "in_progress"].includes(i.status),
+    ).length;
+    const monthlyEarnings = visits
+      .filter((i) => i.status === "completed" || i.paymentStatus === "paid")
+      .reduce((sum, i) => sum + appointmentAmount(i), 0);
+
+    const rows = filtered.length
+      ? filtered
+          .map((item) => appointmentCard(item, true))
+          .join("")
+      : `<div class="empty-state"><strong>No appointments in this tab.</strong>Incoming customer bookings appear here live.</div>`;
+
+    const myReviews = (state.reviews || []).filter((r) => r.barberId === barber.id);
+
+    content.innerHTML = `
+      ${welcome("Barber Desk", `Welcome, ${escapeHtml(barber.name.split(" ")[0])}.`, "Accept bookings, verify customer 4-digit check-in PINs, and manage your shift.", false)}
+      <div class="stats">
+        ${stat("MONTHLY SERVICE INCOME", money(monthlyEarnings), "Completed or paid visits", icons.coin)}
+        ${stat("BASE SALARY", money(barber.base), "Owner-set monthly pay", icons.star)}
+        ${stat("RATING", `★ ${barber.rating || "New"}`, `${barber.reviews || 0} verified reviews`, icons.check)}
+        ${stat("ACTIVE QUEUE", upcomingCount, "Pending, confirmed & in chair", icons.calendar)}
+      </div>
+      <div class="panel">
+        <div class="panel-heading"><strong>My queue</strong><span>${visits.length} this month</span></div>
+        <div class="appointment-list">
+          <div class="management-toolbar" style="padding:13px 0 5px">
+            <div class="filter-tabs">
+              ${[["all", "All"], ["pending", "Requests"], ["confirmed", "Confirmed"], ["in_progress", "In Chair"], ["completed", "Completed"]]
+                .map(([k, l]) => `<button type="button" class="filter-button ${barberFilter === k ? "active" : ""}" data-barber-filter="${k}">${l}</button>`)
+                .join("")}
+            </div>
+          </div>
+          ${rows}
+        </div>
+      </div>
+
+      <div class="section-heading"><div><h2>My shift, breaks &amp; days off</h2><p>Controls which time slots customers can book with you.</p></div></div>
+      <form class="panel management-form" id="barber-schedule-form">
+        <div class="field"><label>Shift start</label><input type="time" name="shiftStart" value="${escapeHtml(barber.shiftStart || "09:00")}" required /></div>
+        <div class="field"><label>Shift end</label><input type="time" name="shiftEnd" value="${escapeHtml(barber.shiftEnd || "20:30")}" required /></div>
+        <div class="field"><label>Daily break start (optional)</label><input type="time" name="breakStart" value="${escapeHtml(barber.breakStart || "")}" /></div>
+        <div class="field"><label>Daily break end (optional)</label><input type="time" name="breakEnd" value="${escapeHtml(barber.breakEnd || "")}" /></div>
+        <div class="field full"><label>Days off (comma-separated YYYY-MM-DD)</label><input name="offDates" value="${escapeHtml((barber.offDates || []).join(", "))}" placeholder="2026-12-01, 2026-12-15" /></div>
+        <button class="button-primary full" type="submit">Update my shift</button>
+      </form>
+
+      ${
+        myReviews.length
+          ? `<div class="section-heading"><div><h2>Recent customer reviews</h2></div></div>
+             <div class="panel"><div class="appointment-list">${myReviews
+               .slice(0, 5)
+               .map(
+                 (r) => `<article class="review-row"><div class="review-head"><strong>${escapeHtml(r.customerName)}</strong><span class="rating-pill">★ ${r.rating}.0</span></div>${r.comment ? `<p class="review-comment">${escapeHtml(r.comment)}</p>` : ""}</article>`,
+               )
+               .join("")}</div></div>`
+          : ""
+      }
+    `;
+  }
+
+  function membershipForCustomer() {
+    return state.memberships.find(
+      (item) =>
+        item.email.toLowerCase() === state.customer.email.toLowerCase() &&
+        (item.status === "pending" || item.status === "active"),
+    );
+  }
+
+  function membershipBenefitIds() {
+    if (state.customer.gender === "female") return ["layercut", "browdesign", "cleanup"];
+    if (state.customer.gender === "male") return ["haircut", "beardshape", "faceclean"];
+    if (state.customer.gender === "nonbinary") return ["hairspa", "cleanup", "headmassage"];
+    return [];
+  }
+
+  function membershipPanel() {
+    const membership = membershipForCustomer();
+    const benefitIds = membershipBenefitIds();
+    const benefitNames = benefitIds.map((id) => serviceFor(id).name);
+    const membershipShop = customerShopListings().find(
+      (shop) =>
+        benefitIds.length &&
+        benefitIds.every((id) => servicesForCustomer(shop).some((s) => s.id === id)),
+    );
+    const canRequest = !membership && Boolean(membershipShop);
+    const statusText = membership
+      ? membership.status === "active"
+        ? "Membership approved · benefits are ready in studio."
+        : "Request sent · awaiting shop confirmation."
+      : "";
+    return `<div class="section-heading"><div><h2>Fresh Monthly membership</h2><p>Bundle monthly essentials.</p></div></div><section class="membership-card"><div><span class="eyebrow">Monthly plan</span><h3>Fresh Monthly</h3><p>${benefitNames.length ? "Matched to your profile." : "Set gender in profile to view benefits."}</p><div class="membership-benefits">${benefitNames.map((n) => `<span>${escapeHtml(n)}</span>`).join("")}</div>${membership ? `<p class="membership-status">${escapeHtml(statusText)}</p>` : ""}</div><div><div class="membership-price">${money(membershipPlan.price)}<small style="font-size:9px;font-weight:500"> / month</small></div>${
+      canRequest
+        ? `<button class="button-quiet" style="margin-top:11px" data-membership-request data-membership-shop="${escapeHtml(membershipShop.id)}" type="button">Request membership</button>`
+        : ""
+    }</div></section>`;
+  }
+
+  function membershipRequestsPanel() {
+    const ownerShopIds = new Set(ownerShops().map((s) => s.id));
+    const visibleRequests = [...state.memberships]
+      .filter((item) => ownerShopIds.has(item.shopId))
+      .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+    const rows = visibleRequests.length
+      ? visibleRequests
+          .map(
+            (item) => `<div class="membership-request"><div><strong>${escapeHtml(item.customer)} · ${money(membershipPlan.price)}/month</strong><span>${escapeHtml(shopFor(item.shopId).name)} · ${escapeHtml(item.email)} · ${escapeHtml(item.status)}</span></div><div class="appointment-actions">${
+              item.status === "pending"
+                ? `<button class="button-quiet" data-membership-action="approve" data-id="${escapeHtml(item.id)}" type="button">Approve</button><button class="button-danger" data-membership-action="cancel" data-id="${escapeHtml(item.id)}" type="button">Decline</button>`
+                : statusPill(item.status)
+            }</div></div>`,
+          )
+          .join("")
+      : `<div class="empty-state">No membership requests for your shops.</div>`;
+    return `<div class="section-heading"><div><h2>Membership requests</h2></div></div><section class="panel"><div class="membership-requests">${rows}</div></section>`;
+  }
+
+  function renderCheckoutCart() {
+    const shopId = document.getElementById("booking-shop").value || selectedShopId;
+    const listEl = document.getElementById("checkout-cart-list");
+    const billEl = document.getElementById("checkout-bill");
+    const durEl = document.getElementById("cart-total-duration");
+    const items = bookingCart.serviceIds.map((id) => serviceFor(id, shopId));
+    const totalDuration = items.reduce((s, i) => s + (Number(i.duration) || 30), 0);
+    durEl.textContent = `${totalDuration} min`;
+
+    listEl.innerHTML = items.length
+      ? items
+          .map(
+            (item) => `<div class="checkout-cart-item">
+              <span><strong>${escapeHtml(item.name)}</strong> <small>(${item.duration} min)</small></span>
+              <div><strong>${money(item.price)}</strong> <button class="cart-remove-btn" type="button" data-remove-cart-item="${escapeHtml(item.id)}" aria-label="Remove ${escapeHtml(item.name)}">×</button></div>
+            </div>`,
+          )
+          .join("")
+      : `<div class="empty-state" style="padding:10px">Add at least one service below.</div>`;
+
+    const subtotal = items.reduce((s, i) => s + i.price, 0);
+    let discount = 0;
+    const useBenefit = document.getElementById("booking-benefit").value === "use";
+    const feedback = document.getElementById("promo-feedback");
+    if (!useBenefit && bookingCart.promoCode) {
+      const promo = activePromotionsForShop(shopId).find(
+        (p) => (p.code || "").toUpperCase() === bookingCart.promoCode.toUpperCase(),
+      );
+      if (promo && subtotal >= (promo.minSpend || 0)) {
+        discount = Math.round((subtotal * promo.discount) / 100);
+        feedback.textContent = `Applied ${promo.code} (${promo.discount}% off)`;
+        feedback.dataset.state = "success";
+      } else if (promo) {
+        feedback.textContent = `Add ${money((promo.minSpend || 0) - subtotal)} more to use ${promo.code}.`;
+        feedback.dataset.state = "error";
+      } else {
+        feedback.textContent = "Invalid promo code for this shop.";
+        feedback.dataset.state = "error";
+      }
+    } else {
+      feedback.textContent = "";
+    }
+
+    const total = useBenefit ? 0 : Math.max(0, subtotal - discount);
+    billEl.innerHTML = `
+      <div><span>Subtotal (${items.length} services)</span><span>${money(subtotal)}</span></div>
+      ${discount ? `<div class="discount-row"><span>Promo discount (${escapeHtml(bookingCart.promoCode)})</span><span>-${money(discount)}</span></div>` : ""}
+      ${useBenefit ? `<div class="discount-row"><span>Fresh Monthly benefit</span><span>-${money(subtotal)}</span></div>` : ""}
+      <div class="bill-total"><span>Total payable</span><strong>${money(total)}</strong></div>
+    `;
+    updateCheckoutPaymentPreview(total, shopId);
+  }
+
+  function upiQrSvg(payloadText, size = 108) {
+    const n = 21;
+    let hash = 2166136261;
+    for (let i = 0; i < payloadText.length; i += 1) {
+      hash ^= payloadText.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const isFinder = (r, c) =>
+      (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+    const finderOn = (r, c) => {
+      const lr = r >= n - 7 ? r - (n - 7) : r;
+      const lc = c >= n - 7 ? c - (n - 7) : c;
+      if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
+      if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
+      return false;
+    };
+    let rects = "";
+    for (let r = 0; r < n; r += 1) {
+      for (let c = 0; c < n; c += 1) {
+        let on = false;
+        if (isFinder(r, c)) {
+          on = finderOn(r, c);
+        } else {
+          hash ^= (r * 31 + c * 17) & 0xff;
+          hash = Math.imul(hash, 16777619);
+          on = (hash >>> 28) % 2 === 0;
+        }
+        if (on) rects += `<rect x="${c + 1}" y="${r + 1}" width="1" height="1" rx="0.15" />`;
+      }
+    }
+    return `<svg viewBox="0 0 ${n + 2} ${n + 2}" width="${size}" height="${size}" class="qr-svg" role="img" aria-label="UPI preview QR code"><rect x="0" y="0" width="${n + 2}" height="${n + 2}" fill="#ffffff" rx="2"/><g fill="#111827">${rects}</g></svg>`;
+  }
+
+  function updateCheckoutPaymentPreview(computedTotal = null, shopIdOverride = null) {
+    const box = document.getElementById("upi-qr-preview");
+    const methodSel = document.getElementById("booking-payment-method");
+    if (!box || !methodSel) return;
+    if (methodSel.value !== "upi_intent") {
+      box.hidden = true;
+      box.innerHTML = "";
+      return;
+    }
+    const shopId = shopIdOverride || document.getElementById("booking-shop").value || selectedShopId;
+    const shop = shopFor(shopId);
+    const items = bookingCart.serviceIds.map((id) => serviceFor(id, shopId));
+    const subtotal = items.reduce((s, i) => s + i.price, 0);
+    const total = computedTotal !== null ? computedTotal : subtotal;
+    const upiUri = `upi://pay?pa=fademasters@okicici&pn=${encodeURIComponent(shop.name || "Fade Masters")}&am=${total}&cu=INR`;
+    box.innerHTML = `
+      ${upiQrSvg(upiUri, 92)}
+      <div class="upi-qr-copy">
+        <strong>UPI QR Preview · ${money(total)}</strong>
+        <span>Merchant: <b>${escapeHtml(shop.name || "Fade Masters Studio")}</b></span>
+        <span>UPI ID: <code>fademasters@okicici</code> · Prototype QR (pay at desk)</span>
+      </div>
+    `;
+    box.hidden = false;
+  }
+
+  async function refreshCheckoutSlots(preferredTime = "") {
+    const shopId = document.getElementById("booking-shop").value;
+    const barberId = document.getElementById("booking-barber").value;
+    const date = document.getElementById("booking-date").value;
+    const duration = bookingCart.serviceIds
+      .map((id) => serviceFor(id, shopId))
+      .reduce((s, i) => s + (Number(i.duration) || 30), 0);
+    const chipsEl = document.getElementById("booking-slot-chips");
+    const selectEl = document.getElementById("booking-time");
+    if (!shopId || !barberId || !date) {
+      chipsEl.innerHTML = `<span class="empty-slots">Select shop, barber, and date.</span>`;
+      selectEl.innerHTML = "";
+      return;
+    }
+    try {
+      const data = await apiRequest(
+        `/api/shops/${encodeURIComponent(shopId)}/slots?barberId=${encodeURIComponent(barberId)}&date=${encodeURIComponent(date)}&duration=${Math.max(30, duration)}`,
+      );
+      availableSlotsCache = data.slots || [];
+    } catch {
+      availableSlotsCache = [];
+    }
+    if (!availableSlotsCache.length) {
+      chipsEl.innerHTML = `<span class="empty-slots">No slots available for ${Math.max(30, duration)} min on this date.</span>`;
+      selectEl.innerHTML = "";
+      return;
+    }
+    const chosen = availableSlotsCache.includes(preferredTime)
+      ? preferredTime
+      : availableSlotsCache[0];
+    selectEl.innerHTML = availableSlotsCache
+      .map((t) => `<option value="${t}" ${t === chosen ? "selected" : ""}>${t}</option>`)
+      .join("");
+    selectEl.value = chosen;
+    chipsEl.innerHTML = availableSlotsCache
+      .map((t) => {
+        const label = new Date(`2000-01-01T${t}`).toLocaleTimeString("en-IN", {
+          hour: "numeric", minute: "2-digit",
+        });
+        return `<button type="button" class="slot-chip ${t === chosen ? "active" : ""}" data-select-slot="${t}">${label}</button>`;
+      })
+      .join("");
+  }
+
+  function populateBooking(serviceId, barberId) {
+    bookingForm.reset();
+    if (!["male", "female", "nonbinary"].includes(state.customer.gender)) {
+      showToast("Choose a gender in your profile before booking.");
+      return;
+    }
+    const bookableShops = customerShopListings().filter(
+      (s) => servicesForCustomer(s).length > 0 && barbersForShop(s).length > 0,
+    );
+    if (!bookableShops.length) {
+      showToast("No registered shop offers matching services & barbers yet.");
+      return;
+    }
+    const requestedShopId = bookingForm.dataset.requestedShop || bookingCart.shopId || selectedShopId;
+    const initialShopId = bookableShops.some((s) => s.id === requestedShopId)
+      ? requestedShopId
+      : bookableShops[0].id;
+    bookingForm.dataset.requestedShop = "";
+    selectedShopId = initialShopId;
+
+    if (bookingCart.shopId !== initialShopId) {
+      bookingCart = { shopId: initialShopId, serviceIds: [], promoCode: "" };
+    }
+    if (serviceId && !bookingCart.serviceIds.includes(serviceId)) {
+      bookingCart.serviceIds.push(serviceId);
+    }
+
+    document.getElementById("booking-shop").innerHTML = bookableShops
+      .map(
+        (s) => `<option value="${s.id}" ${s.id === initialShopId ? "selected" : ""}>${escapeHtml(s.name)} · ${escapeHtml(s.area)}, ${escapeHtml(s.city)}</option>`,
+      )
+      .join("");
+    document.getElementById("booking-shop").value = initialShopId;
+    document.getElementById("booking-promo").value = bookingCart.promoCode || "";
+
+    updateBookingOptions(serviceId, barberId);
+    document.getElementById("booking-date").min = dateOffset(0);
+    document.getElementById("booking-date").value = dateOffset(1);
+    document.getElementById("booking-name").value = state.customer.name;
+    document.getElementById("booking-email").value = state.customer.email;
+    document.getElementById("booking-email").readOnly = true;
+
+    renderCheckoutCart();
+    updateMembershipBenefit();
+    refreshCheckoutSlots("");
+    modal.hidden = false;
+    updateCartBar();
+  }
+
+  function updateBookingOptions(preferredServiceId, preferredBarberId) {
+    const shop = shopFor(document.getElementById("booking-shop").value || selectedShopId);
+    selectedShopId = shop.id;
+    if (bookingCart.shopId !== shop.id) {
+      bookingCart = { shopId: shop.id, serviceIds: [], promoCode: "" };
+    }
+    const shopServices = servicesForCustomer(shop).map((s) => serviceFor(s.id, shop.id));
+    if (!bookingCart.serviceIds.length && shopServices.length) {
+      bookingCart.serviceIds = [
+        shopServices.some((s) => s.id === preferredServiceId)
+          ? preferredServiceId
+          : shopServices[0].id,
+      ];
+    }
+    document.getElementById("booking-service").innerHTML = shopServices
+      .map((s) => `<option value="${s.id}">${escapeHtml(s.name)} · ${money(s.price)} · ${s.duration} min</option>`)
+      .join("");
+
+    const barberSelect = document.getElementById("booking-barber");
+    const shopBarbers = barbersForShop(shop);
+    const chosenBarber = shopBarbers.some((b) => b.id === preferredBarberId)
+      ? preferredBarberId
+      : shopBarbers[0]?.id || "";
+    barberSelect.innerHTML = shopBarbers.length
+      ? shopBarbers
+          .map(
+            (b) => `<option value="${b.id}" ${b.id === chosenBarber ? "selected" : ""}>${escapeHtml(b.name)} · ★ ${escapeHtml(b.rating || "New")}</option>`,
+          )
+          .join("")
+      : `<option value="">No matching barbers at this shop</option>`;
+
+    renderCheckoutCart();
+    updateMembershipBenefit();
+    refreshCheckoutSlots("");
+  }
+
+  function memberBenefitAvailable(serviceId, date) {
+    const member = membershipForCustomer();
+    return Boolean(
+      member &&
+        member.status === "active" &&
+        bookingCart.serviceIds.length === 1 &&
+        membershipBenefitIds().includes(serviceId) &&
+        !state.appointments.some(
+          (i) =>
+            i.email.toLowerCase() === state.customer.email.toLowerCase() &&
+            i.membershipBenefit === serviceId &&
+            i.date.slice(0, 7) === date.slice(0, 7) &&
+            i.status !== "cancelled",
+        ),
+    );
+  }
+
+  function updateMembershipBenefit() {
+    const date = document.getElementById("booking-date").value;
+    const serviceId = bookingCart.serviceIds[0] || "";
+    const field = document.getElementById("membership-use-field");
+    const select = document.getElementById("booking-benefit");
+    const avail = Boolean(date && serviceId && memberBenefitAvailable(serviceId, date));
+    field.hidden = !avail;
+    if (!avail) select.value = "";
+    renderCheckoutCart();
+  }
+
+  function openProfile() {
+    document.getElementById("booking-form").hidden = true;
+    const profileForm = document.createElement("form");
+    profileForm.className = "modal";
+    profileForm.id = "profile-form";
+    profileForm.innerHTML = `<div class="modal-header"><div><h2>Your details.</h2><p>Personalizes available services and barber matching.</p></div><button class="close-button" data-close-modal type="button" aria-label="Close">×</button></div><div class="form-grid"><div class="field full"><label>Your name</label><input name="name" required value="${escapeHtml(state.customer.name)}" /></div><div class="field full"><label>Email</label><input name="email" type="email" required value="${escapeHtml(state.customer.email)}" /></div><div class="field full"><label>Mobile number</label><input name="phone" type="tel" value="${escapeHtml(state.customer.phone || "")}" /></div><div class="field"><label>Gender</label><select name="gender"><option value="" ${!state.customer.gender ? "selected" : ""}>Not selected</option><option value="female" ${state.customer.gender === "female" ? "selected" : ""}>Female</option><option value="male" ${state.customer.gender === "male" ? "selected" : ""}>Male</option><option value="nonbinary" ${state.customer.gender === "nonbinary" ? "selected" : ""}>Non-binary</option><option value="unspecified" ${state.customer.gender === "unspecified" ? "selected" : ""}>Prefer not to say</option></select></div><div class="field"><label>Preferred barber gender</label><select name="barberPreference"><option value="any" ${!state.customer.preferredBarberGender || state.customer.preferredBarberGender === "any" ? "selected" : ""}>Any gender</option><option value="female" ${state.customer.preferredBarberGender === "female" ? "selected" : ""}>Women barbers</option><option value="male" ${state.customer.preferredBarberGender === "male" ? "selected" : ""}>Men barbers</option><option value="nonbinary" ${state.customer.preferredBarberGender === "nonbinary" ? "selected" : ""}>Non-binary barbers</option></select></div><div class="field full"><label>Preferred city</label><select name="location">${["Delhi NCR", "Mumbai", "Bengaluru", "Chennai", "Hyderabad", "Pune"].map((c) => `<option ${state.customer.location === c ? "selected" : ""}>${c}</option>`).join("")}</select></div><div class="field full"><label>State / Union Territory</label><select name="state">${indiaRegions.map((r) => `<option value="${escapeHtml(r)}" ${state.customer.state === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></div></div><div class="modal-actions"><button class="button-secondary" data-close-modal type="button">Cancel</button><button class="button-primary" type="submit">Save details</button></div>`;
+    modal.appendChild(profileForm);
+    modal.hidden = false;
+  }
+
+  function closeModal() {
+    modal.hidden = true;
+    const pf = document.getElementById("profile-form");
+    if (pf) pf.remove();
+    bookingForm.hidden = false;
+    updateCartBar();
+  }
+
+  function closeSecondaryModal() {
+    secondaryModal.hidden = true;
+    secondaryModal.innerHTML = "";
+  }
+
+  function openReviewModal(appointmentId) {
+    secondaryModal.innerHTML = `<form class="modal" id="review-form" data-appointment-id="${escapeHtml(appointmentId)}">
+      <div class="modal-header"><div><h2>Rate your visit</h2><p>Your verified feedback updates this salon's live rating.</p></div><button class="close-button" data-close-secondary type="button">×</button></div>
+      <div class="form-grid">
+        <div class="field full"><label>Overall rating (1–5 ★)</label><select name="rating" required><option value="5">★★★★★ (5 — Excellent)</option><option value="4">★★★★☆ (4 — Great)</option><option value="3">★★★☆☆ (3 — Good)</option><option value="2">★★☆☆☆ (2 — Fair)</option><option value="1">★☆☆☆☆ (1 — Poor)</option></select></div>
+        <div class="field"><label>Hygiene (1–5)</label><input name="hygieneRating" type="number" min="1" max="5" value="5" required /></div>
+        <div class="field"><label>Punctuality (1–5)</label><input name="punctualityRating" type="number" min="1" max="5" value="5" required /></div>
+        <div class="field full"><label>Highlights</label><div class="facility-picker">${["Clean tools", "On time", "Great fade", "Friendly staff", "Good value"].map((t) => `<label><input type="checkbox" name="tags" value="${t}">${t}</label>`).join("")}</div></div>
+        <div class="field full"><label>Review comment</label><textarea name="comment" maxlength="400" placeholder="How was the haircut and atmosphere?"></textarea></div>
+      </div>
+      <div class="modal-actions"><button class="button-secondary" data-close-secondary type="button">Cancel</button><button class="button-primary" type="submit">Submit verified review</button></div>
+    </form>`;
+    secondaryModal.hidden = false;
+  }
+
+  async function openRescheduleModal(appointmentId) {
+    const appt = state.appointments.find((a) => a.id === appointmentId);
+    if (!appt) return;
+    secondaryModal.innerHTML = `<form class="modal" id="reschedule-form" data-appointment-id="${escapeHtml(appointmentId)}">
+      <div class="modal-header"><div><h2>Reschedule booking</h2><p>Choose a new available slot with ${escapeHtml(barberFor(appt.barberId).name)}.</p></div><button class="close-button" data-close-secondary type="button">×</button></div>
+      <div class="form-grid">
+        <div class="field full"><label>New date</label><input id="resched-date" name="date" type="date" min="${dateOffset(0)}" value="${escapeHtml(appt.date)}" required /></div>
+        <div class="field full"><label>Available time</label><select id="resched-time" name="time" required></select></div>
+      </div>
+      <div class="modal-actions"><button class="button-secondary" data-close-secondary type="button">Cancel</button><button class="button-primary" type="submit">Confirm reschedule</button></div>
+    </form>`;
+    secondaryModal.hidden = false;
+    const loadSlots = async () => {
+      const date = document.getElementById("resched-date").value;
+      const sel = document.getElementById("resched-time");
+      try {
+        const res = await apiRequest(
+          `/api/shops/${encodeURIComponent(appt.shopId)}/slots?barberId=${encodeURIComponent(appt.barberId)}&date=${encodeURIComponent(date)}&duration=${appt.durationMinutes || 30}`,
+        );
+        sel.innerHTML = (res.slots || []).length
+          ? res.slots.map((t) => `<option value="${t}">${t}</option>`).join("")
+          : `<option value="">No free slots on this date</option>`;
+      } catch {
+        sel.innerHTML = "";
+      }
+    };
+    document.getElementById("resched-date").addEventListener("change", loadSlots);
+    loadSlots();
+  }
+
+  async function openReceiptModal(appointmentId) {
+    try {
+      const { receipt } = await apiRequest(`/api/bookings/${encodeURIComponent(appointmentId)}/receipt`);
+      const cgst = Math.round((receipt.gstAmount / 2) * 100) / 100;
+      const sgst = Math.round((receipt.gstAmount - cgst) * 100) / 100;
+      secondaryModal.innerHTML = `<div class="modal receipt-print-sheet">
+        <div class="modal-header">
+          <div>
+            <div class="eyebrow">GST Tax &amp; Service Invoice</div>
+            <h2>Invoice ${escapeHtml(receipt.invoiceNumber)}</h2>
+            <p>${escapeHtml(receipt.shopName)} · ${escapeHtml(receipt.date)} at ${escapeHtml(receipt.time)}</p>
+          </div>
+          <button class="close-button" data-close-secondary type="button">×</button>
+        </div>
+        <div class="receipt-stamp-row">
+          <div>
+            <div><strong>Studio:</strong> ${escapeHtml(receipt.shopName)}</div>
+            ${receipt.shopAddress ? `<div><strong>Address:</strong> ${escapeHtml(receipt.shopAddress)}</div>` : ""}
+            <div><strong>Customer:</strong> ${escapeHtml(receipt.customerName)}</div>
+            <div><strong>Stylist:</strong> ${escapeHtml(receipt.barberName)}</div>
+          </div>
+          ${upiQrSvg(`FM-INV:${receipt.invoiceNumber}:${receipt.total}`, 72)}
+        </div>
+        <div class="checkout-bill">
+          ${receipt.items.map((i) => `<div><span>${escapeHtml(i.name)} (${i.duration} min)</span><span>${money(i.price)}</span></div>`).join("")}
+          ${receipt.discountAmount ? `<div class="discount-row"><span>Promo (${escapeHtml(receipt.promoCode)})</span><span>-${money(receipt.discountAmount)}</span></div>` : ""}
+          <div><span>Taxable value</span><span>${money(receipt.taxableValue)}</span></div>
+          <div><span>CGST (9% incl.)</span><span>${money(cgst)}</span></div>
+          <div><span>SGST (9% incl.)</span><span>${money(sgst)}</span></div>
+          <div class="bill-total"><span>Total</span><strong>${money(receipt.total)}</strong></div>
+        </div>
+        <div class="modal-note">Status: ${escapeHtml(receipt.status)} · Payment: ${escapeHtml(receipt.paymentStatus)} (${escapeHtml(receipt.paymentMethod)})${receipt.paymentRef ? ` · Ref: ${escapeHtml(receipt.paymentRef)}` : ""}<br>${escapeHtml(receipt.note)}</div>
+        <div class="modal-actions">
+          <button class="button-secondary" id="print-receipt-btn" type="button">Print / Save PDF</button>
+          <button class="button-primary" data-close-secondary type="button">Close</button>
+        </div>
+      </div>`;
+      secondaryModal.hidden = false;
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function selectLoginRole(role) {
+    loginRole = role;
+    const customer = role === "customer";
+    document.getElementById("login-location-action").hidden = !customer;
+    if (!customer) {
+      locationCoordinates = null;
+      nearbyShopIds = null;
+      placesResults = [];
+      resetLoginLocationStatus();
+    }
+    document.querySelectorAll("[data-login-role]").forEach((btn) =>
+      btn.classList.toggle("active", btn.dataset.loginRole === role),
+    );
+    const roleCopy = {
+      customer: ["Find your next great salon.", "Sign in or create a customer account to book salons across India."],
+      barber: ["Welcome back to the chair.", "Sign in with the employee ID or email assigned by your shop owner."],
+      owner: ["Bring your shop to Fade Masters.", "Create an owner account or sign in to manage shops, orders & staff."],
+    }[role];
+    document.getElementById("login-title").textContent = roleCopy[0];
+    document.getElementById("login-intro").textContent = roleCopy[1];
+    document.getElementById("auth-mode-switch").hidden = !customer;
+    document.getElementById("login-owner-switch").classList.toggle("visible", role === "owner");
+    document.getElementById("owner-name-field").hidden = true;
+    setAuthMode("signin");
+    const authHint = document.getElementById("customer-auth-hint");
+    if (authHint) authHint.textContent = customer ? "Customer accounts only" : "";
+    document.getElementById("login-identity-label").textContent =
+      role === "barber" ? "Employee ID or personal email" : "Email";
+    document.getElementById("login-email").placeholder =
+      role === "barber" ? "FM-AB12-3456 or barber@example.in" : "you@example.in";
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    const creating = mode === "signup" || mode === "owner-signup";
+    const ownerCreating = mode === "owner-signup" && loginRole === "owner";
+    document.getElementById("signup-mode").classList.toggle("active", creating);
+    document.getElementById("signin-mode").classList.toggle("active", !creating);
+    document.getElementById("owner-signin-mode").classList.toggle("active", !ownerCreating);
+    document.getElementById("owner-signup-mode").classList.toggle("active", ownerCreating);
+    document.getElementById("signup-fields").hidden = !creating || ownerCreating;
+    document.getElementById("signup-welcome").hidden = !creating;
+    document.getElementById("signup-welcome").textContent = ownerCreating
+      ? "Create your owner login first, then register your salons."
+      : "Create your customer account to book services and save favorites.";
+    document.getElementById("owner-name-field").hidden = !ownerCreating;
+    document.getElementById("owner-name").required = ownerCreating;
+    document.getElementById("customer-login-help").hidden = creating;
+    const authHint = document.getElementById("customer-auth-hint");
+    if (authHint)
+      authHint.textContent =
+        loginRole === "customer"
+          ? "Customer accounts only"
+          : loginRole === "barber"
+            ? "Barber team sign in"
+            : "Shop owner sign in";
+    document.getElementById("login-name").required = creating && !ownerCreating;
+    document.getElementById("signup-gender").required = creating && !ownerCreating;
+    document.getElementById("login-email").value = "";
+    document.getElementById("login-password").value = "";
+    document.getElementById("login-password").placeholder = creating
+      ? "Choose a password (10+ characters)"
+      : "Enter your password";
+    document.querySelector("#login-form button[type=submit]").textContent = ownerCreating
+      ? "Create owner account"
+      : creating
+        ? "Create customer account"
+        : loginRole === "customer"
+          ? "Continue as customer"
+          : `Sign in as ${loginRole === "owner" ? "shop owner" : loginRole}`;
+    const error = document.getElementById("login-error");
+    error.classList.remove("show");
+    error.textContent = "";
+  }
+
+  function updateLoginLocationStatus(message, st) {
+    const status = document.getElementById("login-location-status");
+    const button = document.querySelector("[data-login-locate]");
+    status.textContent = message;
+    status.dataset.state = st;
+    button.disabled = st === "loading";
+    button.textContent = st === "loading" ? "Finding your location…" : "Find my location";
+  }
+
+  function resetLoginLocationStatus() {
+    const status = document.getElementById("login-location-status");
+    const button = document.querySelector("[data-login-locate]");
+    status.textContent =
+      "Share your location to find nearby registered shops. Location is used for this search only.";
+    status.removeAttribute("data-state");
+    button.disabled = false;
+    button.textContent = "Find my location";
+  }
+
+  async function loadNearbyShops() {
+    if (!locationCoordinates) return { shops: [], radiusKm: 40 };
+    const query = new URLSearchParams({
+      lat: String(locationCoordinates.latitude),
+      lng: String(locationCoordinates.longitude),
+      radiusKm: "40",
+    });
+    const nearby = await apiRequest(`/api/shops/nearby?${query}`);
+    nearbyShopIds = new Set(nearby.shops.map((s) => s.id));
+    const distances = new Map(nearby.shops.map((s) => [s.id, s.distanceKm]));
+    shops.forEach((s) => {
+      s.distanceKm = distances.get(s.id);
+    });
+    return nearby;
+  }
+
+  function refreshDirectoryDom() {
+    const registeredResults = visibleShops();
+    const wrap = document.getElementById("directory-grid-wrap");
+    const countPill = document.getElementById("directory-count-pill");
+    const sourceEl = document.getElementById("directory-source-copy");
+    if (wrap) wrap.innerHTML = renderDirectoryCardsMarkup(registeredResults);
+    const unified = unifiedNearbyItems(registeredResults);
+    if (countPill) {
+      countPill.textContent = `${unified.length} ${unified.length === 1 ? "listing" : "listings"}`;
+    }
+    if (sourceEl) {
+      const regCount = unified.filter((i) => i.kind === "registered").length;
+      const dirCount = unified.filter((i) => i.kind === "directory").length;
+      sourceEl.textContent = capturedLocation || locationCoordinates
+        ? `Sorted strictly nearest-first within ${discoveryFilters.maxDistanceKm || 25} km (${regCount} Registered · ${dirCount} Nearby Local Listings).`
+        : `Sorted across India (${regCount} Registered · Book Online, ${dirCount} Local Directory · Listing Only). Share GPS or enter any 6-digit pincode.`;
+    }
+  }
+
+  async function loadDirectoryListings(updateDomOnly = false) {
+    directoryMeta = { ...directoryMeta, loading: true };
+    if (updateDomOnly) refreshDirectoryDom();
+    try {
+      const params = new URLSearchParams();
+      params.set("radiusKm", "25");
+      if (locationCoordinates) {
+        params.set("lat", String(locationCoordinates.latitude));
+        params.set("lng", String(locationCoordinates.longitude));
+      } else if (capturedLocation && Number.isFinite(Number(capturedLocation.lat)) && Number.isFinite(Number(capturedLocation.lng))) {
+        params.set("lat", String(capturedLocation.lat));
+        params.set("lng", String(capturedLocation.lng));
+      }
+      const pinVal = (capturedLocation?.pincode || (/^\d{6}$/.test(pincodeQuery.trim()) ? pincodeQuery.trim() : ""));
+      if (pinVal) params.set("pincode", pinVal);
+      if (!locationCoordinates && stateFilter && stateFilter !== "All India") params.set("state", stateFilter);
+      const qTrim = shopSearch.trim();
+      if (qTrim) params.set("q", qTrim);
+      lastDirectorySearchQuery = qTrim;
+      if (directorySegment && ["male", "female"].includes(directorySegment)) {
+        params.set("segment", directorySegment);
+      }
+      const data = await apiRequest(`/api/directory/nearby?${params}`);
+      directoryListings = Array.isArray(data.listings) ? data.listings : [];
+      for (const item of directoryListings) {
+        if (Number(item.ratingCount) > 0 && Number.isFinite(Number(item.rating))) {
+          dirRatings[item.id] = { avg: Number(item.rating), count: Number(item.ratingCount) };
+        }
+      }
+      directoryMeta = {
+        liveSource: data.liveSource || "curated_fallback",
+        count: Number(data.count || directoryListings.length),
+        loading: false,
+      };
+      if (data.location && (!capturedLocation || (!capturedLocation.fullAddress && data.location.fullAddress))) {
+        capturedLocation = { ...(capturedLocation || {}), ...data.location };
+      }
+    } catch {
+      directoryMeta = { ...directoryMeta, loading: false };
+    }
+    if (updateDomOnly) refreshDirectoryDom();
+    return directoryListings;
+  }
+
+  async function lookupIndiaLocationQuery(rawQuery) {
+    const clean = String(rawQuery || "").trim();
+    if (!clean) {
+      capturedLocation = null;
+      locationCoordinates = null;
+      nearbyShopIds = null;
+      pincodeQuery = "";
+      discoveryFilters.maxDistanceKm = 0;
+      clearSavedLocationPrefs();
+      updateTopbarLocationPill();
+      await loadDirectoryListings();
+      renderShops();
+      return;
+    }
+    pincodeQuery = clean;
+    try {
+      const res = await apiRequest(`/api/location/lookup?q=${encodeURIComponent(clean)}`);
+      if (!res.found) {
+        showToast(res.error || "Location or 6-digit Indian pincode not found.");
+        return;
+      }
+      capturedLocation = {
+        ...res,
+        lat: Number.isFinite(Number(res.lat)) ? Number(res.lat) : null,
+        lng: Number.isFinite(Number(res.lng)) ? Number(res.lng) : null,
+      };
+      if (capturedLocation.state && indiaRegions.includes(capturedLocation.state)) {
+        stateFilter = capturedLocation.state;
+      }
+      if (Number.isFinite(capturedLocation.lat) && Number.isFinite(capturedLocation.lng)) {
+        locationCoordinates = {
+          latitude: capturedLocation.lat,
+          longitude: capturedLocation.lng,
+          accuracyMeters: null,
+        };
+        await loadNearbyShops().catch(() => {});
+        discoveryFilters.sort = "distance";
+      } else {
+        locationCoordinates = null;
+        nearbyShopIds = null;
+      }
+      if (res.pincode) pincodeQuery = res.pincode;
+      saveLocationPrefs();
+      updateTopbarLocationPill();
+      await loadDirectoryListings();
+      renderShops();
+      showToast(`Location found: ${capturedLocation.fullAddress}`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function requestCurrentLocation(fromLogin = false) {
+    if (fromLogin && (loginRole !== "customer" || currentUser)) return;
+    if (!window.isSecureContext || !navigator.geolocation) {
+      const msg = "Location unavailable in this context. Choose a state or search any 6-digit pincode.";
+      if (fromLogin) updateLoginLocationStatus(msg, "error");
+      else showToast(msg);
+      return;
+    }
+    if (fromLogin) updateLoginLocationStatus("Capturing full GPS location & address…", "loading");
+    else showToast("Capturing GPS location & full address…");
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        const accuracyMeters = Number.isFinite(position.coords.accuracy)
+          ? Math.round(position.coords.accuracy)
+          : null;
+        locationCoordinates = { latitude: lat, longitude: lng, accuracyMeters };
+        nearbyShopIds = null;
+        placesResults = [];
+        try {
+          const rev = await apiRequest(`/api/location/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
+          capturedLocation = {
+            ...(rev.location || {}),
+            lat,
+            lng,
+            accuracyMeters,
+          };
+          if (capturedLocation.pincode) pincodeQuery = capturedLocation.pincode;
+          if (capturedLocation.state && indiaRegions.includes(capturedLocation.state)) {
+            stateFilter = capturedLocation.state;
+          }
+        } catch {
+          capturedLocation = {
+            fullAddress: `GPS coordinates (${lat.toFixed(5)}, ${lng.toFixed(5)})`,
+            lat,
+            lng,
+            accuracyMeters,
+            source: "browser-gps",
+          };
+        }
+        saveLocationPrefs();
+        updateTopbarLocationPill();
+        if (fromLogin && authScreenOpen && !currentUser) {
+          const acc = accuracyMeters ? ` ±${accuracyMeters}m` : "";
+          updateLoginLocationStatus(
+            `Captured location: ${capturedLocation.fullAddress} (${lat.toFixed(5)}, ${lng.toFixed(5)}${acc}).`,
+            "success",
+          );
+          await loadDirectoryListings().catch(() => {});
+          return;
+        }
+        if (!currentUser || currentUser === "customer") {
+          try {
+            const [nearby] = await Promise.all([loadNearbyShops(), loadDirectoryListings()]);
+            discoveryFilters.sort = "distance";
+            renderShops();
+            showToast(
+              `GPS Captured: ${capturedLocation.city || capturedLocation.area || "Location"} ${capturedLocation.pincode || ""} · ${nearby.shops.length} registered & ${directoryListings.length} directory listings`,
+            );
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+      },
+      () => {
+        const msg = "Location permission denied. Search by state or any 6-digit Indian pincode instead.";
+        if (fromLogin) updateLoginLocationStatus(msg, "error");
+        else showToast(msg);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  }
+
+  document.querySelectorAll("[data-login-role]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      selectLoginRole(btn.dataset.loginRole);
+      document.getElementById("role-menu").open = false;
+    }),
+  );
+  function openForgotPasswordModal() {
+    const prefill = document.getElementById("login-email").value.trim();
+    secondaryModal.innerHTML = `<form class="modal" id="forgot-reset-form">
+      <div class="modal-header"><div><h2>Reset your password</h2><p>Get a 6-digit verification code on your registered Gmail address.</p></div><button class="close-button" data-close-secondary type="button" aria-label="Close">×</button></div>
+      <div class="form-grid">
+        <div class="field full"><label for="reset-role">Account type</label><select id="reset-role" name="role"><option value="customer" ${loginRole === "customer" ? "selected" : ""}>Customer</option><option value="barber" ${loginRole === "barber" ? "selected" : ""}>Barber team</option><option value="owner" ${loginRole === "owner" ? "selected" : ""}>Shop owner</option></select></div>
+        <div class="field full"><label for="reset-identifier">Email or Employee ID</label><div class="password-control"><input id="reset-identifier" name="identifier" required value="${escapeHtml(prefill)}" placeholder="you@gmail.com or FM-XXXX-1234" /><button class="password-toggle" type="button" id="send-reset-otp-btn">Send code</button></div><small class="promo-feedback" id="reset-otp-status"></small></div>
+        <div class="field"><label for="reset-code">6-digit code from Gmail</label><input id="reset-code" name="code" inputmode="numeric" maxlength="6" pattern="\\d{6}" required placeholder="123456" /></div>
+        <div class="field"><label for="reset-new-password">New password (10+ chars)</label><div class="password-control"><input id="reset-new-password" name="newPassword" type="password" required minlength="10" placeholder="New password" /><button class="password-toggle" type="button" data-password-toggle="reset-new-password" aria-pressed="false">Show</button></div></div>
+      </div>
+      <div class="modal-actions"><button class="button-secondary" data-close-secondary type="button">Cancel</button><button class="button-primary" type="submit">Reset password</button></div>
+    </form>`;
+    secondaryModal.hidden = false;
+  }
+
+  function openChangePasswordModal() {
+    secondaryModal.innerHTML = `<form class="modal" id="change-password-form">
+      <div class="modal-header"><div><h2>Change password</h2><p>Update your account password securely.</p></div><button class="close-button" data-close-secondary type="button" aria-label="Close">×</button></div>
+      <div class="form-grid">
+        <div class="field full"><label for="current-pwd-input">Current password</label><div class="password-control"><input id="current-pwd-input" name="currentPassword" type="password" required /><button class="password-toggle" type="button" data-password-toggle="current-pwd-input" aria-pressed="false">Show</button></div></div>
+        <div class="field full"><label for="new-pwd-input">New password (10+ characters)</label><div class="password-control"><input id="new-pwd-input" name="newPassword" type="password" required minlength="10" /><button class="password-toggle" type="button" data-password-toggle="new-pwd-input" aria-pressed="false">Show</button></div></div>
+      </div>
+      <div class="modal-actions"><button class="button-secondary" data-close-secondary type="button">Cancel</button><button class="button-primary" type="submit">Update password</button></div>
+    </form>`;
+    secondaryModal.hidden = false;
+  }
+
+  document.getElementById("forgot-password").addEventListener("click", openForgotPasswordModal);
+  document.getElementById("theme-toggle").addEventListener("click", () => {
+    applyTheme(themeMode === "dark" ? "light" : "dark");
+  });
+  document.getElementById("back-to-browse-btn").addEventListener("click", closeAuthScreen);
+  document.getElementById("signin-cta-button").addEventListener("click", () => {
+    openAuthScreen("customer", "signin");
+  });
+  document.getElementById("partner-login-button").addEventListener("click", () => {
+    openAuthScreen("owner", "signin");
+  });
+  document.getElementById("mobile-account-btn").addEventListener("click", () => {
+    if (!currentUser) openAuthScreen("customer", "signin");
+    else if (currentUser === "customer") openProfile();
+    else setView("barber");
+  });
+  document.getElementById("security-button").addEventListener("click", () => {
+    if (currentUser) openChangePasswordModal();
+  });
+  document.getElementById("signin-mode").addEventListener("click", () => setAuthMode("signin"));
+  document.getElementById("signup-mode").addEventListener("click", () => setAuthMode("signup"));
+  document.getElementById("owner-signin-mode").addEventListener("click", () => setAuthMode("signin"));
+  document.getElementById("owner-signup-mode").addEventListener("click", () => setAuthMode("owner-signup"));
+
+  document.getElementById("login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const identifier = document.getElementById("login-email").value.trim();
+    const password = document.getElementById("login-password").value;
+    const error = document.getElementById("login-error");
+    error.classList.remove("show");
+    if (!backendReady) {
+      error.textContent = backendError || "Server unavailable.";
+      error.classList.add("show");
+      return;
+    }
+    if (loginRole !== "barber" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+      error.textContent = "Enter a valid email address.";
+      error.classList.add("show");
+      return;
+    }
+    const isOwnerSignup = loginRole === "owner" && authMode === "owner-signup";
+    const isCustomerSignup = loginRole === "customer" && authMode === "signup";
+    const body = isOwnerSignup
+      ? {
+          role: "owner",
+          name: document.getElementById("owner-name").value.trim(),
+          email: identifier,
+          password,
+        }
+      : isCustomerSignup
+        ? {
+            role: "customer",
+            name: document.getElementById("login-name").value.trim(),
+            email: identifier,
+            phone: document.getElementById("login-phone").value.trim(),
+            password,
+            gender: document.getElementById("signup-gender").value,
+            preferredBarberGender: document.getElementById("signup-barber-gender").value || "any",
+            location: document.getElementById("signup-location").value,
+            state: document.getElementById("signup-state").value,
+          }
+        : { role: loginRole, identifier, password };
+    try {
+      const result = await apiRequest(
+        isOwnerSignup || isCustomerSignup ? "/api/auth/signup" : "/api/auth/login",
+        { method: "POST", body },
+      );
+      applyBootstrap(result);
+      currentView = currentUser === "customer" ? "shops" : "barber";
+      if (currentUser === "owner" && pendingClaimDirectory) ownerTab = "shop";
+      selectedShopDetailId = null;
+      document.getElementById("login-password").value = "";
+      if (isOwnerSignup || isCustomerSignup) {
+        showToast(
+          result.emailDelivery === "sent"
+            ? "Account created & welcome email sent!"
+            : "Account created! Welcome to Fade Masters.",
+        );
+      }
+      if (currentUser === "customer" && locationCoordinates) {
+        try {
+          await Promise.all([loadNearbyShops(), loadDirectoryListings()]);
+        } catch {}
+      }
+      render();
+    } catch (requestError) {
+      error.textContent = requestError.message;
+      error.classList.add("show");
+    }
+  });
+
+  document.getElementById("logout-button").addEventListener("click", async () => {
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST", body: {} });
+      applyBootstrap(await apiRequest("/api/bootstrap"));
+    } catch (err) {
+      showToast(err.message);
+    }
+    authScreenOpen = false;
+    bookingCart = { shopId: "", serviceIds: [], promoCode: "" };
+    selectedShopDetailId = null;
+    currentView = "shops";
+    locationCoordinates = null;
+    capturedLocation = null;
+    pincodeQuery = "";
+    pendingClaimDirectory = null;
+    nearbyShopIds = null;
+    placesResults = [];
+    selectLoginRole("customer");
+    loadDirectoryListings().then(() => render()).catch(() => render());
+  });
+
+  document.getElementById("account-button").addEventListener("click", () => {
+    if (currentUser === "customer") openProfile();
+  });
+
+  document.getElementById("notif-button").addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const drawer = document.getElementById("notif-drawer");
+    drawer.hidden = !drawer.hidden;
+    if (!drawer.hidden && (state.notifications || []).some((n) => !n.read)) {
+      try {
+        applyBootstrap(await apiRequest("/api/notifications/read", { method: "POST", body: {} }));
+        renderNotifications();
+    updateTopbarLocationPill();
+      } catch {}
+    }
+  });
+
+  document.getElementById("cart-clear-btn").addEventListener("click", () => {
+    bookingCart = { shopId: "", serviceIds: [], promoCode: "" };
+    render();
+  });
+  document.getElementById("cart-checkout-btn").addEventListener("click", () => {
+    if (!bookingCart.shopId) return;
+    if (!currentUser) {
+      openAuthScreen("customer", "signup", "Sign in or create a free customer account to complete booking.");
+      return;
+    }
+    bookingForm.dataset.requestedShop = bookingCart.shopId;
+    populateBooking(bookingCart.serviceIds[0] || "", "");
+  });
+
+  document.getElementById("add-to-cart-modal-btn").addEventListener("click", () => {
+    const svcId = document.getElementById("booking-service").value;
+    if (svcId && !bookingCart.serviceIds.includes(svcId)) {
+      bookingCart.serviceIds.push(svcId);
+      renderCheckoutCart();
+      updateMembershipBenefit();
+      refreshCheckoutSlots(document.getElementById("booking-time").value);
+    }
+  });
+
+  document.getElementById("apply-promo-btn").addEventListener("click", () => {
+    bookingCart.promoCode = document.getElementById("booking-promo").value.trim().toUpperCase();
+    renderCheckoutCart();
+  });
+
+  document.addEventListener("input", (event) => {
+    if (event.target.id === "pincode-input") {
+      pincodeQuery = event.target.value;
+    }
+    if (event.target.id === "shop-search" && (!currentUser || currentUser === "customer")) {
+      shopSearch = event.target.value;
+      clearTimeout(searchTimer);
+      refreshDirectoryDom(); // instant 0ms client-side filter without losing input focus
+      const val = shopSearch.trim();
+      if (/^\d{6}$/.test(val) || (val === "" && lastDirectorySearchQuery)) {
+        searchTimer = setTimeout(() => {
+          loadDirectoryListings(true).catch(() => {});
+        }, 200);
+      } else if (val.length >= 3 && unifiedNearbyItems().length === 0) {
+        searchTimer = setTimeout(() => {
+          loadDirectoryListings(true).catch(() => {});
+        }, 280);
+      }
+    }
+  });
+
+  document.addEventListener("change", async (event) => {
+    const uploadInput = event.target.closest("input[data-upload-target]");
+    if (uploadInput && uploadInput.files?.[0]) {
+      const file = uploadInput.files[0];
+      if (file.size > 2 * 1024 * 1024) {
+        showToast("Choose an image smaller than 2 MB.");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const res = await apiRequest("/api/uploads", {
+            method: "POST",
+            body: { filename: file.name, dataUrl: reader.result },
+          });
+          const form = uploadInput.closest("form");
+          const field = form?.elements[uploadInput.dataset.uploadTarget];
+          if (field) field.value = res.url;
+          showToast("Image uploaded.");
+        } catch (err) {
+          showToast(err.message);
+        }
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    if (event.target.id === "owner-shop-select" && isOwner()) {
+      currentOwnerShopId = event.target.value;
+      selectedShopId = currentOwnerShopId || selectedShopId;
+      render();
+    } else if (event.target.id === "barber-gender-filter" && (!currentUser || currentUser === "customer")) {
+      const genderVal = event.target.value;
+      if (!currentUser) {
+        state.customer.preferredBarberGender = genderVal;
+        renderShopDetail(shopFor(selectedShopDetailId));
+        return;
+      }
+      try {
+        applyBootstrap(
+          await apiRequest("/api/customer/profile", {
+            method: "PATCH",
+            body: { preferredBarberGender: genderVal },
+          }),
+        );
+        renderShopDetail(shopFor(selectedShopDetailId));
+      } catch (err) {
+        showToast(err.message);
+      }
+    } else if (event.target.id === "state-filter" && (!currentUser || currentUser === "customer")) {
+      stateFilter = event.target.value;
+      locationCoordinates = null;
+      capturedLocation = null;
+      nearbyShopIds = null;
+      pincodeQuery = "";
+      discoveryFilters.maxDistanceKm = 0;
+      saveLocationPrefs();
+      updateTopbarLocationPill();
+      await loadDirectoryListings();
+      renderShops();
+    } else if (event.target.id === "discovery-sort" && (!currentUser || currentUser === "customer")) {
+      discoveryFilters.sort = event.target.value;
+      renderShops();
+    } else if (event.target.id === "booking-shop") {
+      bookingCart = { shopId: event.target.value, serviceIds: [], promoCode: "" };
+      updateBookingOptions("", "");
+    } else if (event.target.id === "booking-barber" || event.target.id === "booking-date") {
+      updateMembershipBenefit();
+      refreshCheckoutSlots(document.getElementById("booking-time").value);
+    } else if (event.target.id === "booking-benefit") {
+      renderCheckoutCart();
+    } else if (event.target.id === "booking-payment-method") {
+      const note = document.getElementById("checkout-payment-note");
+      note.textContent =
+        event.target.value === "upi_intent"
+          ? "UPI / Online preview selected: complete payment via UPI QR or at studio desk (no live money charged in prototype)."
+          : "Your booking generates a 4-digit check-in PIN for the barber. Pay at the salon.";
+      updateCheckoutPaymentPreview();
+    } else if (event.target.id === "signup-location") {
+      document.getElementById("signup-state").value = regionForCity(event.target.value);
+    }
+  });
+
+  document.addEventListener("click", async (event) => {
+    const roleMenu = document.getElementById("role-menu");
+    if (roleMenu?.open && !event.target.closest("#role-menu")) roleMenu.open = false;
+
+    const notifDrawer = document.getElementById("notif-drawer");
+    if (notifDrawer && !notifDrawer.hidden && !event.target.closest(".notif-wrap")) {
+      notifDrawer.hidden = true;
+    }
+
+    if (event.target.closest("[data-mark-notif-read]")) {
+      try {
+        applyBootstrap(await apiRequest("/api/notifications/read", { method: "POST", body: {} }));
+        renderNotifications();
+    updateTopbarLocationPill();
+      } catch {}
+      return;
+    }
+    if (event.target.closest("[data-login-locate]")) {
+      requestCurrentLocation(true);
+      return;
+    }
+    if (event.target.closest("[data-edit-profile]") && currentUser === "customer") {
+      openProfile();
+      return;
+    }
+    if (event.target.closest("[data-close-modal]") || event.target === modal) {
+      closeModal();
+      return;
+    }
+    if (event.target.closest("[data-close-secondary]") || event.target === secondaryModal) {
+      closeSecondaryModal();
+      return;
+    }
+
+    const copyPinBtn = event.target.closest("[data-copy-pin]");
+    if (copyPinBtn) {
+      const pin = copyPinBtn.dataset.copyPin;
+      navigator.clipboard?.writeText(pin).catch(() => {});
+      showToast(`Check-in PIN ${pin} copied!`);
+      return;
+    }
+
+    const slotBtn = event.target.closest("[data-select-slot]");
+    if (slotBtn) {
+      const t = slotBtn.dataset.selectSlot;
+      document.getElementById("booking-time").value = t;
+      document.querySelectorAll("[data-select-slot]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.selectSlot === t),
+      );
+      return;
+    }
+
+    const removeCartBtn = event.target.closest("[data-remove-cart-item]");
+    if (removeCartBtn) {
+      bookingCart.serviceIds = bookingCart.serviceIds.filter(
+        (id) => id !== removeCartBtn.dataset.removeCartItem,
+      );
+      renderCheckoutCart();
+      updateMembershipBenefit();
+      refreshCheckoutSlots(document.getElementById("booking-time").value);
+      return;
+    }
+
+    if (event.target.closest("#print-receipt-btn")) {
+      window.print();
+      return;
+    }
+    if (event.target.closest("[data-seed-demo]")) {
+      try {
+        applyBootstrap(await apiRequest("/api/demo/seed", { method: "POST", body: {} }));
+        render();
+        showToast("Sample Men's & Women's studios loaded! Explore live menus & ratings.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+    if (event.target.closest("[data-open-auth-owner]")) {
+      openAuthScreen("owner", "owner-signup", "Create a free owner account to list your salon on Fade Masters.");
+      return;
+    }
+
+    if (event.target.closest("#pincode-lookup-btn") && (!currentUser || currentUser === "customer")) {
+      const val = document.getElementById("pincode-input")?.value || "";
+      await lookupIndiaLocationQuery(val);
+      return;
+    }
+
+    if (event.target.closest("[data-clear-location]") && (!currentUser || currentUser === "customer")) {
+      await lookupIndiaLocationQuery("");
+      return;
+    }
+
+    const dirSegBtn = event.target.closest("[data-dir-segment]");
+    if (dirSegBtn && (!currentUser || currentUser === "customer")) {
+      directorySegment = dirSegBtn.dataset.dirSegment || "all";
+      document.querySelectorAll("[data-dir-segment]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.dirSegment === directorySegment),
+      );
+      if (directorySegment === "registered") {
+        refreshDirectoryDom();
+      } else {
+        await loadDirectoryListings(true);
+      }
+      return;
+    }
+
+    const claimBtn = event.target.closest("[data-claim-directory]");
+    if (claimBtn) {
+      const id = claimBtn.dataset.claimDirectory;
+      const listing = directoryListings.find((item) => item.id === id);
+      if (!listing) return;
+      pendingClaimDirectory = listing;
+      if (isOwner()) {
+        currentView = "barber";
+        ownerTab = "shop";
+        render();
+        document.getElementById("shop-form")?.scrollIntoView({ behavior: "smooth" });
+      } else {
+        openAuthScreen(
+          "owner",
+          "owner-signup",
+          `Claim "${listing.name}" (${listing.city}${listing.pincode ? ` · PIN ${listing.pincode}` : ""}) — sign in or create an owner account to unlock live slots, menus & receipts.`,
+        );
+      }
+      return;
+    }
+
+    if (event.target.closest("[data-cancel-claim]") && isOwner()) {
+      pendingClaimDirectory = null;
+      render();
+      return;
+    }
+
+    const segBtn = event.target.closest("[data-segment]");
+    if (segBtn && (!currentUser || currentUser === "customer")) {
+      activeSegment = segBtn.dataset.segment || "all";
+      directorySegment = activeSegment;
+      discoveryCategory = "All";
+      await loadDirectoryListings();
+      if (segBtn.hasAttribute("data-scroll-shops")) {
+        selectedShopDetailId = null;
+        currentView = "shops";
+        render();
+        document.getElementById("directory-section")?.scrollIntoView({ behavior: "smooth" });
+      } else {
+        render();
+      }
+      return;
+    }
+
+    const facFilterBtn = event.target.closest("[data-facility-filter]");
+    if (facFilterBtn && (!currentUser || currentUser === "customer")) {
+      const targetSeg = facFilterBtn.dataset.facilitySegment;
+      const targetCat = facFilterBtn.dataset.facilityFilter || "All";
+      if (targetSeg && ["male", "female"].includes(targetSeg)) {
+        activeSegment = targetSeg;
+        directorySegment = targetSeg;
+      }
+      discoveryCategory = targetCat;
+      selectedShopDetailId = null;
+      currentView = "shops";
+      await loadDirectoryListings();
+      render();
+      const targetEl = document.getElementById("directory-section");
+      if (targetEl) targetEl.scrollIntoView({ behavior: "smooth" });
+      showToast(`Showing ${activeSegment === "male" ? "Men's" : activeSegment === "female" ? "Women's" : "all"} salons with ${targetCat} facilities`);
+      return;
+    }
+
+    const cartToggle = event.target.closest("[data-cart-toggle]");
+    if (cartToggle && (!currentUser || currentUser === "customer")) {
+      if (!currentUser) {
+        openAuthScreen("customer", "signup", "Sign in or create a free customer account to add services and book.");
+        return;
+      }
+      const svcId = cartToggle.dataset.cartToggle;
+      const shopId = cartToggle.dataset.cartShop;
+      if (bookingCart.shopId !== shopId) {
+        bookingCart = { shopId, serviceIds: [svcId], promoCode: "" };
+      } else if (bookingCart.serviceIds.includes(svcId)) {
+        bookingCart.serviceIds = bookingCart.serviceIds.filter((id) => id !== svcId);
+      } else {
+        bookingCart.serviceIds.push(svcId);
+      }
+      render();
+      return;
+    }
+
+    const favBtn = event.target.closest("[data-toggle-fav]");
+    if (favBtn && (!currentUser || currentUser === "customer")) {
+      if (!currentUser) {
+        openAuthScreen("customer", "signin", "Sign in to save your favorite salons.");
+        return;
+      }
+      const shopId = favBtn.dataset.toggleFav;
+      const isFav = (state.favorites || []).includes(shopId);
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/favorites/${encodeURIComponent(shopId)}`, {
+            method: isFav ? "DELETE" : "POST",
+            body: {},
+          }),
+        );
+        render();
+        showToast(isFav ? "Removed from saved salons." : "Saved to favorites ♥");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const applyPromo = event.target.closest("[data-apply-shop-promo]");
+    if (applyPromo && (!currentUser || currentUser === "customer")) {
+      if (!currentUser) {
+        openAuthScreen("customer", "signin", "Sign in to apply offers to your booking.");
+        return;
+      }
+      const code = applyPromo.dataset.applyShopPromo;
+      const shopId = applyPromo.dataset.promoShop;
+      if (bookingCart.shopId !== shopId) {
+        bookingCart = { shopId, serviceIds: [], promoCode: code };
+      } else {
+        bookingCart.promoCode = code;
+      }
+      showToast(`Promo ${code} ready for checkout!`);
+      updateCartBar();
+      return;
+    }
+
+    const discCat = event.target.closest("[data-discovery-cat]");
+    if (discCat && (!currentUser || currentUser === "customer")) {
+      discoveryCategory = discCat.dataset.discoveryCat;
+      renderShops();
+      return;
+    }
+
+    const scBtn = event.target.closest("[data-category-shortcut]");
+    if (scBtn && (!currentUser || currentUser === "customer")) {
+      const nextKey = scBtn.dataset.categoryShortcut || "";
+      discoveryShortcut = nextKey && discoveryShortcut === nextKey ? "" : nextKey;
+      renderShops();
+      return;
+    }
+
+    const rateDirBtn = event.target.closest("[data-rate-dir]");
+    if (rateDirBtn && (!currentUser || currentUser === "customer")) {
+      openRateDirectoryModal(rateDirBtn.dataset.rateDir);
+      return;
+    }
+
+    const pickStarBtn = event.target.closest("[data-pick-star]");
+    if (pickStarBtn) {
+      const chosen = Number(pickStarBtn.dataset.pickStar) || 5;
+      const inp = document.getElementById("dir-rating-stars-input");
+      if (inp) inp.value = String(chosen);
+      document.querySelectorAll("[data-pick-star]").forEach((btn) => {
+        btn.classList.toggle("active", Number(btn.dataset.pickStar) <= chosen);
+      });
+      return;
+    }
+
+    if (event.target.closest("#topbar-location-pill") && (!currentUser || currentUser === "customer")) {
+      if (currentView !== "shops" || selectedShopDetailId) {
+        selectedShopDetailId = null;
+        setView("shops");
+      }
+      const pinInput = document.getElementById("pincode-input");
+      if (pinInput) {
+        pinInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        pinInput.focus();
+      }
+      return;
+    }
+
+    if (event.target.closest("[data-open-add-missing]") && (!currentUser || currentUser === "customer")) {
+      openAddMissingSalonModal();
+      return;
+    }
+
+    if (event.target.closest("[data-fill-missing-gps]")) {
+      const form = document.getElementById("add-missing-salon-form");
+      const statusEl = document.getElementById("missing-gps-status");
+      if (!form) return;
+      if (!window.isSecureContext || !navigator.geolocation) {
+        if (statusEl) {
+          statusEl.textContent = "GPS unavailable here; coordinates will auto-fill from the 6-digit pincode.";
+          statusEl.dataset.state = "error";
+        }
+        return;
+      }
+      if (statusEl) {
+        statusEl.textContent = "Capturing exact shop GPS…";
+        statusEl.dataset.state = "loading";
+      }
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          form.elements.coordinates.value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+          try {
+            const rev = await apiRequest(`/api/location/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
+            const loc = rev.location || {};
+            if (loc.area && !form.elements.area.value) form.elements.area.value = loc.area;
+            if (loc.city && !form.elements.city.value) form.elements.city.value = loc.city;
+            if (loc.state && indiaRegions.includes(loc.state)) form.elements.region.value = loc.state;
+            if (loc.pincode && !form.elements.pincode.value) form.elements.pincode.value = loc.pincode;
+            if (loc.fullAddress && !form.elements.address.value) form.elements.address.value = loc.fullAddress;
+          } catch {}
+          if (statusEl) {
+            statusEl.textContent = `Shop GPS locked (${lat.toFixed(5)}, ${lng.toFixed(5)}).`;
+            statusEl.dataset.state = "success";
+          }
+        },
+        () => {
+          if (statusEl) {
+            statusEl.textContent = "Location permission denied. Pincode coordinates will be used instead.";
+            statusEl.dataset.state = "error";
+          }
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
+      );
+      return;
+    }
+
+    const chip = event.target.closest("[data-filter-chip]");
+    if (chip && (!currentUser || currentUser === "customer")) {
+      const type = chip.dataset.filterChip;
+      if (type === "dist5" || type === "dist15") {
+        const hasOrigin =
+          locationCoordinates ||
+          (capturedLocation && Number.isFinite(Number(capturedLocation.lat)) && Number.isFinite(Number(capturedLocation.lng)));
+        if (!hasOrigin) {
+          showToast("Share GPS or enter a 6-digit pincode first to filter by distance!");
+          document.getElementById("pincode-input")?.focus();
+          return;
+        }
+        const targetKm = type === "dist5" ? 5 : 15;
+        discoveryFilters.maxDistanceKm = discoveryFilters.maxDistanceKm === targetKm ? 0 : targetKm;
+      }
+      if (type === "verifiedPhone") discoveryFilters.verifiedPhoneOnly = !discoveryFilters.verifiedPhoneOnly;
+      if (type === "bridal") discoveryFilters.specialtyChip = discoveryFilters.specialtyChip === "bridal" ? "" : "bridal";
+      if (type === "fade") discoveryFilters.specialtyChip = discoveryFilters.specialtyChip === "fade" ? "" : "fade";
+      if (type === "openNow") discoveryFilters.openNow = !discoveryFilters.openNow;
+      if (type === "rating4") discoveryFilters.minRating = discoveryFilters.minRating === 4 ? 0 : 4;
+      if (type === "offersOnly") discoveryFilters.offersOnly = !discoveryFilters.offersOnly;
+      if (type === "under300") discoveryFilters.maxPrice = discoveryFilters.maxPrice === 300 ? 0 : 300;
+      if (type === "favoritesOnly") discoveryFilters.favoritesOnly = !discoveryFilters.favoritesOnly;
+      renderShops();
+      return;
+    }
+
+    const viewModeBtn = event.target.closest("[data-view-mode]");
+    if (viewModeBtn && (!currentUser || currentUser === "customer")) {
+      discoveryFilters.viewMode = viewModeBtn.dataset.viewMode;
+      renderShops();
+      return;
+    }
+
+    const mapPin = event.target.closest("[data-map-select]");
+    if (mapPin && (!currentUser || currentUser === "customer")) {
+      selectedMapShopId = mapPin.dataset.mapSelect;
+      renderShops();
+      return;
+    }
+
+    const fillCity = event.target.closest("[data-fill-city]");
+    if (fillCity) {
+      const preset = cityPresets[fillCity.dataset.fillCity];
+      const form = fillCity.closest("form");
+      if (preset && form) {
+        form.elements.city.value = fillCity.dataset.fillCity;
+        form.elements.region.value = preset.region;
+        form.elements.coordinates.value = `${preset.lat}, ${preset.lng}`;
+      }
+      return;
+    }
+
+    const ownerTabBtn = event.target.closest("[data-owner-tab]");
+    if (ownerTabBtn && isOwner()) {
+      ownerTab = ownerTabBtn.dataset.ownerTab;
+      render();
+      return;
+    }
+
+    const viewBtn = event.target.closest("[data-view]");
+    if (viewBtn) {
+      setView(viewBtn.dataset.view);
+      return;
+    }
+
+    const svcCat = event.target.closest("[data-service-category]");
+    if (svcCat && (!currentUser || currentUser === "customer")) {
+      serviceCategory = svcCat.dataset.serviceCategory;
+      renderServices();
+      return;
+    }
+
+    const shopDetailBtn = event.target.closest("[data-shop-detail]");
+    if (shopDetailBtn && (!currentUser || currentUser === "customer")) {
+      selectedShopId = shopDetailBtn.dataset.shopDetail;
+      selectedShopDetailId = selectedShopId;
+      currentView = "shops";
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    if (event.target.closest("[data-locate]") && (!currentUser || currentUser === "customer")) {
+      requestCurrentLocation();
+      return;
+    }
+    if (event.target.closest("[data-search-shops]") && (!currentUser || currentUser === "customer")) {
+      shopSearch = document.getElementById("shop-search")?.value || "";
+      const pinVal = document.getElementById("pincode-input")?.value.trim() || "";
+      if (/^\d{6}$/.test(pinVal) && pinVal !== (capturedLocation?.pincode || "")) {
+        await lookupIndiaLocationQuery(pinVal);
+        return;
+      }
+      await loadDirectoryListings();
+      renderShops();
+      return;
+    }
+
+    const bookBtn = event.target.closest("[data-book], [data-book-barber], [data-book-shop]");
+    if (bookBtn && (!currentUser || currentUser === "customer")) {
+      if (!currentUser) {
+        openAuthScreen("customer", "signup", "Sign in or create a free customer account to confirm your chair booking.");
+        return;
+      }
+      const reqShopId = bookBtn.dataset.bookShop || selectedShopId;
+      bookingForm.dataset.requestedShop = reqShopId;
+      populateBooking(bookBtn.dataset.book || "", bookBtn.dataset.bookBarber || "");
+      return;
+    }
+
+    const reviewBtn = event.target.closest("[data-review-id]");
+    if (reviewBtn && currentUser === "customer") {
+      openReviewModal(reviewBtn.dataset.reviewId);
+      return;
+    }
+
+    const reschedBtn = event.target.closest("[data-reschedule-id]");
+    if (reschedBtn && currentUser === "customer") {
+      openRescheduleModal(reschedBtn.dataset.rescheduleId);
+      return;
+    }
+
+    const receiptBtn = event.target.closest("[data-receipt-id]");
+    if (receiptBtn) {
+      openReceiptModal(receiptBtn.dataset.receiptId);
+      return;
+    }
+
+    const rebookBtn = event.target.closest("[data-rebook-id]");
+    if (rebookBtn && currentUser === "customer") {
+      const appt = state.appointments.find((a) => a.id === rebookBtn.dataset.rebookId);
+      if (appt) {
+        bookingCart = {
+          shopId: appt.shopId,
+          serviceIds: [...(appt.serviceIds || [appt.serviceId])],
+          promoCode: "",
+        };
+        bookingForm.dataset.requestedShop = appt.shopId;
+        populateBooking(bookingCart.serviceIds[0], appt.barberId);
+      }
+      return;
+    }
+
+    const checkinBtn = event.target.closest("[data-checkin-id]");
+    if (checkinBtn && (currentUser === "barber" || isOwner())) {
+      const id = checkinBtn.dataset.checkinId;
+      const input = document.querySelector(`[data-pin-input="${id}"]`);
+      const code = input?.value.trim() || "";
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/bookings/${encodeURIComponent(id)}/checkin`, {
+            method: "POST",
+            body: { code },
+          }),
+        );
+        render();
+        showToast("Check-in verified! Customer session is now In Chair.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const action = event.target.closest("[data-action]");
+    if (action) {
+      const id = action.dataset.id;
+      const act = action.dataset.action;
+      const body =
+        act === "cancel"
+          ? { status: "cancelled" }
+          : act === "approve"
+            ? { status: "confirmed" }
+            : act === "complete"
+              ? { status: "completed" }
+              : { paymentStatus: "paid" };
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/bookings/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body,
+          }),
+        );
+        render();
+        showToast("Booking updated.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const filter = event.target.closest("[data-filter]");
+    if (filter && isOwner()) {
+      appointmentFilter = filter.dataset.filter;
+      render();
+      return;
+    }
+    const bFilter = event.target.closest("[data-barber-filter]");
+    if (bFilter && currentUser === "barber") {
+      barberFilter = bFilter.dataset.barberFilter;
+      render();
+      return;
+    }
+
+    const membershipReq = event.target.closest("[data-membership-request]");
+    if (membershipReq && currentUser === "customer") {
+      try {
+        applyBootstrap(
+          await apiRequest("/api/memberships", {
+            method: "POST",
+            body: { shopId: membershipReq.dataset.membershipShop },
+          }),
+        );
+        render();
+        showToast("Membership request sent.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const membershipAct = event.target.closest("[data-membership-action]");
+    if (membershipAct && isOwner()) {
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/memberships/${encodeURIComponent(membershipAct.dataset.id)}`, {
+            method: "PATCH",
+            body: {
+              status: membershipAct.dataset.membershipAction === "approve" ? "active" : "cancelled",
+            },
+          }),
+        );
+        render();
+        showToast("Membership status updated.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const deletePromo = event.target.closest("[data-delete-promo]");
+    if (deletePromo && isOwner()) {
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/promotions/${encodeURIComponent(deletePromo.dataset.deletePromo)}`, {
+            method: "DELETE",
+            body: {},
+          }),
+        );
+        render();
+        showToast("Offer removed.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const payrollBtn = event.target.closest("[data-payroll]");
+    if (payrollBtn && isOwner()) {
+      const barberId = payrollBtn.dataset.payroll;
+      try {
+        applyBootstrap(
+          await apiRequest("/api/payroll", {
+            method: "PUT",
+            body: { barberId, paid: !state.payrollPaid[barberId] },
+          }),
+        );
+        render();
+        showToast("Payroll status updated.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (event.target.closest("[data-export-payroll]") && isOwner()) {
+      const rows = [
+        ["Barber", "Tier", "Base", "Commission", "Bonus", "Total", "Status"],
+        ...ownerBarbers().map((b) => {
+          const bonus = barberIncentive(b.id);
+          return [
+            b.name,
+            b.tier || "regular",
+            b.base,
+            b.commission,
+            bonus,
+            b.base + b.commission + bonus,
+            state.payrollPaid[b.id] ? "Paid" : "Ready",
+          ];
+        }),
+      ];
+      const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `fade-masters-payroll-${new Date().toISOString().slice(0, 7)}.csv`;
+      a.click();
+      return;
+    }
+
+    const genStaff = event.target.closest("[data-generate-staff]");
+    if (genStaff && isOwner()) {
+      const f = genStaff.closest("form");
+      f.elements.employeeId.value = generatedEmployeeId();
+      f.elements.password.value = generatedTemporaryPassword();
+      return;
+    }
+
+    const removeBarber = event.target.closest("[data-remove-barber]");
+    if (removeBarber && isOwner()) {
+      const barber = barbers.find((b) => b.id === removeBarber.dataset.removeBarber);
+      if (!barber) return;
+      barber.active = false;
+      for (const sid of Object.keys(state.shopStaff || {})) {
+        state.shopStaff[sid] = state.shopStaff[sid].filter((id) => id !== barber.id);
+      }
+      saveState();
+      return;
+    }
+
+    if (event.target.closest("[data-places-search]") && locationCoordinates) {
+      const params = new URLSearchParams({
+        lat: String(locationCoordinates.latitude),
+        lng: String(locationCoordinates.longitude),
+        query: "salons and barber shops",
+      });
+      try {
+        const res = await apiRequest(`/api/discovery/places?${params}`);
+        placesResults = res.results || [];
+        renderShops();
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (event.target.closest("#send-reset-otp-btn")) {
+      const role = document.getElementById("reset-role").value;
+      const identifier = document.getElementById("reset-identifier").value.trim();
+      const statusEl = document.getElementById("reset-otp-status");
+      if (!identifier) {
+        statusEl.textContent = "Enter your email or Employee ID first.";
+        statusEl.dataset.state = "error";
+        return;
+      }
+      try {
+        const res = await apiRequest("/api/auth/forgot-password", {
+          method: "POST",
+          body: { role, identifier },
+        });
+        statusEl.textContent = res.message;
+        statusEl.dataset.state = res.delivery === "failed" ? "error" : "success";
+      } catch (err) {
+        statusEl.textContent = err.message;
+        statusEl.dataset.state = "error";
+      }
+      return;
+    }
+
+    const pwdToggle = event.target.closest("[data-password-toggle]");
+    if (pwdToggle) {
+      const inp = document.getElementById(pwdToggle.dataset.passwordToggle);
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      pwdToggle.textContent = show ? "Hide" : "Show";
+      pwdToggle.setAttribute("aria-pressed", String(show));
+    }
+  });
+
+  document.addEventListener("submit", async (event) => {
+    const form = event.target;
+
+    if (form.id === "rate-directory-form") {
+      event.preventDefault();
+      const listingId = form.dataset.listingId;
+      const data = new FormData(form);
+      try {
+        const res = await apiRequest("/api/directory/ratings", {
+          method: "POST",
+          body: {
+            listingId,
+            stars: Number(data.get("stars") || 5),
+            comment: String(data.get("comment") || "").trim(),
+          },
+        });
+        dirRatings[listingId] = { avg: Number(res.avg), count: Number(res.count) };
+        const dirItem = directoryListings.find((d) => d.id === listingId);
+        if (dirItem) {
+          dirItem.rating = Number(res.avg);
+          dirItem.ratingCount = Number(res.count);
+        }
+        closeSecondaryModal();
+        refreshDirectoryDom();
+        showToast(`Rated ★ ${Number(res.avg).toFixed(1)} (${res.count} ${res.count === 1 ? "review" : "reviews"})!`);
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "add-missing-salon-form") {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      const data = new FormData(form);
+      const coords = String(data.get("coordinates") || "")
+        .split(",")
+        .map((v) => Number(v.trim()));
+      const hasCoords =
+        coords.length === 2 &&
+        coords.every(Number.isFinite) &&
+        Math.abs(coords[0]) <= 90 &&
+        Math.abs(coords[1]) <= 180 &&
+        (coords[0] !== 0 || coords[1] !== 0);
+      try {
+        const res = await apiRequest("/api/directory/listings", {
+          method: "POST",
+          body: {
+            name: String(data.get("name")).trim(),
+            audience: String(data.get("audience") || "all"),
+            pincode: String(data.get("pincode") || "").trim(),
+            area: String(data.get("area") || "").trim(),
+            city: String(data.get("city") || "").trim(),
+            region: String(data.get("region") || ""),
+            phone: String(data.get("phone") || "").trim(),
+            address: String(data.get("address") || "").trim(),
+            open: String(data.get("open") || "09:30–20:30").trim(),
+            photo: safeImageUrl(data.get("photo")),
+            lat: hasCoords ? coords[0] : null,
+            lng: hasCoords ? coords[1] : null,
+          },
+        });
+        closeSecondaryModal();
+        const added = res.listing;
+        if (added?.pincode) pincodeQuery = added.pincode;
+        if (added?.region && indiaRegions.includes(added.region)) stateFilter = added.region;
+        if (!locationCoordinates && !capturedLocation && added?.pincode) {
+          await lookupIndiaLocationQuery(added.pincode);
+        } else {
+          await loadDirectoryListings();
+          renderShops();
+        }
+        showToast(res.message || `${added?.name || "Shop"} added to directory!`);
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "forgot-reset-form") {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        const res = await apiRequest("/api/auth/reset-password", {
+          method: "POST",
+          body: {
+            role: String(data.get("role")),
+            identifier: String(data.get("identifier")).trim(),
+            code: String(data.get("code")).trim(),
+            newPassword: String(data.get("newPassword")),
+          },
+        });
+        closeSecondaryModal();
+        showToast(res.message);
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "change-password-form") {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        const res = await apiRequest("/api/auth/change-password", {
+          method: "POST",
+          body: {
+            currentPassword: String(data.get("currentPassword")),
+            newPassword: String(data.get("newPassword")),
+          },
+        });
+        closeSecondaryModal();
+        showToast(res.message);
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "review-form") {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        applyBootstrap(
+          await apiRequest("/api/reviews", {
+            method: "POST",
+            body: {
+              appointmentId: form.dataset.appointmentId,
+              rating: Number(data.get("rating")),
+              hygieneRating: Number(data.get("hygieneRating")),
+              punctualityRating: Number(data.get("punctualityRating")),
+              tags: data.getAll("tags"),
+              comment: String(data.get("comment") || "").trim(),
+            },
+          }),
+        );
+        closeSecondaryModal();
+        render();
+        showToast("Thank you! Your verified review is live.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "reschedule-form") {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        applyBootstrap(
+          await apiRequest(
+            `/api/bookings/${encodeURIComponent(form.dataset.appointmentId)}/reschedule`,
+            {
+              method: "POST",
+              body: { date: String(data.get("date")), time: String(data.get("time")) },
+            },
+          ),
+        );
+        closeSecondaryModal();
+        render();
+        showToast("Booking rescheduled.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "barber-schedule-form" && currentUser === "barber") {
+      event.preventDefault();
+      const data = new FormData(form);
+      const offDates = String(data.get("offDates") || "")
+        .split(",")
+        .map((d) => d.trim())
+        .filter(Boolean);
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/barbers/${encodeURIComponent(signedInBarberId)}/schedule`, {
+            method: "PUT",
+            body: {
+              shiftStart: String(data.get("shiftStart")),
+              shiftEnd: String(data.get("shiftEnd")),
+              breakStart: String(data.get("breakStart") || ""),
+              breakEnd: String(data.get("breakEnd") || ""),
+              offDates,
+            },
+          }),
+        );
+        render();
+        showToast("Your shift & break schedule has been updated.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "shop-schedule-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      const shopId = String(data.get("shop"));
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/shops/${encodeURIComponent(shopId)}/schedule`, {
+            method: "PUT",
+            body: {
+              openTime: String(data.get("openTime")),
+              closeTime: String(data.get("closeTime")),
+              closedDays: data.getAll("closedDays"),
+            },
+          }),
+        );
+        render();
+        showToast("Shop schedule updated.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "promo-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      const shopId = String(data.get("shop"));
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/shops/${encodeURIComponent(shopId)}/promotions`, {
+            method: "POST",
+            body: {
+              name: String(data.get("name")).trim(),
+              code: String(data.get("code") || "").trim(),
+              discount: Number(data.get("discount")),
+              minSpend: Number(data.get("minSpend") || 0),
+              ends: String(data.get("ends") || ""),
+              description: String(data.get("description")).trim(),
+            },
+          }),
+        );
+        render();
+        showToast("Promo offer published.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "shop-form" && isOwner()) {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      const data = new FormData(form);
+      const selectedServices = data.getAll("services").map(String);
+      if (!selectedServices.length) {
+        showToast("Select at least one service.");
+        return;
+      }
+      const coords = String(data.get("coordinates") || "")
+        .split(",")
+        .map((v) => Number(v.trim()));
+      const hasCoords =
+        coords.length === 2 &&
+        coords.every(Number.isFinite) &&
+        Math.abs(coords[0]) <= 90 &&
+        Math.abs(coords[1]) <= 180;
+      const shopPayload = {
+        id: `shop-${Date.now()}`,
+        directoryId: String(data.get("directoryId") || "").trim(),
+        name: String(data.get("name")).trim(),
+        city: String(data.get("city")).trim(),
+        area: String(data.get("area")).trim(),
+        region: String(data.get("region")),
+        pincode: String(data.get("pincode") || "").trim(),
+        address: String(data.get("address")).trim(),
+        phone: String(data.get("phone") || "").trim(),
+        description: String(data.get("description")).trim(),
+        photo: safeImageUrl(data.get("photo")),
+        workPhotos: safeImageUrl(data.get("workPhoto"))
+          ? [{ url: safeImageUrl(data.get("workPhoto")), caption: "Shop work" }]
+          : [],
+        lat: hasCoords ? coords[0] : null,
+        lng: hasCoords ? coords[1] : null,
+        services: selectedServices,
+      };
+      try {
+        applyBootstrap(
+          await apiRequest("/api/shops", { method: "POST", body: shopPayload }),
+        );
+        pendingClaimDirectory = null;
+        currentOwnerShopId = shopPayload.id;
+        ownerTab = "overview";
+        await loadDirectoryListings().catch(() => {});
+        render();
+        showToast(`${shopPayload.name} is now live with all Fade Masters features unlocked!`);
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "shop-settings-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      const shop = ownerShops().find((i) => i.id === String(data.get("shop")));
+      if (!shop) return;
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/shops/${encodeURIComponent(shop.id)}`, {
+            method: "PATCH",
+            body: {
+              ...shop,
+              name: String(data.get("name")).trim(),
+              phone: String(data.get("phone") || "").trim(),
+              photo: safeImageUrl(data.get("photo")),
+              description: String(data.get("description")).trim(),
+              services: data.getAll("services").map(String),
+              servicePrices: shop.servicePrices || {},
+            },
+          }),
+        );
+        render();
+        showToast("Shop settings saved.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "service-price-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      const shop = ownerShops().find((i) => i.id === String(data.get("shop")));
+      const svcId = String(data.get("service"));
+      if (!shop) return;
+      const prices = { ...(shop.servicePrices || {}), [svcId]: Math.max(0, Number(data.get("price"))) };
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/shops/${encodeURIComponent(shop.id)}/services`, {
+            method: "PUT",
+            body: {
+              services: shop.services,
+              servicePrices: prices,
+              customServices: (state.customServices || []).filter((c) => c.shopId === shop.id),
+            },
+          }),
+        );
+        render();
+        showToast("Service price updated.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "custom-service-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      const shop = ownerShops().find((i) => i.id === String(data.get("shop")));
+      if (!shop) return;
+      const service = {
+        id: `custom-${Date.now()}`,
+        shopId: shop.id,
+        name: String(data.get("name")).trim(),
+        category: String(data.get("category")),
+        audience: String(data.get("audience") || "all"),
+        price: Math.max(0, Number(data.get("price"))),
+        duration: Math.min(240, Math.max(5, Number(data.get("duration")))),
+        description: String(data.get("description") || "").trim() || "Custom salon service.",
+      };
+      const shopCustom = [...(state.customServices || []).filter((c) => c.shopId === shop.id), service];
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/shops/${encodeURIComponent(shop.id)}/services`, {
+            method: "PUT",
+            body: {
+              services: [...new Set([...shop.services, service.id])],
+              servicePrices: { ...(shop.servicePrices || {}), [service.id]: service.price },
+              customServices: shopCustom,
+            },
+          }),
+        );
+        render();
+        showToast(`${service.name} added to menu.`);
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "staff-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      const shopId = String(data.get("shop"));
+      const name = String(data.get("name")).trim();
+      try {
+        const result = await apiRequest(`/api/shops/${encodeURIComponent(shopId)}/barbers`, {
+          method: "POST",
+          body: {
+            name,
+            specialty: String(data.get("specialty")).trim(),
+            tier: String(data.get("tier")),
+            gender: String(data.get("gender") || ""),
+            employeeId: String(data.get("employeeId")).trim(),
+            email: String(data.get("email")).trim().toLowerCase(),
+            password: String(data.get("password")).trim(),
+            base: Number(data.get("base")),
+            commission: Number(data.get("commission")),
+            photo: safeImageUrl(data.get("photo")),
+          },
+        });
+        applyBootstrap(result);
+        invitePasswords.set(result.barber.id, result.invite.temporaryPassword);
+        render();
+        showToast(
+          result.invite?.delivery === "sent"
+            ? `${name} added & login emailed to ${result.barber.email}!`
+            : `${name} added (ID: ${result.barber.employeeId}). Configure .env to auto-email Gmail.`,
+        );
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const editBarber = form.closest("[data-edit-barber-form]");
+    if (editBarber && isOwner()) {
+      event.preventDefault();
+      const barberId = editBarber.dataset.editBarberForm;
+      const data = new FormData(form);
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/barbers/${encodeURIComponent(barberId)}`, {
+            method: "PATCH",
+            body: {
+              specialty: String(data.get("specialty")).trim(),
+              tier: String(data.get("tier")),
+              base: Number(data.get("base")),
+              commission: Number(data.get("commission")),
+              breakStart: String(data.get("breakStart") || ""),
+              breakEnd: String(data.get("breakEnd") || ""),
+              photo: safeImageUrl(data.get("photo")),
+            },
+          }),
+        );
+        render();
+        showToast("Barber details updated.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "incentive-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      state.ownerSettings[signedInOwnerId] = {
+        amount: Number(data.get("amount")),
+        target: Number(data.get("target")),
+      };
+      saveState();
+      return;
+    }
+    if (form.id === "commission-form" && isOwner()) {
+      event.preventDefault();
+      state.commissionRate = Number(new FormData(form).get("rate"));
+      saveState();
+    }
+  });
+
+  bookingForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (currentUser !== "customer") return;
+    if (!bookingCart.serviceIds.length) {
+      showToast("Add at least one service to your cart.");
+      return;
+    }
+    const data = new FormData(bookingForm);
+    const time = String(data.get("time") || "");
+    if (!time) {
+      showToast("Select an available time slot.");
+      return;
+    }
+    try {
+      const res = await apiRequest("/api/bookings", {
+        method: "POST",
+        body: {
+          shopId: String(data.get("shop")),
+          barberId: String(data.get("barber")),
+          serviceIds: bookingCart.serviceIds,
+          date: String(data.get("date")),
+          time,
+          promoCode: String(data.get("promoCode") || "").trim(),
+          paymentMethod: String(data.get("paymentMethod") || "at_salon"),
+          membershipBenefit:
+            String(data.get("benefit") || "") === "use" ? bookingCart.serviceIds[0] : null,
+          note: String(data.get("note") || "").trim(),
+        },
+      });
+      applyBootstrap(res);
+      bookingCart = { shopId: "", serviceIds: [], promoCode: "" };
+      closeModal();
+      setView("customer");
+      showToast(
+        res.emailDelivery === "sent"
+          ? "Booking request sent & Check-in PIN emailed to your Gmail!"
+          : "Booking request sent! Track status & check-in PIN in My bookings.",
+      );
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  modal.addEventListener("submit", async (event) => {
+    if (event.target.id !== "profile-form") return;
+    event.preventDefault();
+    const data = new FormData(event.target);
+    try {
+      applyBootstrap(
+        await apiRequest("/api/customer/profile", {
+          method: "PATCH",
+          body: {
+            name: String(data.get("name")).trim(),
+            email: String(data.get("email")).trim(),
+            phone: String(data.get("phone") || "").trim(),
+            gender: String(data.get("gender") || ""),
+            preferredBarberGender: String(data.get("barberPreference") || "any"),
+            location: String(data.get("location") || ""),
+            state: String(data.get("state") || "All India"),
+          },
+        }),
+      );
+      stateFilter = state.customer.state || "All India";
+      closeModal();
+      render();
+      showToast("Profile updated.");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  const cmdkModal = document.getElementById("cmdk-modal");
+  const cmdkInput = document.getElementById("cmdk-input");
+  const cmdkResults = document.getElementById("cmdk-results");
+
+  function openCmdk() {
+    if (authScreenOpen && !currentUser) return;
+    cmdkModal.hidden = false;
+    cmdkInput.value = "";
+    renderCmdk("");
+    cmdkInput.focus();
+    updateCartBar();
+  }
+
+  function closeCmdk() {
+    cmdkModal.hidden = true;
+    updateCartBar();
+  }
+
+  function renderCmdk(query) {
+    const q = String(query || "").trim().toLowerCase();
+    const items = [];
+    if (!currentUser || currentUser === "customer") {
+      items.push({ kind: "View", title: "Explore Salons", sub: "Browse nearby shops, offers & map", action: "view:shops" });
+      items.push({ kind: "View", title: "Men's & Women's Facilities", sub: "Explore curated grooming & beauty suites with photos", action: "view:facilities" });
+      if (currentUser === "customer") {
+        items.push({ kind: "View", title: "My Bookings", sub: "Live tracker & check-in PINs", action: "view:customer" });
+        items.push({ kind: "Action", title: "Edit Customer Profile", sub: "Update gender, location & barber preference", action: "profile" });
+      }
+      for (const s of customerShopListings()) {
+        items.push({
+          kind: "Salon",
+          title: s.name,
+          sub: `${s.area}, ${s.city} · ★ ${s.rating || "New"}`,
+          action: `shop:${s.id}`,
+        });
+      }
+      for (const svc of servicesForGender(services)) {
+        items.push({
+          kind: "Service",
+          title: svc.name,
+          sub: `${svc.category} · ${money(svc.price)} · ${svc.duration} min`,
+          action: `service:${svc.name}`,
+        });
+      }
+    } else {
+      items.push({ kind: "View", title: "Dashboard", sub: "Active orders & schedule", action: "view:barber" });
+    }
+    const matched = (q
+      ? items.filter((i) => `${i.title} ${i.sub} ${i.kind}`.toLowerCase().includes(q))
+      : items
+    ).slice(0, 12);
+
+    cmdkResults.innerHTML = matched.length
+      ? matched
+          .map(
+            (i, idx) => `<button class="cmdk-item ${idx === 0 ? "active" : ""}" type="button" data-cmdk-action="${escapeHtml(i.action)}">
+              <div><strong>${escapeHtml(i.title)}</strong><span>${escapeHtml(i.sub)}</span></div>
+              <span class="cmdk-kind">${escapeHtml(i.kind)}</span>
+            </button>`,
+          )
+          .join("")
+      : `<div class="empty-state" style="padding:18px">No matching salons or actions.</div>`;
+  }
+
+  function runCmdkAction(act) {
+    closeCmdk();
+    if (act === "view:shops") setView("shops");
+    else if (act === "view:facilities") setView("facilities");
+    else if (act === "view:customer") setView("customer");
+    else if (act === "view:barber") setView("barber");
+    else if (act === "toggle-map") {
+      discoveryFilters.viewMode = discoveryFilters.viewMode === "map" ? "grid" : "map";
+      setView("shops");
+    } else if (act === "profile") {
+      openProfile();
+    } else if (act.startsWith("shop:")) {
+      selectedShopId = act.slice(5);
+      selectedShopDetailId = selectedShopId;
+      currentView = "shops";
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (act.startsWith("service:")) {
+      shopSearch = act.slice(8);
+      selectedShopDetailId = null;
+      currentView = "shops";
+      render();
+    }
+  }
+
+  document.getElementById("cmdk-button").addEventListener("click", openCmdk);
+  cmdkInput.addEventListener("input", () => renderCmdk(cmdkInput.value));
+  cmdkModal.addEventListener("click", (e) => {
+    if (e.target === cmdkModal) closeCmdk();
+    const item = e.target.closest("[data-cmdk-action]");
+    if (item) runCmdkAction(item.dataset.cmdkAction);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.target.id === "pincode-input" && (!currentUser || currentUser === "customer")) {
+      event.preventDefault();
+      lookupIndiaLocationQuery(event.target.value);
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (cmdkModal.hidden) openCmdk();
+      else closeCmdk();
+      return;
+    }
+    if (!cmdkModal.hidden && event.key === "Enter") {
+      const first = cmdkResults.querySelector("[data-cmdk-action]");
+      if (first) {
+        event.preventDefault();
+        runCmdkAction(first.dataset.cmdkAction);
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      if (!cmdkModal.hidden) closeCmdk();
+      if (!modal.hidden) closeModal();
+      if (!secondaryModal.hidden) closeSecondaryModal();
+    }
+  });
+
+  try {
+    const hadSavedLoc = loadSavedLocationPrefs();
+    applyBootstrap(await apiRequest("/api/bootstrap"));
+    if (!currentUser || currentUser === "customer") {
+      if (hadSavedLoc && locationCoordinates) {
+        discoveryFilters.sort = "distance";
+        await Promise.all([loadNearbyShops().catch(() => {}), loadDirectoryListings()]);
+      } else {
+        await loadDirectoryListings();
+      }
+    }
+  } catch (error) {
+    backendReady = false;
+    backendError = error.message || "Fade Masters server is unavailable.";
+  }
+  render();
+})();

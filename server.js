@@ -1,0 +1,6051 @@
+"use strict";
+
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const dns = require("node:dns");
+const tls = require("node:tls");
+const zlib = require("node:zlib");
+const { DatabaseSync } = require("node:sqlite");
+
+try {
+  dns.setDefaultResultOrder("ipv4first");
+  if (typeof tls.getCACertificates === "function" && typeof tls.setDefaultCACertificates === "function") {
+    const mergedCAs = Array.from(new Set([...tls.getCACertificates("default"), ...tls.getCACertificates("system")]));
+    if (mergedCAs.length) tls.setDefaultCACertificates(mergedCAs);
+  }
+} catch {}
+
+const ROOT = __dirname;
+const PARENT_ROOT = path.dirname(ROOT);
+const EXTERNAL_ENV_KEYS = new Set(
+  Object.keys(process.env).filter((k) => String(process.env[k] || "") !== ""),
+);
+const envManagedKeys = new Set();
+let lastEnvStamp = "";
+
+function parseEnvFile(filePath, target) {
+  if (!fs.existsSync(filePath)) return;
+  for (const rawLine of fs.readFileSync(filePath, "utf8").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (!key) continue;
+    let val = line.slice(eq + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (val !== "" || !target.has(key)) target.set(key, val);
+  }
+}
+
+function syncEnvFromDisk() {
+  const candidates = [path.join(PARENT_ROOT, ".env"), path.join(ROOT, ".env")];
+  const stamp = candidates
+    .map((filePath) => {
+      try {
+        const st = fs.statSync(filePath);
+        return `${st.mtimeMs}:${st.size}`;
+      } catch {
+        return "none";
+      }
+    })
+    .join("|");
+  if (stamp === lastEnvStamp) return;
+  lastEnvStamp = stamp;
+
+  const merged = new Map();
+  for (const filePath of candidates) parseEnvFile(filePath, merged);
+
+  for (const key of envManagedKeys) {
+    if (!merged.has(key) && !EXTERNAL_ENV_KEYS.has(key)) {
+      delete process.env[key];
+      envManagedKeys.delete(key);
+    }
+  }
+  for (const [key, val] of merged.entries()) {
+    if (EXTERNAL_ENV_KEYS.has(key)) continue;
+    process.env[key] = val;
+    envManagedKeys.add(key);
+  }
+}
+
+syncEnvFromDisk();
+
+const DB_PATH =
+  process.env.DB_PATH || path.join(ROOT, "data", "fade-masters.sqlite");
+const UPLOADS_DIR = path.join(path.dirname(DB_PATH), "uploads");
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const db = new DatabaseSync(DB_PATH);
+db.exec(
+  "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;",
+);
+
+const INDIA_REGIONS = new Set([
+  "Andhra Pradesh",
+  "Arunachal Pradesh",
+  "Assam",
+  "Bihar",
+  "Chhattisgarh",
+  "Goa",
+  "Gujarat",
+  "Haryana",
+  "Himachal Pradesh",
+  "Jharkhand",
+  "Karnataka",
+  "Kerala",
+  "Madhya Pradesh",
+  "Maharashtra",
+  "Manipur",
+  "Meghalaya",
+  "Mizoram",
+  "Nagaland",
+  "Odisha",
+  "Punjab",
+  "Rajasthan",
+  "Sikkim",
+  "Tamil Nadu",
+  "Telangana",
+  "Tripura",
+  "Uttar Pradesh",
+  "Uttarakhand",
+  "West Bengal",
+  "Andaman and Nicobar Islands",
+  "Chandigarh",
+  "Dadra and Nagar Haveli and Daman and Diu",
+  "Jammu and Kashmir",
+  "Ladakh",
+  "Lakshadweep",
+  "Delhi",
+  "Puducherry",
+]);
+
+const CATALOG = [
+  [
+    "haircut",
+    "Everyday Haircut",
+    299,
+    35,
+    "Hair",
+    "A neat, comfortable cut for your everyday look.",
+    "male",
+  ],
+  [
+    "fade",
+    "Skin Fade & Style",
+    349,
+    45,
+    "Hair",
+    "A precise fade, blended and finished your way.",
+    "male",
+  ],
+  [
+    "taper",
+    "Low Taper Fade",
+    399,
+    45,
+    "Hair",
+    "A clean low taper with a natural blend and styled finish.",
+    "male",
+  ],
+  [
+    "texturedcrop",
+    "Textured Crop",
+    399,
+    45,
+    "Hair",
+    "A modern textured top with a neat cropped fringe.",
+    "male",
+  ],
+  [
+    "frenchcrop",
+    "French Crop",
+    349,
+    40,
+    "Hair",
+    "A short, easy-care crop shaped to your face and hair.",
+    "male",
+  ],
+  [
+    "buzz",
+    "Buzz Cut & Line-up",
+    249,
+    30,
+    "Hair",
+    "An even clipper cut with a crisp, clean hairline.",
+    "male",
+  ],
+  [
+    "pompadour",
+    "Classic Pompadour Style",
+    449,
+    50,
+    "Hair",
+    "A consultation-led volume style with a polished finish.",
+    "male",
+  ],
+  [
+    "kids",
+    "Kids' Haircut",
+    199,
+    30,
+    "Hair",
+    "A gentle, no-rush trim for the little ones.",
+    "all",
+  ],
+  [
+    "hairspa",
+    "Hair Spa & Wash",
+    399,
+    45,
+    "Hair",
+    "A relaxing wash and scalp-care refresh.",
+    "all",
+  ],
+  [
+    "colour",
+    "Quick Hair Colour",
+    499,
+    50,
+    "Hair",
+    "A simple touch-up with shade consultation.",
+    "male",
+  ],
+  [
+    "beardshape",
+    "Beard Shape",
+    149,
+    20,
+    "Beard",
+    "A clean outline and tidy shape for your beard.",
+    "male",
+  ],
+  [
+    "boxedbeard",
+    "Boxed Beard Design",
+    199,
+    25,
+    "Beard",
+    "Defined cheek and neckline contours for a sharp boxed look.",
+    "male",
+  ],
+  [
+    "stubble",
+    "Designer Stubble",
+    129,
+    20,
+    "Beard",
+    "A balanced short-beard length with precise edging.",
+    "male",
+  ],
+  [
+    "hotshave",
+    "Hot Towel Shave",
+    249,
+    30,
+    "Beard",
+    "A traditional warm-towel prep and close shave.",
+    "male",
+  ],
+  [
+    "beardtrim",
+    "Beard Trim",
+    99,
+    15,
+    "Beard",
+    "A quick, even trim to keep your beard sharp.",
+    "male",
+  ],
+  [
+    "faceclean",
+    "Basic Face Clean-up",
+    199,
+    25,
+    "Face",
+    "A simple cleanse and freshen-up for your skin.",
+    "all",
+  ],
+  [
+    "facial",
+    "Glow Face Clean-up",
+    349,
+    40,
+    "Face",
+    "A deeper clean, gentle exfoliation, and hydration.",
+    "all",
+  ],
+  [
+    "threading",
+    "Brow & Upper-Lip Threading",
+    149,
+    20,
+    "Threading",
+    "Careful, precise threading with a quick comfort check.",
+    "female",
+  ],
+  [
+    "browdesign",
+    "Brow Shape & Design",
+    199,
+    25,
+    "Threading",
+    "A consultation-led brow tidy shaped to your preference.",
+    "female",
+  ],
+  [
+    "waxing",
+    "Underarm Wax",
+    249,
+    25,
+    "Waxing",
+    "A hygienic, single-use applicator service with aftercare.",
+    "female",
+  ],
+  [
+    "fullarmswax",
+    "Full Arms Wax",
+    499,
+    45,
+    "Waxing",
+    "Gentle salon waxing with a patch-test and skin check.",
+    "female",
+  ],
+  [
+    "manicure",
+    "Classic Manicure",
+    399,
+    40,
+    "Nails",
+    "Nail shaping, cuticle care, moisturising and polish.",
+    "female",
+  ],
+  [
+    "pedicure",
+    "Relaxing Pedicure",
+    499,
+    50,
+    "Nails",
+    "A warm soak, nail care and a relaxing foot massage.",
+    "female",
+  ],
+  [
+    "nailart",
+    "Gel Nails & Nail Art",
+    799,
+    75,
+    "Nails",
+    "A gel finish with simple nail art; extensions priced separately.",
+    "female",
+  ],
+  [
+    "nailextensions",
+    "Nail Extensions",
+    1299,
+    100,
+    "Nails",
+    "Custom-length extensions with a shape and finish consultation.",
+    "female",
+  ],
+  [
+    "blowdry",
+    "Wash, Cut & Blow-dry",
+    699,
+    60,
+    "Hair",
+    "A tailored haircut finished with a salon blow-dry.",
+    "female",
+  ],
+  [
+    "layercut",
+    "Layered Haircut & Styling",
+    599,
+    60,
+    "Hair",
+    "Face-framing layers and a styled finish for your hair texture.",
+    "female",
+  ],
+  [
+    "wolfcut",
+    "Wolf Cut & Texture",
+    699,
+    65,
+    "Hair",
+    "A modern, textured shag shaped to your hair density and styling routine.",
+    "female",
+  ],
+  [
+    "butterflycut",
+    "Butterfly Layers",
+    799,
+    70,
+    "Hair",
+    "Soft face-framing layers with a longer, flowing shape.",
+    "female",
+  ],
+  [
+    "curtainfringe",
+    "Curtain Fringe & Restyle",
+    499,
+    45,
+    "Hair",
+    "A fringe and shape refresh tailored to your face and hair texture.",
+    "female",
+  ],
+  [
+    "haircolor",
+    "Hair Colour Consultation & Root Touch-up",
+    899,
+    75,
+    "Hair",
+    "Shade consultation and root touch-up; longer colour services quoted in shop.",
+    "female",
+  ],
+  [
+    "keratincare",
+    "Hair Repair & Scalp Ritual",
+    699,
+    60,
+    "Spa",
+    "A restorative scalp and hair-care ritual with product consultation.",
+    "female",
+  ],
+  [
+    "deepcleanse",
+    "Deep Cleanse Facial",
+    699,
+    60,
+    "Face",
+    "A skin-type consultation, cleanse, gentle exfoliation and hydration.",
+    "female",
+  ],
+  [
+    "cleanup",
+    "Express Face Clean-up",
+    299,
+    30,
+    "Face",
+    "A quick cleanse and fresh finish for any customer.",
+    "all",
+  ],
+  [
+    "makeup",
+    "Soft Glam Makeup",
+    1499,
+    90,
+    "Makeup",
+    "A polished occasion look with a shade and style consultation.",
+    "female",
+  ],
+  [
+    "bridaltrial",
+    "Bridal / Event Look Trial",
+    1999,
+    120,
+    "Bridal & Events",
+    "A planned look trial; final event packages are confirmed with the salon.",
+    "female",
+  ],
+  [
+    "partyhair",
+    "Party Hair Styling",
+    899,
+    60,
+    "Bridal & Events",
+    "A special-occasion style tailored to your outfit and hair.",
+    "female",
+  ],
+  [
+    "bodypolish",
+    "Body Polish & Hydration",
+    999,
+    75,
+    "Spa",
+    "A gentle body exfoliation and moisturising ritual.",
+    "female",
+  ],
+  [
+    "headmassage",
+    "Head Massage",
+    199,
+    20,
+    "Care",
+    "A quiet scalp massage to unwind between errands.",
+    "all",
+  ],
+  [
+    "cutbeard",
+    "Cut + Beard Shape",
+    399,
+    50,
+    "Combos",
+    "A fresh haircut and a clean beard finish.",
+    "male",
+  ],
+  [
+    "grooming",
+    "Full Grooming Combo",
+    499,
+    70,
+    "Combos",
+    "Haircut, beard shape, and a basic face clean-up.",
+    "male",
+  ],
+  [
+    "mens_keratin",
+    "Men's Keratin Smooth & Frizz Control",
+    1199,
+    75,
+    "Hair",
+    "Sleek keratin discipline for unruly waves with heat protection.",
+    "male",
+  ],
+  [
+    "mens_charcoal_facial",
+    "Charcoal Detox & Pore Facial",
+    599,
+    45,
+    "Face",
+    "Activated charcoal deep cleanse, blackhead steam & cooling mask.",
+    "male",
+  ],
+  [
+    "mens_detan",
+    "Men's De-Tan & Brightening Ritual",
+    349,
+    30,
+    "Face",
+    "Vitamin-C & kojic de-tan pack for face and neck recovery.",
+    "male",
+  ],
+  [
+    "mens_scalp_ritual",
+    "Moroccan Oil Scalp & Steam Spa",
+    549,
+    40,
+    "Spa",
+    "Warm argan oil infusion, mist dome & neck-shoulder pressure relief.",
+    "male",
+  ],
+  [
+    "mens_pedicure",
+    "Men's Executive Foot Spa & Pedicure",
+    549,
+    45,
+    "Care",
+    "Heel smoothing, nail groom, sea-salt scrub & reflexology massage.",
+    "male",
+  ],
+  [
+    "mens_groom_vip",
+    "Royal Groom VIP Lounge Package",
+    1499,
+    105,
+    "Combos",
+    "Signature fade, hot-towel royal beard sculpt, charcoal facial & scalp massage.",
+    "male",
+  ],
+  [
+    "womens_hydrafacial",
+    "Hydra-Glow Radiance Facial",
+    1499,
+    60,
+    "Face",
+    "Multi-step aqua-peel hydration, hyaluronic boost & sculpting massage.",
+    "female",
+  ],
+  [
+    "womens_balayage",
+    "Global Balayage & Gloss Finish",
+    2999,
+    150,
+    "Hair",
+    "Hand-painted dimensional colour with bond-builder silk gloss.",
+    "female",
+  ],
+  [
+    "womens_keratin",
+    "Silk Keratin & Botox Hair Therapy",
+    2499,
+    120,
+    "Spa",
+    "Mirror-shine frizz control treatment for smooth, flowing hair.",
+    "female",
+  ],
+  [
+    "womens_spapedi",
+    "Rose Quartz Spa Pedicure",
+    699,
+    55,
+    "Nails",
+    "Warm rose-petal soak, heel buffing, sugar scrub & long-wear polish.",
+    "female",
+  ],
+  [
+    "womens_ricawax",
+    "Rica Roll-On Satin Body Wax",
+    1299,
+    75,
+    "Waxing",
+    "Low-pain Italian liposoluble wax with soothing azulene oil finish.",
+    "female",
+  ],
+  [
+    "womens_bridal_lounge",
+    "Signature Bridal & HD Glam Package",
+    4999,
+    150,
+    "Bridal & Events",
+    "HD airbrush base, custom hair updo, lash styling & dupatta drape.",
+    "female",
+  ],
+].map(([id, name, price, duration, category, description, audience]) => ({
+  id,
+  name,
+  price,
+  duration,
+  category,
+  description,
+  audience,
+}));
+
+function servicePhotoFor(id, category, audience) {
+  if (audience === "male") {
+    if (category === "Beard") return "/assets/images/mens-beard-shave.jpg";
+    if (["Face", "Spa", "Care"].includes(category)) return "/assets/images/mens-facial-spa.jpg";
+    return "/assets/images/mens-fade-haircut.jpg";
+  }
+  if (audience === "female") {
+    if (category === "Nails") return "/assets/images/womens-nails-pedicure.jpg";
+    if (["Makeup", "Bridal & Events"].includes(category)) return "/assets/images/womens-bridal-makeup.jpg";
+    if (["Face", "Threading", "Waxing"].includes(category)) return "/assets/images/womens-facial-glow.jpg";
+    return "/assets/images/womens-hair-styling.jpg";
+  }
+  if (category === "Face") return "/assets/images/womens-facial-glow.jpg";
+  if (["Spa", "Care"].includes(category)) return "/assets/images/mens-facial-spa.jpg";
+  return "/assets/images/salon-lounge-cover.jpg";
+}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL CHECK (role IN ('customer','owner','barber')),
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    email_lc TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    password_salt TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    gender TEXT NOT NULL DEFAULT '',
+    barber_preference TEXT NOT NULL DEFAULT 'any',
+    location TEXT NOT NULL DEFAULT '',
+    region TEXT NOT NULL DEFAULT '',
+    employee_id TEXT,
+    owner_id TEXT REFERENCES users(id),
+    active INTEGER NOT NULL DEFAULT 1,
+    profile_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email_lc);
+  CREATE UNIQUE INDEX IF NOT EXISTS users_employee_id_unique ON users(employee_id) WHERE employee_id IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
+  CREATE TABLE IF NOT EXISTS catalog_services (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, price INTEGER NOT NULL,
+    duration INTEGER NOT NULL, description TEXT NOT NULL, audience TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS shops (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL, city TEXT NOT NULL, area TEXT NOT NULL, region TEXT NOT NULL,
+    address TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', description TEXT NOT NULL,
+    photo TEXT NOT NULL DEFAULT '', work_photos_json TEXT NOT NULL DEFAULT '[]',
+    lat REAL, lng REAL, open TEXT NOT NULL DEFAULT 'Hours vary',
+    open_time TEXT NOT NULL DEFAULT '09:00', close_time TEXT NOT NULL DEFAULT '20:30',
+    closed_days_json TEXT NOT NULL DEFAULT '[]',
+    tag TEXT NOT NULL DEFAULT 'Owner registered', created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS shops_owner ON shops(owner_id);
+  CREATE INDEX IF NOT EXISTS shops_region_city ON shops(region, city);
+  CREATE TABLE IF NOT EXISTS custom_services (
+    id TEXT PRIMARY KEY, shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, category TEXT NOT NULL,
+    price INTEGER NOT NULL, duration INTEGER NOT NULL, description TEXT NOT NULL,
+    audience TEXT NOT NULL CHECK (audience IN ('male','female','all'))
+  );
+  CREATE TABLE IF NOT EXISTS shop_services (
+    shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    service_id TEXT NOT NULL, price INTEGER NOT NULL,
+    PRIMARY KEY (shop_id, service_id)
+  );
+  CREATE TABLE IF NOT EXISTS barber_shops (
+    shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    barber_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (shop_id, barber_id)
+  );
+  CREATE TABLE IF NOT EXISTS appointments (
+    id TEXT PRIMARY KEY, shop_id TEXT NOT NULL REFERENCES shops(id),
+    customer_id TEXT NOT NULL REFERENCES users(id), barber_id TEXT NOT NULL REFERENCES users(id),
+    service_id TEXT NOT NULL, services_json TEXT NOT NULL DEFAULT '[]',
+    duration_minutes INTEGER NOT NULL DEFAULT 30,
+    date TEXT NOT NULL, time TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending','confirmed','in_progress','completed','cancelled')),
+    payment_status TEXT NOT NULL CHECK (payment_status IN ('unpaid','recorded','included')),
+    payment_method TEXT NOT NULL DEFAULT 'at_salon',
+    payment_ref TEXT NOT NULL DEFAULT '',
+    subtotal INTEGER NOT NULL DEFAULT 0,
+    discount_amount INTEGER NOT NULL DEFAULT 0,
+    promo_code TEXT NOT NULL DEFAULT '',
+    price INTEGER NOT NULL, membership_benefit TEXT, note TEXT NOT NULL DEFAULT '',
+    checkin_code TEXT NOT NULL DEFAULT '', checked_in_at TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS appointment_slot_unique
+    ON appointments(shop_id, barber_id, date, time) WHERE status <> 'cancelled';
+  CREATE INDEX IF NOT EXISTS appointments_customer ON appointments(customer_id, date);
+  CREATE TABLE IF NOT EXISTS memberships (
+    id TEXT PRIMARY KEY, customer_id TEXT NOT NULL REFERENCES users(id),
+    shop_id TEXT NOT NULL REFERENCES shops(id), status TEXT NOT NULL CHECK (status IN ('pending','active','cancelled')),
+    plan_price INTEGER NOT NULL DEFAULT 499, payment_status TEXT NOT NULL DEFAULT 'demo_unpaid',
+    requested_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS promotions (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id),
+    shop_id TEXT NOT NULL REFERENCES shops(id), name TEXT NOT NULL, discount INTEGER NOT NULL,
+    code TEXT NOT NULL DEFAULT '', min_spend INTEGER NOT NULL DEFAULT 0,
+    ends TEXT NOT NULL DEFAULT '', description TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS reviews (
+    id TEXT PRIMARY KEY,
+    shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    barber_id TEXT NOT NULL REFERENCES users(id),
+    customer_id TEXT NOT NULL REFERENCES users(id),
+    appointment_id TEXT NOT NULL UNIQUE REFERENCES appointments(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    hygiene_rating INTEGER NOT NULL DEFAULT 5 CHECK (hygiene_rating BETWEEN 1 AND 5),
+    punctuality_rating INTEGER NOT NULL DEFAULT 5 CHECK (punctuality_rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL DEFAULT '',
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS reviews_shop ON reviews(shop_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS favorites (
+    customer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (customer_id, shop_id)
+  );
+  CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'info',
+    booking_id TEXT NOT NULL DEFAULT '',
+    read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS password_resets (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets(user_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS email_outbox (
+    id TEXT PRIMARY KEY,
+    to_email TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_message TEXT NOT NULL DEFAULT '',
+    preview_text TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS owner_settings (
+    owner_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    incentive_amount INTEGER NOT NULL DEFAULT 2500, incentive_target INTEGER NOT NULL DEFAULT 20,
+    commission_rate INTEGER NOT NULL DEFAULT 3
+  );
+  CREATE TABLE IF NOT EXISTS payroll (
+    barber_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    month TEXT NOT NULL, paid INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (barber_id, month)
+  );
+  CREATE TABLE IF NOT EXISTS community_directory (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    area TEXT NOT NULL,
+    city TEXT NOT NULL,
+    region TEXT NOT NULL,
+    pincode TEXT NOT NULL,
+    address TEXT NOT NULL,
+    lat REAL,
+    lng REAL,
+    audience TEXT NOT NULL DEFAULT 'all' CHECK (audience IN ('all','male','female')),
+    type_label TEXT NOT NULL DEFAULT 'Unisex Salon & Parlour',
+    photo TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    open_hours TEXT NOT NULL DEFAULT '09:30–20:30',
+    submitted_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS community_dir_pin ON community_directory(pincode, region);
+  CREATE TABLE IF NOT EXISTS community_ratings (
+    id TEXT PRIMARY KEY,
+    listing_id TEXT NOT NULL,
+    stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+    comment TEXT NOT NULL DEFAULT '',
+    voter_key TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS comm_ratings_listing ON community_ratings(listing_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS comm_ratings_voter ON community_ratings(listing_id, voter_key);
+`);
+
+function ensureColumn(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+ensureColumn("shops", "open_time", "TEXT NOT NULL DEFAULT '09:00'");
+ensureColumn("shops", "close_time", "TEXT NOT NULL DEFAULT '20:30'");
+ensureColumn("shops", "closed_days_json", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("shops", "directory_id", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("shops", "pincode", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("promotions", "code", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("promotions", "min_spend", "INTEGER NOT NULL DEFAULT 0");
+
+(() => {
+  const apptSchema = db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='appointments'",
+    )
+    .get();
+  if (apptSchema && !apptSchema.sql.includes("in_progress")) {
+    db.exec("PRAGMA foreign_keys = OFF; BEGIN;");
+    try {
+      db.exec(`
+        CREATE TABLE appointments_v2 (
+          id TEXT PRIMARY KEY, shop_id TEXT NOT NULL REFERENCES shops(id),
+          customer_id TEXT NOT NULL REFERENCES users(id), barber_id TEXT NOT NULL REFERENCES users(id),
+          service_id TEXT NOT NULL, services_json TEXT NOT NULL DEFAULT '[]',
+          duration_minutes INTEGER NOT NULL DEFAULT 30,
+          date TEXT NOT NULL, time TEXT NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('pending','confirmed','in_progress','completed','cancelled')),
+          payment_status TEXT NOT NULL CHECK (payment_status IN ('unpaid','recorded','included')),
+          payment_method TEXT NOT NULL DEFAULT 'at_salon',
+          payment_ref TEXT NOT NULL DEFAULT '',
+          subtotal INTEGER NOT NULL DEFAULT 0,
+          discount_amount INTEGER NOT NULL DEFAULT 0,
+          promo_code TEXT NOT NULL DEFAULT '',
+          price INTEGER NOT NULL, membership_benefit TEXT, note TEXT NOT NULL DEFAULT '',
+          checkin_code TEXT NOT NULL DEFAULT '', checked_in_at TEXT,
+          created_at TEXT NOT NULL
+        );
+        INSERT INTO appointments_v2 (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,date,time,status,payment_status,price,subtotal,membership_benefit,note,created_at)
+        SELECT id,shop_id,customer_id,barber_id,service_id,'[]',30,date,time,status,payment_status,price,price,membership_benefit,note,created_at FROM appointments;
+        DROP TABLE appointments;
+        ALTER TABLE appointments_v2 RENAME TO appointments;
+        CREATE UNIQUE INDEX IF NOT EXISTS appointment_slot_unique
+          ON appointments(shop_id, barber_id, date, time) WHERE status <> 'cancelled';
+        CREATE INDEX IF NOT EXISTS appointments_customer ON appointments(customer_id, date);
+      `);
+      db.exec("COMMIT;");
+    } catch (err) {
+      db.exec("ROLLBACK;");
+      throw err;
+    } finally {
+      db.exec("PRAGMA foreign_keys = ON;");
+    }
+  } else {
+    ensureColumn("appointments", "services_json", "TEXT NOT NULL DEFAULT '[]'");
+    ensureColumn("appointments", "duration_minutes", "INTEGER NOT NULL DEFAULT 30");
+    ensureColumn("appointments", "payment_method", "TEXT NOT NULL DEFAULT 'at_salon'");
+    ensureColumn("appointments", "payment_ref", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn("appointments", "subtotal", "INTEGER NOT NULL DEFAULT 0");
+    ensureColumn("appointments", "discount_amount", "INTEGER NOT NULL DEFAULT 0");
+    ensureColumn("appointments", "promo_code", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn("appointments", "checkin_code", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn("appointments", "checked_in_at", "TEXT");
+  }
+})();
+
+const insertCatalog = db.prepare(`
+  INSERT OR IGNORE INTO catalog_services (id,name,category,price,duration,description,audience)
+  VALUES (?,?,?,?,?,?,?)
+`);
+for (const service of CATALOG) {
+  insertCatalog.run(
+    service.id,
+    service.name,
+    service.category,
+    service.price,
+    service.duration,
+    service.description,
+    service.audience,
+  );
+}
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const nowIso = () => new Date().toISOString();
+const randomId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
+const sha256 = (value) =>
+  crypto.createHash("sha256").update(value).digest("hex");
+const sqlUser = db.prepare("SELECT * FROM users WHERE id = ?");
+const catalogById = db.prepare("SELECT * FROM catalog_services WHERE id = ?");
+const authFailures = new Map();
+const apiRateLimits = new Map();
+const gzipCache = new Map();
+const dummyPasswordRecord = passwordRecord("not-a-real-user-password");
+const sseClients = new Map();
+let customMailTransport = null;
+
+function setMailTransport(fn) {
+  customMailTransport = typeof fn === "function" ? fn : null;
+}
+
+function getSmtpConfig() {
+  syncEnvFromDisk();
+  const user = String(process.env.GMAIL_USER || "").trim();
+  const pass = String(process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
+  const host = String(process.env.SMTP_HOST || "smtp.gmail.com").trim();
+  const port = Number(process.env.SMTP_PORT) || 465;
+  const fromName = String(process.env.GMAIL_FROM_NAME || "Fade Masters").trim();
+  return { user, pass, host, port, fromName, configured: Boolean(user && pass) };
+}
+
+function isMailerConfigured() {
+  return Boolean(customMailTransport) || getSmtpConfig().configured;
+}
+
+const escapeEmailHtml = (v) =>
+  String(v ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]),
+  );
+
+const sanitizeHeader = (v) => String(v ?? "").replace(/[\r\n]+/g, " ").trim();
+
+function sendSmtpMail({ host, port, user, pass, fromName, to, subject, text, html }) {
+  return new Promise((resolve, reject) => {
+    const cleanTo = sanitizeHeader(to);
+    const cleanFrom = sanitizeHeader(user);
+    const cleanFromName = sanitizeHeader(fromName || "Fade Masters");
+    const cleanSubject = sanitizeHeader(subject);
+    const encodedSubject = `=?UTF-8?B?${Buffer.from(cleanSubject, "utf8").toString("base64")}?=`;
+    const boundary = `fm_${crypto.randomBytes(12).toString("hex")}`;
+    const messageId = `<${crypto.randomUUID()}@fademasters.local>`;
+
+    const mimeLines = [
+      `From: "${cleanFromName.replace(/"/g, "")}" <${cleanFrom}>`,
+      `To: <${cleanTo}>`,
+      `Subject: ${encodedSubject}`,
+      `Date: ${new Date().toUTCString()}`,
+      `Message-ID: ${messageId}`,
+      "MIME-Version: 1.0",
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      "",
+      `--${boundary}`,
+      "Content-Type: text/plain; charset=utf-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      Buffer.from(text, "utf8").toString("base64"),
+      "",
+      `--${boundary}`,
+      "Content-Type: text/html; charset=utf-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      Buffer.from(html, "utf8").toString("base64"),
+      "",
+      `--${boundary}--`,
+    ];
+
+    const dotStuffed = mimeLines
+      .map((line) => (line.startsWith(".") ? `.${line}` : line))
+      .join("\r\n");
+
+    const socket = tls.connect({ host, port, servername: host });
+    socket.setTimeout(12000);
+
+    let buffer = "";
+    let step = 0;
+    let settled = false;
+    const authPayload = Buffer.from(`\u0000${cleanFrom}\u0000${pass}`, "utf8").toString("base64");
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      reject(err);
+    };
+
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      socket.end();
+      resolve();
+    };
+
+    socket.on("timeout", () => fail(new Error("SMTP connection timed out.")));
+    socket.on("error", fail);
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      while (buffer.includes("\r\n")) {
+        const idx = buffer.indexOf("\r\n");
+        const line = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        const match = line.match(/^(\d{3})([ -])(.*)$/);
+        if (!match) continue;
+        if (match[2] === "-") continue;
+        const code = Number(match[1]);
+
+        if (step === 0) {
+          if (code !== 220) return fail(new Error(`SMTP greeting error: ${line}`));
+          step = 1;
+          socket.write("EHLO fademasters.local\r\n");
+        } else if (step === 1) {
+          if (code !== 250) return fail(new Error(`SMTP EHLO error: ${line}`));
+          step = 2;
+          socket.write(`AUTH PLAIN ${authPayload}\r\n`);
+        } else if (step === 2) {
+          if (code !== 235) return fail(new Error(`Gmail SMTP auth failed: ${line}`));
+          step = 3;
+          socket.write(`MAIL FROM:<${cleanFrom}>\r\n`);
+        } else if (step === 3) {
+          if (code !== 250) return fail(new Error(`SMTP MAIL FROM error: ${line}`));
+          step = 4;
+          socket.write(`RCPT TO:<${cleanTo}>\r\n`);
+        } else if (step === 4) {
+          if (code !== 250 && code !== 251) return fail(new Error(`SMTP RCPT TO error: ${line}`));
+          step = 5;
+          socket.write("DATA\r\n");
+        } else if (step === 5) {
+          if (code !== 354) return fail(new Error(`SMTP DATA error: ${line}`));
+          step = 6;
+          socket.write(`${dotStuffed}\r\n.\r\n`);
+        } else if (step === 6) {
+          if (code !== 250) return fail(new Error(`SMTP send error: ${line}`));
+          step = 7;
+          socket.write("QUIT\r\n");
+          done();
+        }
+      }
+    });
+  });
+}
+
+function wrapEmailHtml(title, bodyHtml) {
+  return `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f7f9;font-family:'Segoe UI',Inter,Arial,sans-serif;color:#111827;">
+    <div style="max-width:540px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
+      <div style="background:#111827;color:#f8fafc;padding:20px 24px;">
+        <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#e8c668;">Fade Masters · India</div>
+        <h1 style="margin:6px 0 0;font-size:21px;font-weight:600;font-family:Georgia,serif;">${escapeEmailHtml(title)}</h1>
+      </div>
+      <div style="padding:24px;font-size:14px;line-height:1.6;">${bodyHtml}</div>
+      <div style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;">
+        Sent automatically by Fade Masters. Please do not reply with your password.
+      </div>
+    </div>
+  </body></html>`;
+}
+
+async function deliverEmail({ to, subject, kind, text, html, sensitive = false }) {
+  const id = randomId("mail");
+  const cfg = getSmtpConfig();
+  const preview = sensitive ? "[Sensitive credentials omitted from outbox log]" : text.slice(0, 300);
+
+  if (customMailTransport) {
+    try {
+      await customMailTransport({ to, subject, kind, text, html });
+      db.prepare(
+        "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
+      ).run(id, to, subject, kind, "sent", "", preview, nowIso());
+      return { status: "sent", configured: true };
+    } catch (err) {
+      db.prepare(
+        "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
+      ).run(id, to, subject, kind, "failed", String(err.message || err), preview, nowIso());
+      return { status: "failed", configured: true, error: err.message };
+    }
+  }
+
+  if (!cfg.configured) {
+    db.prepare(
+      "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
+    ).run(id, to, subject, kind, "preview_only", "", preview, nowIso());
+    if (!sensitive) {
+      console.log(`[Fade Masters Mail Preview] To: ${to} | Subject: ${subject}\n${text}\n`);
+    } else {
+      console.log(`[Fade Masters Mail Preview] To: ${to} | Subject: ${subject} (${kind})`);
+    }
+    return { status: "preview_only", configured: false };
+  }
+
+  try {
+    await sendSmtpMail({ ...cfg, to, subject, text, html });
+    db.prepare(
+      "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
+    ).run(id, to, subject, kind, "sent", "", preview, nowIso());
+    return { status: "sent", configured: true };
+  } catch (err) {
+    console.error(`[Fade Masters SMTP Error] To: ${to} ->`, err.message);
+    db.prepare(
+      "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
+    ).run(id, to, subject, kind, "failed", String(err.message || err), preview, nowIso());
+    return { status: "failed", configured: true, error: err.message };
+  }
+}
+
+async function sendWelcomeEmail(account) {
+  const roleTitle = account.role === "owner" ? "Shop Partner" : "Customer";
+  const text = `Hi ${account.name},\n\nWelcome to Fade Masters! Your ${roleTitle} account (${account.email}) has been created successfully.\n\nSign in anytime to manage your bookings or shop listings.\n\n— Fade Masters Team`;
+  const html = wrapEmailHtml(
+    "Welcome to Fade Masters",
+    `<p>Hi <strong>${escapeEmailHtml(account.name)}</strong>,</p>
+     <p>Your <strong>${escapeEmailHtml(roleTitle)}</strong> account (<code>${escapeEmailHtml(account.email)}</code>) is now active.</p>
+     <p>${
+       account.role === "owner"
+         ? "Sign in to register your salon, configure opening hours, add your barber team, and publish promo codes."
+         : "Explore nearby salons, bundle multiple grooming services, and track appointments in real time."
+     }</p>`,
+  );
+  return deliverEmail({
+    to: account.email,
+    subject: "Welcome to Fade Masters — Account Created",
+    kind: "welcome",
+    text,
+    html,
+  });
+}
+
+async function sendBarberInviteEmail({ barber, shopName, temporaryPassword }) {
+  const text = `Hi ${barber.name},\n\nYou have been added to ${shopName} on Fade Masters.\n\nEmployee ID: ${barber.employeeId}\nPersonal Email: ${barber.email}\nTemporary Password: ${temporaryPassword}\n\nSign in under "Barber team login" using your Employee ID or email, and change your password after logging in.\n\n— ${shopName} via Fade Masters`;
+  const html = wrapEmailHtml(
+    `Welcome to ${shopName}`,
+    `<p>Hi <strong>${escapeEmailHtml(barber.name)}</strong>,</p>
+     <p>Your shop owner has created your Fade Masters barber account for <strong>${escapeEmailHtml(shopName)}</strong>.</p>
+     <div style="margin:16px 0;padding:14px 16px;border:1px solid #d7e2cf;border-radius:10px;background:#f5f8f2;">
+       <div><strong>Employee ID:</strong> <code>${escapeEmailHtml(barber.employeeId)}</code></div>
+       <div><strong>Email:</strong> ${escapeEmailHtml(barber.email)}</div>
+       <div><strong>Temporary Password:</strong> <code>${escapeEmailHtml(temporaryPassword)}</code></div>
+     </div>
+     <p>Use <strong>Barber team login</strong> to sign in, then update your password from the account menu.</p>`,
+  );
+  return deliverEmail({
+    to: barber.email,
+    subject: `Your Fade Masters Barber Login — ${shopName}`,
+    kind: "barber_invite",
+    text,
+    html,
+    sensitive: true,
+  });
+}
+
+async function sendPasswordResetEmail(account, otp) {
+  const text = `Hi ${account.name},\n\nYour Fade Masters password reset code is: ${otp}\n\nThis 6-digit code expires in 15 minutes. If you did not request a reset, ignore this email.\n\n— Fade Masters Security`;
+  const html = wrapEmailHtml(
+    "Password Reset Code",
+    `<p>Hi <strong>${escapeEmailHtml(account.name)}</strong>,</p>
+     <p>Use this 6-digit verification code to reset your Fade Masters password (valid for <strong>15 minutes</strong>):</p>
+     <div style="margin:18px 0;padding:14px 20px;border-radius:10px;background:#edf2e8;color:#164030;font-size:26px;font-weight:700;letter-spacing:0.24em;text-align:center;">
+       ${escapeEmailHtml(otp)}
+     </div>
+     <p style="color:#6c7267;font-size:12px;">If you did not request this reset, you can safely ignore this message.</p>`,
+  );
+  return deliverEmail({
+    to: account.email,
+    subject: "Fade Masters — Your 6-digit Password Reset Code",
+    kind: "password_reset",
+    text,
+    html,
+    sensitive: true,
+  });
+}
+
+async function sendPasswordChangedEmail(account) {
+  const text = `Hi ${account.name},\n\nYour Fade Masters password was just updated. If this wasn't you, reset your password immediately.\n\n— Fade Masters Security`;
+  const html = wrapEmailHtml(
+    "Password Updated",
+    `<p>Hi <strong>${escapeEmailHtml(account.name)}</strong>,</p>
+     <p>Your Fade Masters account password was successfully changed. Existing sessions were signed out for security.</p>`,
+  );
+  return deliverEmail({
+    to: account.email,
+    subject: "Fade Masters — Password Changed Confirmation",
+    kind: "password_changed",
+    text,
+    html,
+  });
+}
+
+function bookingEmailContext(appointmentId) {
+  const appt = db.prepare("SELECT * FROM appointments WHERE id=?").get(appointmentId);
+  if (!appt) return null;
+  const shop = db.prepare("SELECT * FROM shops WHERE id=?").get(appt.shop_id);
+  const customer = sqlUser.get(appt.customer_id);
+  const barber = sqlUser.get(appt.barber_id);
+  const owner = shop ? sqlUser.get(shop.owner_id) : null;
+  const ids = parseJsonArray(appt.services_json);
+  const serviceList = (ids.length ? ids : [appt.service_id])
+    .map((sid) => serviceRecord(sid, appt.shop_id) || catalogById.get(sid))
+    .filter(Boolean);
+  const servicesLabel = serviceList.map((s) => s.name).join(" + ") || appt.service_id;
+  return { appt, shop, customer, barber, owner, servicesLabel };
+}
+
+async function sendBookingCreatedEmails(appointmentId) {
+  const ctx = bookingEmailContext(appointmentId);
+  if (!ctx || !ctx.customer || !ctx.shop || !ctx.barber) return { customerStatus: "skipped" };
+  const { appt, shop, customer, barber, owner, servicesLabel } = ctx;
+  const custText = `Hi ${customer.name},\n\nYour appointment request at ${shop.name} is recorded.\n\nServices: ${servicesLabel}\nStylist: ${barber.name}\nDate & Time: ${appt.date} at ${appt.time}\nTotal: ₹${appt.price}\nYour Check-in PIN: ${appt.checkin_code}\n\nShare this 4-digit PIN when you arrive at the studio chair.\n\n— ${shop.name} via Fade Masters`;
+  const custHtml = wrapEmailHtml(
+    `Booking Requested · ${shop.name}`,
+    `<p>Hi <strong>${escapeEmailHtml(customer.name)}</strong>,</p>
+     <p>We received your booking request at <strong>${escapeEmailHtml(shop.name)}</strong> (${escapeEmailHtml(shop.area)}, ${escapeEmailHtml(shop.city)}).</p>
+     <div style="margin:14px 0;padding:14px 16px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
+       <div><strong>Services:</strong> ${escapeEmailHtml(servicesLabel)}</div>
+       <div><strong>Stylist:</strong> ${escapeEmailHtml(barber.name)}</div>
+       <div><strong>Date &amp; Time:</strong> ${escapeEmailHtml(appt.date)} at ${escapeEmailHtml(appt.time)} (${Number(appt.duration_minutes) || 30} min)</div>
+       <div><strong>Estimated Total:</strong> ₹${Number(appt.price) || 0}</div>
+     </div>
+     <div style="margin:14px 0;padding:12px 16px;border-radius:10px;background:#fef7e0;color:#111827;text-align:center;">
+       <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#7c5e10;">Your 4-Digit Chair Check-in PIN</div>
+       <strong style="font-size:26px;letter-spacing:0.25em;">${escapeEmailHtml(appt.checkin_code)}</strong>
+     </div>`,
+  );
+  const custRes = await deliverEmail({
+    to: customer.email,
+    subject: `Booking & Check-in PIN (${appt.checkin_code}) — ${shop.name}`,
+    kind: "booking_created",
+    text: custText,
+    html: custHtml,
+    sensitive: true,
+  });
+
+  const barberText = `Hi ${barber.name},\n\nNew booking request at ${shop.name}:\nCustomer: ${customer.name}\nServices: ${servicesLabel}\nDate & Time: ${appt.date} at ${appt.time}\nAmount: ₹${appt.price}\n\nOpen your Barber Desk on Fade Masters to confirm this visit.`;
+  const barberHtml = wrapEmailHtml(
+    "New Client Booking Request",
+    `<p>Hi <strong>${escapeEmailHtml(barber.name)}</strong>,</p>
+     <p><strong>${escapeEmailHtml(customer.name)}</strong> requested <strong>${escapeEmailHtml(servicesLabel)}</strong> on <strong>${escapeEmailHtml(appt.date)}</strong> at <strong>${escapeEmailHtml(appt.time)}</strong> (₹${Number(appt.price) || 0}).</p>
+     <p>Sign in to your Barber Desk to approve this slot.</p>`,
+  );
+  await deliverEmail({
+    to: barber.email,
+    subject: `New Booking: ${customer.name} · ${appt.date} ${appt.time}`,
+    kind: "booking_alert",
+    text: barberText,
+    html: barberHtml,
+  });
+
+  if (owner && owner.email && owner.email !== barber.email) {
+    await deliverEmail({
+      to: owner.email,
+      subject: `[${shop.name}] New Booking: ${customer.name} (${appt.date} ${appt.time})`,
+      kind: "booking_owner_alert",
+      text: `Hi ${owner.name},\n\n${customer.name} booked ${servicesLabel} with ${barber.name} at ${shop.name} on ${appt.date} at ${appt.time} (₹${appt.price}).`,
+      html: wrapEmailHtml(
+        `New Booking · ${shop.name}`,
+        `<p><strong>${escapeEmailHtml(customer.name)}</strong> booked <strong>${escapeEmailHtml(servicesLabel)}</strong> with <strong>${escapeEmailHtml(barber.name)}</strong> on ${escapeEmailHtml(appt.date)} at ${escapeEmailHtml(appt.time)} (₹${Number(appt.price) || 0}).</p>`,
+      ),
+    });
+  }
+  return custRes;
+}
+
+async function sendBookingStatusEmail(appointmentId, status) {
+  const ctx = bookingEmailContext(appointmentId);
+  if (!ctx || !ctx.customer || !ctx.shop || !ctx.barber) return;
+  const { appt, shop, customer, barber, servicesLabel } = ctx;
+  if (status === "confirmed") {
+    await deliverEmail({
+      to: customer.email,
+      subject: `Confirmed: ${shop.name} on ${appt.date} at ${appt.time}`,
+      kind: "booking_confirmed",
+      text: `Hi ${customer.name},\n\nYour visit at ${shop.name} is confirmed for ${appt.date} at ${appt.time} with ${barber.name}.\nAddress: ${shop.address}\nCheck-in PIN: ${appt.checkin_code}\n\n— ${shop.name} via Fade Masters`,
+      html: wrapEmailHtml(
+        `Booking Confirmed · ${shop.name}`,
+        `<p>Hi <strong>${escapeEmailHtml(customer.name)}</strong>, your chair is locked!</p>
+         <p><strong>${escapeEmailHtml(servicesLabel)}</strong> with <strong>${escapeEmailHtml(barber.name)}</strong> on <strong>${escapeEmailHtml(appt.date)}</strong> at <strong>${escapeEmailHtml(appt.time)}</strong>.</p>
+         <p><strong>Studio address:</strong> ${escapeEmailHtml(shop.address)}</p>
+         <div style="margin:12px 0;padding:12px;border-radius:10px;background:#fef7e0;text-align:center;">
+           <div style="font-size:11px;color:#7c5e10;">CHECK-IN PIN</div>
+           <strong style="font-size:24px;letter-spacing:0.22em;">${escapeEmailHtml(appt.checkin_code)}</strong>
+         </div>`,
+      ),
+      sensitive: true,
+    });
+  } else if (status === "completed") {
+    await deliverEmail({
+      to: customer.email,
+      subject: `Thank you for visiting ${shop.name}`,
+      kind: "booking_completed",
+      text: `Hi ${customer.name},\n\nThank you for visiting ${shop.name} (${servicesLabel}, ₹${appt.price}). View your GST invoice and leave a review in My Bookings.\n\n— Fade Masters`,
+      html: wrapEmailHtml(
+        `Visit Complete · ${shop.name}`,
+        `<p>Hi <strong>${escapeEmailHtml(customer.name)}</strong>, thanks for grooming with <strong>${escapeEmailHtml(barber.name)}</strong>.</p>
+         <p>Total billed: <strong>₹${Number(appt.price) || 0}</strong>. Open <strong>My Bookings</strong> to view your printable GST invoice or leave a verified rating.</p>`,
+      ),
+    });
+  } else if (status === "cancelled_by_customer") {
+    await deliverEmail({
+      to: barber.email,
+      subject: `Booking Cancelled: ${customer.name} (${appt.date} ${appt.time})`,
+      kind: "booking_cancelled",
+      text: `Hi ${barber.name},\n\n${customer.name} cancelled their ${servicesLabel} booking for ${appt.date} at ${appt.time}. Your slot is open again.`,
+      html: wrapEmailHtml(
+        "Booking Cancelled by Customer",
+        `<p><strong>${escapeEmailHtml(customer.name)}</strong> cancelled ${escapeEmailHtml(servicesLabel)} for ${escapeEmailHtml(appt.date)} at ${escapeEmailHtml(appt.time)}. Your slot is open again.</p>`,
+      ),
+    });
+  } else if (status === "cancelled_by_shop") {
+    await deliverEmail({
+      to: customer.email,
+      subject: `Booking Update from ${shop.name}`,
+      kind: "booking_cancelled",
+      text: `Hi ${customer.name},\n\n${shop.name} had to cancel your ${appt.date} ${appt.time} slot. Please book another time on Fade Masters.`,
+      html: wrapEmailHtml(
+        "Appointment Cancelled",
+        `<p>Hi <strong>${escapeEmailHtml(customer.name)}</strong>, <strong>${escapeEmailHtml(shop.name)}</strong> could not accommodate ${escapeEmailHtml(appt.date)} at ${escapeEmailHtml(appt.time)}. Explore another free slot anytime.</p>`,
+      ),
+    });
+  } else if (status === "rescheduled") {
+    await deliverEmail({
+      to: barber.email,
+      subject: `Rescheduled: ${customer.name} -> ${appt.date} ${appt.time}`,
+      kind: "booking_rescheduled",
+      text: `Hi ${barber.name},\n\n${customer.name} moved their ${servicesLabel} appointment to ${appt.date} at ${appt.time}. Please confirm on your Barber Desk.`,
+      html: wrapEmailHtml(
+        "Appointment Rescheduled",
+        `<p><strong>${escapeEmailHtml(customer.name)}</strong> rescheduled ${escapeEmailHtml(servicesLabel)} to <strong>${escapeEmailHtml(appt.date)}</strong> at <strong>${escapeEmailHtml(appt.time)}</strong>.</p>`,
+      ),
+    });
+  }
+}
+
+function addSseClient(userId, res) {
+  if (!sseClients.has(userId)) sseClients.set(userId, new Set());
+  sseClients.get(userId).add(res);
+}
+
+function removeSseClient(userId, res) {
+  const set = sseClients.get(userId);
+  if (!set) return;
+  set.delete(res);
+  if (!set.size) sseClients.delete(userId);
+}
+
+function emitEvent(userIds, event, payload = {}) {
+  const data = JSON.stringify(payload);
+  for (const userId of new Set(userIds.filter(Boolean))) {
+    const clients = sseClients.get(userId);
+    if (!clients) continue;
+    for (const res of clients) {
+      try {
+        res.write(`event: ${event}\ndata: ${data}\n\n`);
+      } catch {
+        removeSseClient(userId, res);
+      }
+    }
+  }
+}
+
+function pushNotification(userId, { title, body, kind = "info", bookingId = "" }) {
+  if (!userId) return null;
+  const id = randomId("notif");
+  const createdAt = nowIso();
+  db.prepare(
+    "INSERT INTO notifications (id,user_id,title,body,kind,booking_id,read,created_at) VALUES (?,?,?,?,?,?,0,?)",
+  ).run(id, userId, title, body, kind, bookingId, createdAt);
+  const item = { id, title, body, kind, bookingId, read: false, createdAt };
+  emitEvent([userId], "notification", item);
+  return item;
+}
+
+const timeToMinutes = (hhmm) => {
+  const [h, m] = String(hhmm || "00:00")
+    .split(":")
+    .map(Number);
+  return h * 60 + m;
+};
+
+const minutesToTime = (mins) =>
+  `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+
+function parseJsonArray(raw, fallback = []) {
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function shopRatingStats(shopId) {
+  const row = db
+    .prepare(
+      "SELECT COUNT(*) AS count, AVG(rating) AS avg FROM reviews WHERE shop_id=?",
+    )
+    .get(shopId);
+  return {
+    rating: row && row.count > 0 ? Number(row.avg).toFixed(1) : "New",
+    reviews: row ? Number(row.count) : 0,
+  };
+}
+
+function barberRatingStats(barberId) {
+  const row = db
+    .prepare(
+      "SELECT COUNT(*) AS count, AVG(rating) AS avg FROM reviews WHERE barber_id=?",
+    )
+    .get(barberId);
+  return {
+    rating: row && row.count > 0 ? Number(row.avg).toFixed(1) : "New",
+    reviews: row ? Number(row.count) : 0,
+  };
+}
+
+function isValidTimeSlot(hhmm) {
+  return /^(?:0[8-9]|1[0-9]|2[0-1]):(?:00|30)$/.test(String(hhmm || ""));
+}
+
+const formatTime12h = (hhmm) => {
+  const [h, m] = String(hhmm || "09:00").split(":").map(Number);
+  const ampm = h >= 12 ? "PM" : "AM";
+  const hr = h % 12 || 12;
+  return `${hr}:${String(m || 0).padStart(2, "0")} ${ampm}`;
+};
+
+function computeAvailableSlots(shopRow, barberRow, date, durationMinutes = 30) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return [];
+  const now = new Date();
+  const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+  if (date < localToday) return [];
+  const closedDays = parseJsonArray(shopRow.closed_days_json);
+  const dayName = new Date(`${date}T12:00:00`)
+    .toLocaleDateString("en-US", { weekday: "short" })
+    .toLowerCase();
+  if (closedDays.map((d) => String(d).toLowerCase()).includes(dayName)) return [];
+
+  const profile = JSON.parse(barberRow.profile_json || "{}");
+  const offDates = Array.isArray(profile.offDates) ? profile.offDates : [];
+  if (offDates.includes(date)) return [];
+
+  const shopOpen = timeToMinutes(shopRow.open_time || "09:00");
+  const shopClose = timeToMinutes(shopRow.close_time || "20:30");
+  const shiftStart = profile.shiftStart
+    ? timeToMinutes(profile.shiftStart)
+    : shopOpen;
+  const shiftEnd = profile.shiftEnd ? timeToMinutes(profile.shiftEnd) : shopClose;
+  const startMin = Math.max(shopOpen, shiftStart, 8 * 60);
+  const endMin = Math.min(shopClose, shiftEnd, 22 * 60);
+  const duration = Math.max(15, Math.min(240, Number(durationMinutes) || 30));
+
+  const hasBreak =
+    /^\d{2}:\d{2}$/.test(String(profile.breakStart || "")) &&
+    /^\d{2}:\d{2}$/.test(String(profile.breakEnd || "")) &&
+    timeToMinutes(profile.breakStart) < timeToMinutes(profile.breakEnd);
+  const breakStartMin = hasBreak ? timeToMinutes(profile.breakStart) : -1;
+  const breakEndMin = hasBreak ? timeToMinutes(profile.breakEnd) : -1;
+
+  const existing = db
+    .prepare(
+      "SELECT id, time, duration_minutes FROM appointments WHERE shop_id=? AND barber_id=? AND date=? AND status<>'cancelled'",
+    )
+    .all(shopRow.id, barberRow.id, date)
+    .map((row) => {
+      const s = timeToMinutes(row.time);
+      return {
+        id: row.id,
+        start: s,
+        end: s + Math.max(30, Number(row.duration_minutes) || 30),
+      };
+    });
+
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  const slots = [];
+  for (let t = startMin; t + duration <= endMin; t += 30) {
+    if (date === localToday && t <= nowMinutes + 15) continue;
+    const candidateEnd = t + duration;
+    if (hasBreak && t < breakEndMin && candidateEnd > breakStartMin) continue;
+    const overlaps = existing.some(
+      (item) => t < item.end && candidateEnd > item.start,
+    );
+    if (!overlaps) slots.push(minutesToTime(t));
+  }
+  return slots;
+}
+
+function shopAvailabilitySummary(shopRow) {
+  const barbers = db
+    .prepare(
+      `SELECT u.* FROM users u JOIN barber_shops bs ON bs.barber_id=u.id
+       WHERE bs.shop_id=? AND u.role='barber' AND u.active=1`,
+    )
+    .all(shopRow.id);
+  if (!barbers.length) {
+    return {
+      nextSlotLabel: "No stylists active",
+      nextSlotDate: "",
+      nextSlotTime: "",
+      waitMinutes: null,
+      freeStylistsNow: 0,
+    };
+  }
+  const now = new Date();
+  const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+  const tmrDateObj = new Date(now.getTime() + 86400000 - now.getTimezoneOffset() * 60000);
+  const localTomorrow = tmrDateObj.toISOString().slice(0, 10);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+
+  const todayMap = barbers.map((b) => computeAvailableSlots(shopRow, b, localToday, 30));
+  const todayEarliest = todayMap
+    .map((slots) => slots[0])
+    .filter(Boolean)
+    .sort()[0];
+  if (todayEarliest) {
+    const earliestMin = timeToMinutes(todayEarliest);
+    const waitMinutes = Math.max(0, earliestMin - nowMin);
+    const freeStylistsNow = todayMap.filter(
+      (slots) => slots[0] && timeToMinutes(slots[0]) <= earliestMin + 30,
+    ).length;
+    return {
+      nextSlotLabel: `Today ${formatTime12h(todayEarliest)}`,
+      nextSlotDate: localToday,
+      nextSlotTime: todayEarliest,
+      waitMinutes,
+      freeStylistsNow,
+    };
+  }
+
+  const tmrMap = barbers.map((b) => computeAvailableSlots(shopRow, b, localTomorrow, 30));
+  const tmrEarliest = tmrMap
+    .map((slots) => slots[0])
+    .filter(Boolean)
+    .sort()[0];
+  if (tmrEarliest) {
+    return {
+      nextSlotLabel: `Tomorrow ${formatTime12h(tmrEarliest)}`,
+      nextSlotDate: localTomorrow,
+      nextSlotTime: tmrEarliest,
+      waitMinutes: null,
+      freeStylistsNow: tmrMap.filter((s) => s[0] === tmrEarliest).length,
+    };
+  }
+  return {
+    nextSlotLabel: "Check calendar slots",
+    nextSlotDate: "",
+    nextSlotTime: "",
+    waitMinutes: null,
+    freeStylistsNow: 0,
+  };
+}
+
+function fuzzyMatchScore(haystack, query) {
+  const h = String(haystack || "").toLowerCase();
+  const q = String(query || "")
+    .trim()
+    .toLowerCase();
+  if (!q) return 1;
+  if (h.includes(q)) return 3;
+  const tokens = q.split(/\s+/).filter(Boolean);
+  let score = 0;
+  for (const token of tokens) {
+    if (h.includes(token)) {
+      score += 2;
+      continue;
+    }
+    if (token.length >= 4) {
+      const words = h.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+      for (const word of words) {
+        if (Math.abs(word.length - token.length) > 2) continue;
+        let diff = 0;
+        const maxLen = Math.max(word.length, token.length);
+        for (let i = 0; i < maxLen; i += 1) {
+          if (word[i] !== token[i]) diff += 1;
+          if (diff > 2) break;
+        }
+        if (diff <= 2) {
+          score += 1;
+          break;
+        }
+      }
+    }
+  }
+  return score;
+}
+
+function requireText(value, label, max = 160, minimum = 1) {
+  if (typeof value !== "string")
+    throw new HttpError(400, `${label} is required.`);
+  const clean = value.trim();
+  if (clean.length < minimum || clean.length > max)
+    throw new HttpError(400, `${label} must be ${minimum}-${max} characters.`);
+  return clean;
+}
+
+function optionalText(value, label, max = 500) {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value !== "string" || value.trim().length > max)
+    throw new HttpError(400, `${label} is too long.`);
+  return value.trim();
+}
+
+function validEmail(value) {
+  const email = requireText(value, "Email", 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new HttpError(400, "Enter a valid email address.");
+  return email;
+}
+
+function validPassword(value) {
+  if (typeof value !== "string" || value.length < 10 || value.length > 200) {
+    throw new HttpError(400, "Password must be at least 10 characters.");
+  }
+  return value;
+}
+
+function passwordRecord(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, 64);
+  return { salt: salt.toString("hex"), hash: hash.toString("hex") };
+}
+
+function verifyPassword(password, saltHex, hashHex) {
+  const expected = Buffer.from(hashHex, "hex");
+  const actual = crypto.scryptSync(
+    String(password || ""),
+    Buffer.from(saltHex, "hex"),
+    expected.length,
+  );
+  return (
+    expected.length === actual.length &&
+    crypto.timingSafeEqual(expected, actual)
+  );
+}
+
+function createUser({
+  id = null,
+  role,
+  name,
+  email,
+  password,
+  phone = "",
+  gender = "",
+  preferredBarberGender = "any",
+  location = "",
+  region = "",
+  employeeId = null,
+  ownerId = null,
+  profile = {},
+}) {
+  const record = passwordRecord(validPassword(password));
+  const userId = id || randomId(role);
+  db.prepare(
+    `
+    INSERT INTO users (id,role,name,email,email_lc,phone,password_salt,password_hash,gender,barber_preference,location,region,employee_id,owner_id,profile_json,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `,
+  ).run(
+    userId,
+    role,
+    name,
+    email,
+    email.toLowerCase(),
+    phone,
+    record.salt,
+    record.hash,
+    gender,
+    preferredBarberGender,
+    location,
+    region,
+    employeeId,
+    ownerId,
+    JSON.stringify(profile),
+    nowIso(),
+  );
+  if (role === "owner")
+    db.prepare("INSERT INTO owner_settings (owner_id) VALUES (?)").run(userId);
+  return sqlUser.get(userId);
+}
+
+function userView(row) {
+  const profile = JSON.parse(row.profile_json || "{}");
+  return {
+    id: row.id,
+    role: row.role,
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    gender: row.gender,
+    preferredBarberGender: row.barber_preference,
+    location: row.location,
+    state: row.region,
+    employeeId: row.employee_id,
+    ownerId: row.owner_id,
+    active: Boolean(row.active),
+    ...profile,
+  };
+}
+
+function currentUser(req) {
+  const cookies = Object.fromEntries(
+    String(req.headers.cookie || "")
+      .split(";")
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .map((item) => {
+        const index = item.indexOf("=");
+        return [
+          item.slice(0, index),
+          decodeURIComponent(item.slice(index + 1)),
+        ];
+      }),
+  );
+  const token = cookies.fm_session;
+  if (!token) return null;
+  const row = db
+    .prepare(
+      `
+    SELECT users.* FROM sessions JOIN users ON users.id=sessions.user_id
+    WHERE sessions.token_hash=? AND sessions.expires_at>? AND users.active=1
+  `,
+    )
+    .get(sha256(token), Date.now());
+  return row || null;
+}
+
+function requireRole(user, roles) {
+  if (!user) throw new HttpError(401, "Please sign in to continue.");
+  if (!roles.includes(user.role))
+    throw new HttpError(403, "This account cannot perform that action.");
+  return user;
+}
+
+function clientIp(req) {
+  if (process.env.TRUST_PROXY === "1") {
+    const forwarded = String(req?.headers?.["x-forwarded-for"] || "")
+      .split(",")[0]
+      .trim();
+    if (forwarded) return forwarded.slice(0, 64);
+  }
+  return req?.socket?.remoteAddress || "unknown";
+}
+
+function isSecureRequest(req) {
+  if (process.env.COOKIE_SECURE === "1" || process.env.NODE_ENV === "production") {
+    return true;
+  }
+  if (process.env.TRUST_PROXY === "1") {
+    const proto = String(req?.headers?.["x-forwarded-proto"] || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    if (proto === "https") return true;
+  }
+  return false;
+}
+
+function isDemoSeedAllowed() {
+  return process.env.NODE_ENV !== "production" || process.env.ALLOW_DEMO_SEED === "1";
+}
+
+function enforceRateLimit(bucket, key, maxHits, windowMs, message) {
+  const now = Date.now();
+  const record = bucket.get(key);
+  if (!record || now - record.startedAt >= windowMs) {
+    if (bucket.size > 5000) bucket.clear();
+    bucket.set(key, { startedAt: now, count: 1 });
+    return;
+  }
+  if (record.count >= maxHits) {
+    throw new HttpError(429, message);
+  }
+  record.count += 1;
+}
+
+function authAttemptKey(req, identifier) {
+  return `${clientIp(req)}:${identifier.toLowerCase()}`;
+}
+
+function checkAuthRateLimit(key) {
+  const now = Date.now();
+  const record = authFailures.get(key);
+  if (record && now - record.startedAt < 15 * 60 * 1000 && record.count >= 8) {
+    throw new HttpError(
+      429,
+      "Too many sign-in attempts. Try again in 15 minutes.",
+    );
+  }
+  if (record && now - record.startedAt >= 15 * 60 * 1000)
+    authFailures.delete(key);
+}
+
+function recordAuthFailure(key) {
+  const now = Date.now();
+  const record = authFailures.get(key);
+  if (!record || now - record.startedAt >= 15 * 60 * 1000) {
+    if (authFailures.size > 5000) authFailures.clear();
+    authFailures.set(key, { startedAt: now, count: 1 });
+  } else {
+    record.count += 1;
+  }
+}
+
+function transaction(action) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = action();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    if (String(error.message).includes("UNIQUE constraint failed"))
+      throw new HttpError(
+        409,
+        "That email, employee ID, or appointment slot is already in use.",
+      );
+    throw error;
+  }
+}
+
+function audienceFor(service) {
+  if (["male", "female", "all"].includes(service.audience))
+    return service.audience;
+  const id = String(service.id || "");
+  const category = String(service.category || "").toLowerCase();
+  if (
+    [
+      "haircut",
+      "fade",
+      "taper",
+      "texturedcrop",
+      "frenchcrop",
+      "buzz",
+      "pompadour",
+      "colour",
+      "beardshape",
+      "boxedbeard",
+      "stubble",
+      "hotshave",
+      "beardtrim",
+      "cutbeard",
+      "grooming",
+      "mens_keratin",
+      "mens_charcoal_facial",
+      "mens_detan",
+      "mens_scalp_ritual",
+      "mens_pedicure",
+      "mens_groom_vip",
+    ].includes(id) ||
+    category === "beard"
+  )
+    return "male";
+  if (
+    [
+      "layercut",
+      "wolfcut",
+      "butterflycut",
+      "curtainfringe",
+      "blowdry",
+      "haircolor",
+      "threading",
+      "browdesign",
+      "waxing",
+      "fullarmswax",
+      "manicure",
+      "pedicure",
+      "nailart",
+      "nailextensions",
+      "deepcleanse",
+      "makeup",
+      "bridaltrial",
+      "partyhair",
+      "bodypolish",
+      "womens_hydrafacial",
+      "womens_balayage",
+      "womens_keratin",
+      "womens_spapedi",
+      "womens_ricawax",
+      "womens_bridal_lounge",
+    ].includes(id) ||
+    ["threading", "waxing", "nails", "makeup", "bridal"].includes(category)
+  )
+    return "female";
+  return "all";
+}
+
+function serviceRecord(serviceId, shopId) {
+  const base = catalogById.get(serviceId);
+  if (base) {
+    const assigned = db
+      .prepare(
+        "SELECT price FROM shop_services WHERE shop_id=? AND service_id=?",
+      )
+      .get(shopId, serviceId);
+    if (!assigned) return null;
+    return { ...base, price: assigned.price };
+  }
+  const custom = db
+    .prepare(
+      `
+    SELECT custom_services.*, shop_services.price AS assigned_price
+    FROM custom_services JOIN shop_services ON shop_services.service_id=custom_services.id
+    WHERE custom_services.id=? AND custom_services.shop_id=? AND shop_services.shop_id=?
+  `,
+    )
+    .get(serviceId, shopId, shopId);
+  return custom ? { ...custom, price: custom.assigned_price } : null;
+}
+
+function shopServices(shopId) {
+  return db
+    .prepare(
+      `
+    SELECT ss.service_id AS id, ss.price, c.name, c.category, c.duration, c.description, c.audience
+    FROM shop_services ss JOIN catalog_services c ON c.id=ss.service_id WHERE ss.shop_id=?
+    UNION ALL
+    SELECT cs.id, ss.price, cs.name, cs.category, cs.duration, cs.description, cs.audience
+    FROM shop_services ss JOIN custom_services cs ON cs.id=ss.service_id WHERE ss.shop_id=?
+  `,
+    )
+    .all(shopId, shopId);
+}
+
+function seedDemoMarketplace() {
+  const demoOwnerId = "owner-demo-showcase";
+  const randSecret = () => `${crypto.randomBytes(12).toString("hex")}A1!`;
+  if (!sqlUser.get(demoOwnerId)) {
+    createUser({
+      id: demoOwnerId,
+      role: "owner",
+      name: "Noir Studio Group",
+      email: `partner-${crypto.randomBytes(4).toString("hex")}@sample-fademasters.local`,
+      password: randSecret(),
+      location: "Bengaluru",
+      region: "Karnataka",
+    });
+  }
+  const createDemoBarber = (id, name, employeeId, specialty, gender, tier, photo) => {
+    if (sqlUser.get(id)) return;
+    createUser({
+      id,
+      role: "barber",
+      name,
+      email: `${id}@sample-fademasters.local`,
+      password: randSecret(),
+      gender,
+      employeeId,
+      ownerId: demoOwnerId,
+      profile: {
+        specialty,
+        tier,
+        base: 24000,
+        commission: 4000,
+        photo,
+        shiftStart: "09:00",
+        shiftEnd: "21:00",
+        breakStart: "13:30",
+        breakEnd: "14:00",
+        offDates: [],
+        duties: "Walk-in & booked studio sessions",
+      },
+    });
+  };
+  createDemoBarber("barber-demo-aarav", "Aarav Rao", "FM-DEMO-101", "Skin fades, royal beard sculpt", "male", "specialist", "/assets/images/mens-fade-haircut.jpg");
+  createDemoBarber("barber-demo-kabir", "Kabir Mehta", "FM-DEMO-102", "Charcoal facials, keratin & scalp spa", "male", "regular", "/assets/images/mens-facial-spa.jpg");
+  createDemoBarber("barber-demo-meera", "Meera Nair", "FM-DEMO-201", "Butterfly layers, balayage & silk keratin", "female", "specialist", "/assets/images/womens-hair-styling.jpg");
+  createDemoBarber("barber-demo-zoya", "Zoya Khan", "FM-DEMO-202", "Hydra-glow facials, bridal glam & gel nails", "female", "specialist", "/assets/images/womens-bridal-makeup.jpg");
+
+  const upsertShop = (s) => {
+    db.prepare(
+      `INSERT OR IGNORE INTO shops (id,owner_id,name,city,area,region,address,phone,description,photo,work_photos_json,lat,lng,open,open_time,close_time,closed_days_json,tag,created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      s.id,
+      demoOwnerId,
+      s.name,
+      s.city,
+      s.area,
+      s.region,
+      s.address,
+      s.phone,
+      s.description,
+      s.photo,
+      JSON.stringify(s.workPhotos),
+      s.lat,
+      s.lng,
+      "09:00–21:00 · Daily",
+      "09:00",
+      "21:00",
+      "[]",
+      "Sample studio",
+      nowIso(),
+    );
+    const insSvc = db.prepare("INSERT OR IGNORE INTO shop_services (shop_id,service_id,price) VALUES (?,?,?)");
+    for (const sid of s.services) {
+      const cat = catalogById.get(sid);
+      if (cat) insSvc.run(s.id, sid, cat.price);
+    }
+    const insBar = db.prepare("INSERT OR IGNORE INTO barber_shops (shop_id,barber_id) VALUES (?,?)");
+    for (const bid of s.barbers) insBar.run(s.id, bid);
+  };
+
+  upsertShop({
+    id: "shop-demo-apex",
+    name: "Apex Noir — Men's Grooming Club",
+    city: "Bengaluru",
+    area: "Indiranagar",
+    region: "Karnataka",
+    address: "100 Feet Road, HAL 2nd Stage, Indiranagar, Bengaluru",
+    phone: "+91 80 4120 7788",
+    description: "Noir & gold flagship men's grooming club offering zero-gap skin fades, eucalyptus hot-towel beard rituals, charcoal detox facials, and scalp spa suites.",
+    photo: "/assets/images/mens-fade-haircut.jpg",
+    workPhotos: ["/assets/images/mens-beard-shave.jpg", "/assets/images/mens-facial-spa.jpg", "/assets/images/salon-lounge-cover.jpg"],
+    lat: 12.9784,
+    lng: 77.6408,
+    services: [
+      "fade", "taper", "texturedcrop", "beardshape", "hotshave",
+      "mens_keratin", "mens_charcoal_facial", "mens_detan", "mens_scalp_ritual", "mens_pedicure", "mens_groom_vip", "headmassage",
+    ],
+    barbers: ["barber-demo-aarav", "barber-demo-kabir"],
+  });
+
+  upsertShop({
+    id: "shop-demo-aurum",
+    name: "Aurum Luxe — Women's & Unisex Atelier",
+    city: "Mumbai",
+    area: "Bandra West",
+    region: "Maharashtra",
+    address: "16th Road, Pali Hill, Bandra West, Mumbai",
+    phone: "+91 22 2600 9911",
+    description: "Sunlit designer salon with private women's beauty suites, hydra-glow facial rooms, rose-quartz spa pedicures, balayage bar, and bridal HD glam.",
+    photo: "/assets/images/womens-hair-styling.jpg",
+    workPhotos: ["/assets/images/womens-facial-glow.jpg", "/assets/images/womens-nails-pedicure.jpg", "/assets/images/womens-bridal-makeup.jpg"],
+    lat: 19.0607,
+    lng: 72.8305,
+    services: [
+      "layercut", "butterflycut", "blowdry", "threading", "manicure", "nailart", "bridaltrial",
+      "womens_hydrafacial", "womens_balayage", "womens_keratin", "womens_spapedi", "womens_ricawax", "womens_bridal_lounge", "cleanup",
+    ],
+    barbers: ["barber-demo-meera", "barber-demo-zoya"],
+  });
+
+  db.prepare(
+    "INSERT OR IGNORE INTO promotions (id,owner_id,shop_id,name,discount,code,min_spend,ends,description) VALUES (?,?,?,?,?,?,?,?,?)",
+  ).run("promo-demo-noir", demoOwnerId, "shop-demo-apex", "Men's Lounge Welcome", 20, "NOIR20", 300, "", "20% off Men's fades, facials & groom combos above ₹300");
+  db.prepare(
+    "INSERT OR IGNORE INTO promotions (id,owner_id,shop_id,name,discount,code,min_spend,ends,description) VALUES (?,?,?,?,?,?,?,?,?)",
+  ).run("promo-demo-glow", demoOwnerId, "shop-demo-aurum", "Aurum Glow Special", 25, "GLOW25", 500, "", "25% off Hydra-Glow facials, keratin & spa pedicure above ₹500");
+
+  const custId = "cust-demo-reviewer";
+  if (!sqlUser.get(custId)) {
+    createUser({
+      id: custId,
+      role: "customer",
+      name: "Ananya Verma",
+      email: "reviewer@sample-fademasters.local",
+      password: randSecret(),
+      gender: "nonbinary",
+      location: "Bengaluru",
+      region: "Karnataka",
+    });
+  }
+  const pastDay = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  db.prepare(
+    `INSERT OR IGNORE INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,date,time,status,payment_status,payment_method,subtotal,discount_amount,promo_code,price,note,checkin_code,created_at)
+     VALUES (?,?,?,?,?,?,45,?,?,'completed','recorded','at_salon',349,0,'',349,'Sample review visit','1234',?)`,
+  ).run("visit-demo-1", "shop-demo-apex", custId, "barber-demo-aarav", "fade", '["fade"]', pastDay, "11:00", nowIso());
+  db.prepare(
+    `INSERT OR IGNORE INTO reviews (id,shop_id,barber_id,customer_id,appointment_id,rating,hygiene_rating,punctuality_rating,comment,tags_json,created_at)
+     VALUES (?,?,?,?,?,5,5,5,?,?,?)`,
+  ).run("rev-demo-1", "shop-demo-apex", "barber-demo-aarav", custId, "visit-demo-1", "Ultra-clean charcoal suite, hot towel finish and sharp zero fade.", '["Clean tools","Great fade","On time"]', nowIso());
+
+  db.prepare(
+    `INSERT OR IGNORE INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,date,time,status,payment_status,payment_method,subtotal,discount_amount,promo_code,price,note,checkin_code,created_at)
+     VALUES (?,?,?,?,?,?,60,?,?,'completed','recorded','upi_intent',1499,0,'',1499,'Sample review visit','5678',?)`,
+  ).run("visit-demo-2", "shop-demo-aurum", custId, "barber-demo-meera", "womens_hydrafacial", '["womens_hydrafacial"]', pastDay, "15:00", nowIso());
+  db.prepare(
+    `INSERT OR IGNORE INTO reviews (id,shop_id,barber_id,customer_id,appointment_id,rating,hygiene_rating,punctuality_rating,comment,tags_json,created_at)
+     VALUES (?,?,?,?,?,5,5,5,?,?,?)`,
+  ).run("rev-demo-2", "shop-demo-aurum", "barber-demo-meera", custId, "visit-demo-2", "Private women's wing felt serene and the hydra-glow facial was spotless.", '["Clean tools","Friendly staff","On time"]', nowIso());
+}
+
+function shopView(row) {
+  const serviceRows = shopServices(row.id);
+  const staff = db
+    .prepare(
+      "SELECT barber_id FROM barber_shops WHERE shop_id=? ORDER BY barber_id",
+    )
+    .all(row.id)
+    .map((item) => item.barber_id);
+  const priceMap = Object.fromEntries(
+    serviceRows.map((service) => [service.id, service.price]),
+  );
+  const ratingStats = shopRatingStats(row.id);
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    name: row.name,
+    city: row.city,
+    area: row.area,
+    region: row.region,
+    address: row.address,
+    phone: row.phone,
+    description: row.description,
+    photo: row.photo,
+    workPhotos: JSON.parse(row.work_photos_json || "[]"),
+    lat: row.lat,
+    lng: row.lng,
+    open: row.open,
+    openTime: row.open_time || "09:00",
+    closeTime: row.close_time || "20:30",
+    closedDays: parseJsonArray(row.closed_days_json),
+    tag: row.tag,
+    directoryId: row.directory_id || "",
+    pincode: row.pincode || "",
+    rating: ratingStats.rating,
+    reviews: ratingStats.reviews,
+    isDemo: row.tag === "Sample studio",
+    availability: shopAvailabilitySummary(row),
+    services: serviceRows.map((service) => service.id),
+    servicePrices: priceMap,
+    barberIds: staff,
+  };
+}
+
+function barberRows() {
+  return db
+    .prepare(
+      "SELECT * FROM users WHERE role='barber' AND active=1 ORDER BY name",
+    )
+    .all()
+    .map((row) => {
+      const barber = userView(row);
+      const shops = db
+        .prepare(
+          "SELECT shop_id FROM barber_shops WHERE barber_id=? ORDER BY shop_id",
+        )
+        .all(row.id);
+      const stats = barberRatingStats(row.id);
+      return {
+        ...barber,
+        rating: stats.rating,
+        reviews: stats.reviews,
+        shopId: shops[0]?.shop_id || "",
+        shopIds: shops.map((item) => item.shop_id),
+      };
+    });
+}
+
+function audienceAllows(customer, service) {
+  const audience = audienceFor(service);
+  return (
+    audience === "all" ||
+    customer.gender === "nonbinary" ||
+    customer.gender === audience
+  );
+}
+
+function appointmentRows(user) {
+  let rows;
+  if (!user) return [];
+  if (user.role === "customer") {
+    rows = db
+      .prepare(
+        `
+      SELECT a.*, u.name AS customer_name, u.email AS customer_email,
+             r.id AS review_id, r.rating AS review_rating
+      FROM appointments a
+      JOIN users u ON u.id=a.customer_id
+      LEFT JOIN reviews r ON r.appointment_id=a.id
+      WHERE a.customer_id=? ORDER BY a.date,a.time
+    `,
+      )
+      .all(user.id);
+  } else if (user.role === "barber") {
+    rows = db
+      .prepare(
+        `
+      SELECT a.*, u.name AS customer_name, u.email AS customer_email,
+             r.id AS review_id, r.rating AS review_rating
+      FROM appointments a
+      JOIN users u ON u.id=a.customer_id
+      LEFT JOIN reviews r ON r.appointment_id=a.id
+      WHERE a.barber_id=? ORDER BY a.date,a.time
+    `,
+      )
+      .all(user.id);
+  } else {
+    rows = db
+      .prepare(
+        `
+      SELECT a.*, u.name AS customer_name, u.email AS customer_email,
+             r.id AS review_id, r.rating AS review_rating
+      FROM appointments a
+      JOIN users u ON u.id=a.customer_id
+      JOIN shops s ON s.id=a.shop_id
+      LEFT JOIN reviews r ON r.appointment_id=a.id
+      WHERE s.owner_id=? ORDER BY a.date,a.time
+    `,
+      )
+      .all(user.id);
+  }
+  return rows.map((row) => {
+    const serviceIds = parseJsonArray(row.services_json);
+    return {
+      id: row.id,
+      shopId: row.shop_id,
+      serviceId: row.service_id,
+      serviceIds: serviceIds.length ? serviceIds : [row.service_id],
+      durationMinutes: Number(row.duration_minutes) || 30,
+      barberId: row.barber_id,
+      customer: row.customer_name,
+      email: row.customer_email,
+      date: row.date,
+      time: row.time,
+      status: row.status,
+      paymentStatus:
+        row.payment_status === "recorded" ? "paid" : row.payment_status,
+      paymentMethod: row.payment_method || "at_salon",
+      paymentRef: row.payment_ref || "",
+      subtotal: Number(row.subtotal) || Number(row.price),
+      discountAmount: Number(row.discount_amount) || 0,
+      promoCode: row.promo_code || "",
+      price: row.price,
+      membershipBenefit: row.membership_benefit,
+      note: row.note,
+      checkinCode:
+        user.role === "customer" ? row.checkin_code || "" : "",
+      hasCheckinCode: Boolean(row.checkin_code),
+      checkedInAt: row.checked_in_at || "",
+      reviewed: Boolean(row.review_id),
+      reviewRating: row.review_rating || null,
+    };
+  });
+}
+
+function stateFor(user) {
+  const shops = db
+    .prepare("SELECT * FROM shops ORDER BY created_at DESC")
+    .all()
+    .map(shopView);
+  const visibleShopIds = new Set(shops.map((shop) => shop.id));
+  const staff = barberRows();
+  const shopStaff = Object.fromEntries(
+    shops.map((shop) => [shop.id, shop.barberIds]),
+  );
+  let memberships = [];
+  let promotions = [];
+  let owners = [];
+  let payrollPaid = {};
+  let ownerSettings = {};
+  let commissionRate = 3;
+  let customServices = [];
+  if (!user || user?.role === "customer") {
+    if (user?.role === "customer") {
+      memberships = db
+        .prepare(
+          `
+      SELECT m.*, u.name AS customer_name, u.email AS customer_email FROM memberships m
+      JOIN users u ON u.id=m.customer_id WHERE m.customer_id=? ORDER BY m.requested_at DESC
+    `,
+        )
+        .all(user.id)
+        .map((m) => ({
+          id: m.id,
+          email: m.customer_email,
+          customer: m.customer_name,
+          shopId: m.shop_id,
+          requestedAt: m.requested_at,
+          status: m.status,
+          price: m.plan_price,
+          paymentStatus: m.payment_status,
+        }));
+    }
+    promotions = db
+      .prepare("SELECT * FROM promotions ORDER BY rowid DESC")
+      .all()
+      .map((p) => ({
+        id: p.id,
+        ownerId: p.owner_id,
+        shopId: p.shop_id,
+        name: p.name,
+        discount: p.discount,
+        code: p.code || "",
+        minSpend: Number(p.min_spend) || 0,
+        ends: p.ends,
+        description: p.description,
+      }));
+  } else if (user?.role === "owner") {
+    memberships = db
+      .prepare(
+        `
+      SELECT m.*, u.name AS customer_name, u.email AS customer_email FROM memberships m
+      JOIN users u ON u.id=m.customer_id JOIN shops s ON s.id=m.shop_id
+      WHERE s.owner_id=? ORDER BY m.requested_at DESC
+    `,
+      )
+      .all(user.id)
+      .map((m) => ({
+        id: m.id,
+        email: m.customer_email,
+        customer: m.customer_name,
+        shopId: m.shop_id,
+        requestedAt: m.requested_at,
+        status: m.status,
+        price: m.plan_price,
+        paymentStatus: m.payment_status,
+      }));
+    promotions = db
+      .prepare("SELECT * FROM promotions WHERE owner_id=? ORDER BY rowid DESC")
+      .all(user.id)
+      .map((p) => ({
+        id: p.id,
+        ownerId: p.owner_id,
+        shopId: p.shop_id,
+        name: p.name,
+        discount: p.discount,
+        code: p.code || "",
+        minSpend: Number(p.min_spend) || 0,
+        ends: p.ends,
+        description: p.description,
+      }));
+    const settings =
+      db
+        .prepare("SELECT * FROM owner_settings WHERE owner_id=?")
+        .get(user.id) || {};
+    ownerSettings[user.id] = {
+      amount: settings.incentive_amount || 2500,
+      target: settings.incentive_target || 20,
+    };
+    commissionRate = settings.commission_rate || 3;
+    owners = [
+      {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        shopIds: shops
+          .filter((shop) => shop.ownerId === user.id)
+          .map((shop) => shop.id),
+      },
+    ];
+    const month = new Date().toISOString().slice(0, 7);
+    payrollPaid = Object.fromEntries(
+      db
+        .prepare(
+          `
+      SELECT p.barber_id,p.paid FROM payroll p JOIN users b ON b.id=p.barber_id
+      WHERE b.owner_id=? AND p.month=?
+    `,
+        )
+        .all(user.id, month)
+        .map((p) => [p.barber_id, Boolean(p.paid)]),
+    );
+  } else if (user?.role === "barber") {
+    const row = db.prepare("SELECT * FROM users WHERE id=?").get(user.id);
+    if (row?.owner_id) {
+      const settings =
+        db
+          .prepare("SELECT * FROM owner_settings WHERE owner_id=?")
+          .get(row.owner_id) || {};
+      ownerSettings[row.owner_id] = {
+        amount: settings.incentive_amount || 2500,
+        target: settings.incentive_target || 20,
+      };
+    }
+  }
+  customServices = db
+    .prepare("SELECT * FROM custom_services ORDER BY name")
+    .all()
+    .filter((service) => visibleShopIds.has(service.shop_id))
+    .map((service) => ({
+      id: service.id,
+      shopId: service.shop_id,
+      ownerId: service.owner_id,
+      name: service.name,
+      category: service.category,
+      price: service.price,
+      duration: service.duration,
+      description: service.description,
+      audience: service.audience,
+      photo: servicePhotoFor(service.id, service.category, service.audience),
+    }));
+  const customer =
+    user?.role === "customer"
+      ? userView(user)
+      : {
+          id: "",
+          name: "",
+          email: "",
+          phone: "",
+          gender: "",
+          preferredBarberGender: "any",
+          location: "",
+          state: "",
+        };
+  const allCatalog = db
+    .prepare("SELECT * FROM catalog_services ORDER BY category,name")
+    .all();
+  const commissionSummary =
+    user?.role === "owner"
+      ? (() => {
+          const totals = db
+            .prepare(
+              `
+      SELECT COUNT(*) AS count, COALESCE(SUM(a.price),0) AS gross FROM appointments a
+      JOIN shops s ON s.id=a.shop_id WHERE s.owner_id=? AND (a.status='completed' OR a.payment_status='recorded') AND a.membership_benefit IS NULL
+    `,
+            )
+            .get(user.id);
+          return {
+            bookings: totals.count,
+            gross: totals.gross,
+            rate: commissionRate,
+            estimate: Math.round((totals.gross * commissionRate) / 100),
+          };
+        })()
+      : null;
+  const reviews = db
+    .prepare(
+      `
+    SELECT r.*, u.name AS customer_name
+    FROM reviews r JOIN users u ON u.id=r.customer_id
+    ORDER BY r.created_at DESC LIMIT 200
+  `,
+    )
+    .all()
+    .map((r) => ({
+      id: r.id,
+      shopId: r.shop_id,
+      barberId: r.barber_id,
+      appointmentId: r.appointment_id,
+      customerName: r.customer_name,
+      rating: r.rating,
+      hygieneRating: r.hygiene_rating,
+      punctualityRating: r.punctuality_rating,
+      comment: r.comment,
+      tags: parseJsonArray(r.tags_json),
+      createdAt: r.created_at,
+    }));
+  const favorites =
+    user?.role === "customer"
+      ? db
+          .prepare("SELECT shop_id FROM favorites WHERE customer_id=?")
+          .all(user.id)
+          .map((row) => row.shop_id)
+      : [];
+  const notifications = user
+    ? db
+        .prepare(
+          "SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 40",
+        )
+        .all(user.id)
+        .map((n) => ({
+          id: n.id,
+          title: n.title,
+          body: n.body,
+          kind: n.kind,
+          bookingId: n.booking_id,
+          read: Boolean(n.read),
+          createdAt: n.created_at,
+        }))
+    : [];
+  return {
+    state: {
+      appointments: appointmentRows(user),
+      customers: user?.role === "customer" ? [customer] : [],
+      customer,
+      owners,
+      shops,
+      shopOverrides: {},
+      payrollPaid,
+      memberships,
+      reviews,
+      favorites,
+      notifications,
+      selectedCity: customer.location || "",
+      selectedState: customer.state || "All India",
+      barbers: staff,
+      promotions,
+      shopStaff,
+      ownerSettings,
+      customServices,
+      commissionRate,
+      incentivePlan: 2500,
+      incentiveTarget: 20,
+      commissionSummary,
+    },
+    catalog: allCatalog.map((row) => ({
+      id: row.id,
+      name: row.name,
+      price: row.price,
+      duration: row.duration,
+      category: row.category,
+      description: row.description,
+      audience: row.audience,
+      photo: servicePhotoFor(row.id, row.category, row.audience),
+    })),
+  };
+}
+
+function bootstrap(user) {
+  return {
+    authenticated: Boolean(user),
+    user: user ? userView(user) : null,
+    placesEnabled: Boolean(process.env.GOOGLE_MAPS_API_KEY),
+    emailConfigured: isMailerConfigured(),
+    demoSeedEnabled: isDemoSeedAllowed(),
+    ...stateFor(user),
+  };
+}
+
+function validateGender(gender, allowEmpty = false) {
+  const value = gender === undefined || gender === null ? "" : String(gender);
+  if (
+    (allowEmpty && value === "") ||
+    ["male", "female", "nonbinary", "unspecified"].includes(value)
+  )
+    return value;
+  throw new HttpError(400, "Choose a valid gender option.");
+}
+
+function cleanImage(value, label) {
+  const image = optionalText(value, label, 2048);
+  if (!image) return "";
+  if (/^\/(uploads|assets\/images)\/[a-zA-Z0-9._-]+$/.test(image)) return image;
+  let url;
+  try {
+    url = new URL(image);
+  } catch {
+    throw new HttpError(400, `${label} must be a valid HTTPS URL or uploaded image.`);
+  }
+  if (url.protocol !== "https:")
+    throw new HttpError(400, `${label} must use HTTPS.`);
+  return url.href;
+}
+
+function cleanShop(body, ownerId, newShop = false) {
+  const id = requireText(body.id, "Shop ID", 80);
+  if (newShop && !/^shop-[a-zA-Z0-9-]{5,75}$/.test(id))
+    throw new HttpError(400, "Invalid shop ID.");
+  const region = requireText(body.region, "State / Union Territory", 80);
+  if (!INDIA_REGIONS.has(region))
+    throw new HttpError(400, "Choose a valid Indian state or union territory.");
+  const lat =
+    body.lat === undefined || body.lat === null || body.lat === ""
+      ? null
+      : Number(body.lat);
+  const lng =
+    body.lng === undefined || body.lng === null || body.lng === ""
+      ? null
+      : Number(body.lng);
+  if (
+    (lat === null) !== (lng === null) ||
+    (lat !== null &&
+      (!Number.isFinite(lat) ||
+        Math.abs(lat) > 90 ||
+        !Number.isFinite(lng) ||
+        Math.abs(lng) > 180))
+  ) {
+    throw new HttpError(
+      400,
+      "Map coordinates must be a valid latitude and longitude.",
+    );
+  }
+  const workPhotos = Array.isArray(body.workPhotos)
+    ? body.workPhotos.slice(0, 20).map((photo) => {
+        if (typeof photo === "string")
+          return cleanImage(photo, "Gallery image");
+        return {
+          url: cleanImage(photo?.url, "Gallery image"),
+          caption: optionalText(photo?.caption, "Gallery caption", 120),
+        };
+      })
+    : [];
+  const openTime = /^\d{2}:\d{2}$/.test(String(body.openTime || ""))
+    ? String(body.openTime)
+    : "09:00";
+  const closeTime = /^\d{2}:\d{2}$/.test(String(body.closeTime || ""))
+    ? String(body.closeTime)
+    : "20:30";
+  const validDays = new Set(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+  const closedDays = Array.isArray(body.closedDays)
+    ? [
+        ...new Set(
+          body.closedDays
+            .map((d) => String(d).trim().toLowerCase().slice(0, 3))
+            .filter((d) => validDays.has(d)),
+        ),
+      ]
+    : [];
+  return {
+    id,
+    ownerId,
+    name: requireText(body.name, "Shop name", 120, 2),
+    city: requireText(body.city, "City", 100),
+    area: requireText(body.area, "District / neighborhood", 120),
+    region,
+    address: requireText(body.address, "Address", 300),
+    pincode: /^\d{6}$/.test(String(body.pincode || "").trim())
+      ? String(body.pincode).trim()
+      : "",
+    directoryId: optionalText(body.directoryId, "Directory ID", 140),
+    phone: optionalText(body.phone, "Phone", 40),
+    description: requireText(body.description, "Shop description", 500, 2),
+    photo: cleanImage(body.photo, "Shop photo"),
+    workPhotos,
+    lat,
+    lng,
+    open: optionalText(body.open, "Hours", 80) || `${openTime}–${closeTime}`,
+    openTime,
+    closeTime,
+    closedDays,
+  };
+}
+
+function addOrUpdateShop(owner, body, creating) {
+  const shop = cleanShop(body, owner.id, creating);
+  const existing = db.prepare("SELECT * FROM shops WHERE id=?").get(shop.id);
+  if (creating && existing)
+    throw new HttpError(409, "That shop ID already exists.");
+  if (!creating && (!existing || existing.owner_id !== owner.id))
+    throw new HttpError(404, "Shop not found in your account.");
+  if (creating) {
+    db.prepare(
+      `
+      INSERT INTO shops (id,owner_id,name,city,area,region,address,pincode,directory_id,phone,description,photo,work_photos_json,lat,lng,open,open_time,close_time,closed_days_json,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `,
+    ).run(
+      shop.id,
+      owner.id,
+      shop.name,
+      shop.city,
+      shop.area,
+      shop.region,
+      shop.address,
+      shop.pincode,
+      shop.directoryId,
+      shop.phone,
+      shop.description,
+      shop.photo,
+      JSON.stringify(shop.workPhotos),
+      shop.lat,
+      shop.lng,
+      shop.open,
+      shop.openTime,
+      shop.closeTime,
+      JSON.stringify(shop.closedDays),
+      nowIso(),
+    );
+  } else {
+    db.prepare(
+      `
+      UPDATE shops SET name=?,city=?,area=?,region=?,address=?,pincode=?,directory_id=?,phone=?,description=?,photo=?,work_photos_json=?,lat=?,lng=?,open=?,open_time=?,close_time=?,closed_days_json=? WHERE id=? AND owner_id=?
+    `,
+    ).run(
+      shop.name,
+      shop.city,
+      shop.area,
+      shop.region,
+      shop.address,
+      shop.pincode,
+      shop.directoryId,
+      shop.phone,
+      shop.description,
+      shop.photo,
+      JSON.stringify(shop.workPhotos),
+      shop.lat,
+      shop.lng,
+      shop.open,
+      shop.openTime,
+      shop.closeTime,
+      JSON.stringify(shop.closedDays),
+      shop.id,
+      owner.id,
+    );
+  }
+  if (Array.isArray(body.services))
+    setShopServices(owner, shop.id, body.services, body.servicePrices || {});
+  return shop;
+}
+
+function setShopServices(owner, shopId, ids, prices = {}) {
+  if (
+    !db
+      .prepare("SELECT 1 FROM shops WHERE id=? AND owner_id=?")
+      .get(shopId, owner.id)
+  )
+    throw new HttpError(404, "Shop not found in your account.");
+  if (!Array.isArray(ids) || ids.length > 100)
+    throw new HttpError(400, "Choose a valid service list.");
+  const unique = [
+    ...new Set(ids.map((id) => requireText(String(id), "Service ID", 100))),
+  ];
+  const insert = db.prepare(
+    "INSERT INTO shop_services (shop_id,service_id,price) VALUES (?,?,?)",
+  );
+  db.prepare("DELETE FROM shop_services WHERE shop_id=?").run(shopId);
+  for (const id of unique) {
+    const base = catalogById.get(id);
+    const custom = db
+      .prepare(
+        "SELECT * FROM custom_services WHERE id=? AND shop_id=? AND owner_id=?",
+      )
+      .get(id, shopId, owner.id);
+    if (!base && !custom)
+      throw new HttpError(
+        400,
+        "A selected service is not available in this shop's catalog.",
+      );
+    const defaultPrice = custom ? custom.price : base.price;
+    const price = prices[id] === undefined ? defaultPrice : Number(prices[id]);
+    if (!Number.isInteger(price) || price < 0 || price > 1000000)
+      throw new HttpError(400, "Service prices must be whole rupee amounts.");
+    insert.run(shopId, id, price);
+  }
+}
+
+function createBarber(owner, shopId, body) {
+  const shop = db
+    .prepare("SELECT id FROM shops WHERE id=? AND owner_id=?")
+    .get(shopId, owner.id);
+  if (!shop) throw new HttpError(404, "Shop not found in your account.");
+  const name = requireText(body.name, "Barber name", 120, 2);
+  const email = validEmail(body.email);
+  const employeeId = requireText(
+    body.employeeId,
+    "Employee ID",
+    40,
+  ).toUpperCase();
+  const id = body.id
+    ? requireText(body.id, "Barber ID", 100)
+    : randomId("barber");
+  if (db.prepare("SELECT id FROM users WHERE id=?").get(id))
+    throw new HttpError(409, "That barber account already exists.");
+  const tier = String(body.tier || "regular");
+  if (!["intern", "regular", "specialist"].includes(tier))
+    throw new HttpError(400, "Choose a valid barber tier.");
+  const gender = validateGender(body.gender, true);
+  const profile = {
+    specialty: requireText(body.specialty, "Specialty", 160, 2),
+    tier,
+    initials: name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join("")
+      .toUpperCase(),
+    base: Math.min(10000000, Math.max(0, Number(body.base) || 0)),
+    commission: Math.min(10000000, Math.max(0, Number(body.commission) || 0)),
+    rating: "New",
+    active: true,
+    shopId,
+    shopIds: [shopId],
+    photo: cleanImage(body.photo, "Barber photo"),
+    workPhotos: body.workPhoto
+      ? [cleanImage(body.workPhoto, "Work photo")]
+      : [],
+    duties:
+      tier === "intern"
+        ? "Assisted services, hygiene, practice cuts and supervised customer care."
+        : tier === "specialist"
+          ? "Advanced services, consultation and mentoring."
+          : "Independent appointments and standard services.",
+  };
+  const user = createUser({
+    id,
+    role: "barber",
+    name,
+    email,
+    password: body.password,
+    phone: "",
+    gender,
+    employeeId,
+    ownerId: owner.id,
+    profile,
+  });
+  db.prepare("INSERT INTO barber_shops (shop_id,barber_id) VALUES (?,?)").run(
+    shopId,
+    user.id,
+  );
+  return userView(user);
+}
+
+function createAppointment(customer, body) {
+  const shop = db
+    .prepare("SELECT * FROM shops WHERE id=?")
+    .get(String(body.shopId || ""));
+  if (!shop)
+    throw new HttpError(404, "This shop is not registered on Fade Masters.");
+  const barber = db
+    .prepare(
+      `
+    SELECT u.* FROM users u JOIN barber_shops bs ON bs.barber_id=u.id
+    WHERE u.id=? AND bs.shop_id=? AND u.role='barber' AND u.active=1
+  `,
+    )
+    .get(String(body.barberId || ""), shop.id);
+  if (!barber)
+    throw new HttpError(400, "Choose an active barber assigned to this shop.");
+  const customerProfile = userView(customer);
+  const preference = customerProfile.preferredBarberGender || "any";
+  if (preference !== "any" && preference !== barber.gender)
+    throw new HttpError(403, "Choose a barber matching your saved preference.");
+
+  const rawServiceIds =
+    Array.isArray(body.serviceIds) && body.serviceIds.length
+      ? body.serviceIds
+      : [body.serviceId];
+  const uniqueIds = [
+    ...new Set(rawServiceIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ].slice(0, 10);
+  if (!uniqueIds.length)
+    throw new HttpError(400, "Choose at least one service at this shop.");
+  const selectedServices = uniqueIds.map((serviceId) => {
+    const svc = serviceRecord(serviceId, shop.id);
+    if (!svc)
+      throw new HttpError(400, "Choose a service registered at this shop.");
+    if (!audienceAllows(customerProfile, svc))
+      throw new HttpError(
+        403,
+        "That service is not available for your saved profile.",
+      );
+    return svc;
+  });
+  const primaryService = selectedServices[0];
+
+  const date = requireText(String(body.date || ""), "Appointment date", 10);
+  const time = requireText(String(body.time || ""), "Appointment time", 5);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    date < new Date().toISOString().slice(0, 10) ||
+    !isValidTimeSlot(time)
+  ) {
+    throw new HttpError(
+      400,
+      "Choose a valid upcoming date and appointment time.",
+    );
+  }
+
+  const totalDuration = Math.min(
+    240,
+    Math.max(
+      15,
+      selectedServices.reduce((sum, s) => sum + (Number(s.duration) || 30), 0),
+    ),
+  );
+  const freeSlots = computeAvailableSlots(shop, barber, date, totalDuration);
+  if (!freeSlots.includes(time)) {
+    throw new HttpError(
+      409,
+      "That slot does not fit the selected service duration or is unavailable.",
+    );
+  }
+
+  const id = randomId("visit");
+  const membershipBenefit = body.membershipBenefit
+    ? String(body.membershipBenefit)
+    : null;
+  if (membershipBenefit) {
+    if (selectedServices.length > 1)
+      throw new HttpError(
+        400,
+        "Monthly membership benefits apply to one eligible service per visit.",
+      );
+    const benefits =
+      customer.gender === "female"
+        ? ["layercut", "browdesign", "cleanup"]
+        : customer.gender === "male"
+          ? ["haircut", "beardshape", "faceclean"]
+          : [];
+    if (
+      membershipBenefit !== primaryService.id ||
+      !benefits.includes(primaryService.id)
+    )
+      throw new HttpError(400, "Invalid membership benefit.");
+    if (
+      !db
+        .prepare(
+          "SELECT id FROM memberships WHERE customer_id=? AND shop_id=? AND status='active'",
+        )
+        .get(customer.id, shop.id)
+    )
+      throw new HttpError(
+        403,
+        "An active membership at this shop is required for this benefit.",
+      );
+    const month = date.slice(0, 7);
+    if (
+      db
+        .prepare(
+          "SELECT id FROM appointments WHERE customer_id=? AND membership_benefit=? AND substr(date,1,7)=? AND status<>'cancelled'",
+        )
+        .get(customer.id, primaryService.id, month)
+    )
+      throw new HttpError(
+        409,
+        "This monthly membership benefit has already been used.",
+      );
+  }
+
+  const subtotal = selectedServices.reduce((sum, s) => sum + s.price, 0);
+  let promoCode = "";
+  let discountAmount = 0;
+  if (!membershipBenefit && body.promoCode) {
+    const requestedCode = String(body.promoCode).trim().toUpperCase();
+    const promo = db
+      .prepare(
+        "SELECT * FROM promotions WHERE shop_id=? AND upper(code)=? ORDER BY rowid DESC LIMIT 1",
+      )
+      .get(shop.id, requestedCode);
+    const today = new Date().toISOString().slice(0, 10);
+    if (!promo || (promo.ends && promo.ends < today)) {
+      throw new HttpError(400, "Promo code is invalid or expired for this shop.");
+    }
+    if (subtotal < (Number(promo.min_spend) || 0)) {
+      throw new HttpError(
+        400,
+        `Minimum spend of ₹${promo.min_spend} required for ${promo.code}.`,
+      );
+    }
+    promoCode = promo.code;
+    discountAmount = Math.round((subtotal * promo.discount) / 100);
+  }
+
+  const finalPrice = membershipBenefit
+    ? 0
+    : Math.max(0, subtotal - discountAmount);
+  const paymentMethod = membershipBenefit
+    ? "membership"
+    : ["at_salon", "upi_intent"].includes(body.paymentMethod)
+      ? body.paymentMethod
+      : "at_salon";
+  const paymentRef =
+    paymentMethod === "upi_intent"
+      ? optionalText(body.paymentRef, "Payment reference", 60) ||
+        `UPI-DEMO-${Date.now().toString().slice(-6)}`
+      : "";
+  const checkinCode = String(Math.floor(1000 + Math.random() * 9000));
+  const note = optionalText(body.note, "Appointment note", 500);
+
+  db.prepare(
+    `
+    INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?)
+  `,
+  ).run(
+    id,
+    shop.id,
+    customer.id,
+    barber.id,
+    primaryService.id,
+    JSON.stringify(selectedServices.map((s) => s.id)),
+    totalDuration,
+    date,
+    time,
+    membershipBenefit ? "included" : "unpaid",
+    paymentMethod,
+    paymentRef,
+    subtotal,
+    discountAmount,
+    promoCode,
+    finalPrice,
+    membershipBenefit,
+    note,
+    checkinCode,
+    nowIso(),
+  );
+
+  const summaryNames = selectedServices.map((s) => s.name).join(" + ");
+  pushNotification(barber.id, {
+    title: "New booking request",
+    body: `${customer.name} requested ${summaryNames} on ${date} at ${time}.`,
+    kind: "booking",
+    bookingId: id,
+  });
+  pushNotification(shop.owner_id, {
+    title: `New request at ${shop.name}`,
+    body: `${customer.name} booked ${summaryNames} with ${barber.name} (${date} · ${time}).`,
+    kind: "booking",
+    bookingId: id,
+  });
+  emitEvent([customer.id, barber.id, shop.owner_id], "booking.created", {
+    id,
+    shopId: shop.id,
+    barberId: barber.id,
+  });
+  return id;
+}
+
+function syncCustomer(user, snapshot) {
+  const profile = snapshot.customer || {};
+  const name = requireText(profile.name, "Name", 120, 2);
+  const email = validEmail(profile.email);
+  const phone = optionalText(profile.phone, "Phone", 40);
+  const gender = validateGender(profile.gender, true);
+  const preference = ["any", "male", "female", "nonbinary"].includes(
+    profile.preferredBarberGender,
+  )
+    ? profile.preferredBarberGender
+    : "any";
+  const location = optionalText(profile.location, "City", 100);
+  const region =
+    profile.state && INDIA_REGIONS.has(profile.state)
+      ? profile.state
+      : user.region;
+  db.prepare(
+    "UPDATE users SET name=?,email=?,email_lc=?,phone=?,gender=?,barber_preference=?,location=?,region=? WHERE id=?",
+  ).run(
+    name,
+    email,
+    email,
+    phone,
+    gender,
+    preference,
+    location,
+    region,
+    user.id,
+  );
+  const existing = new Map(
+    db
+      .prepare(
+        "SELECT id,status,payment_status,membership_benefit FROM appointments WHERE customer_id=?",
+      )
+      .all(user.id)
+      .map((row) => [row.id, row]),
+  );
+  const appointments = Array.isArray(snapshot.appointments)
+    ? snapshot.appointments
+    : [];
+  for (const appointment of appointments) {
+    const prior = existing.get(appointment.id);
+    if (prior) {
+      if (
+        appointment.status === "cancelled" &&
+        prior.status !== "cancelled" &&
+        prior.status !== "completed"
+      ) {
+        db.prepare(
+          "UPDATE appointments SET status='cancelled' WHERE id=? AND customer_id=?",
+        ).run(prior.id, user.id);
+      }
+      continue;
+    }
+    if (appointment.status !== "pending")
+      throw new HttpError(
+        400,
+        "New customer appointments must begin as pending requests.",
+      );
+    createAppointment(user, appointment);
+  }
+  const existingMemberships = new Set(
+    db
+      .prepare("SELECT id FROM memberships WHERE customer_id=?")
+      .all(user.id)
+      .map((row) => row.id),
+  );
+  for (const membership of Array.isArray(snapshot.memberships)
+    ? snapshot.memberships
+    : []) {
+    if (existingMemberships.has(membership.id)) continue;
+    const shopId = String(membership.shopId || "");
+    const shop = db.prepare("SELECT id FROM shops WHERE id=?").get(shopId);
+    if (!shop)
+      throw new HttpError(
+        404,
+        "Choose a Fade Masters-registered shop for membership.",
+      );
+    const benefits =
+      user.gender === "female"
+        ? ["layercut", "browdesign", "cleanup"]
+        : user.gender === "male"
+          ? ["haircut", "beardshape", "faceclean"]
+          : [];
+    if (
+      !benefits.length ||
+      !benefits.every((id) => {
+        const service = serviceRecord(id, shopId);
+        return service && audienceAllows(userView(user), service);
+      })
+    )
+      throw new HttpError(
+        400,
+        "This shop does not offer all membership facilities matching your profile.",
+      );
+    db.prepare(
+      "INSERT INTO memberships (id,customer_id,shop_id,status,plan_price,payment_status,requested_at) VALUES (?,?,?,'pending',499,'demo_unpaid',?)",
+    ).run(randomId("member"), user.id, shop.id, nowIso());
+  }
+}
+
+function syncBarber(user, snapshot) {
+  const prior = new Map(
+    db
+      .prepare(
+        "SELECT id,status,payment_status FROM appointments WHERE barber_id=?",
+      )
+      .all(user.id)
+      .map((row) => [row.id, row]),
+  );
+  for (const appointment of Array.isArray(snapshot.appointments)
+    ? snapshot.appointments
+    : []) {
+    const old = prior.get(appointment.id);
+    if (!old || appointment.status === old.status) continue;
+    if (
+      old.status === "pending" &&
+      ["confirmed", "cancelled"].includes(appointment.status)
+    ) {
+      db.prepare(
+        "UPDATE appointments SET status=? WHERE id=? AND barber_id=?",
+      ).run(appointment.status, old.id, user.id);
+    } else if (
+      old.status === "confirmed" &&
+      appointment.status === "completed"
+    ) {
+      db.prepare(
+        "UPDATE appointments SET status='completed' WHERE id=? AND barber_id=?",
+      ).run(old.id, user.id);
+    } else {
+      throw new HttpError(
+        403,
+        "That appointment status change is not allowed.",
+      );
+    }
+    if (
+      appointment.paymentStatus === "paid" &&
+      old.payment_status === "unpaid" &&
+      appointment.status === "completed"
+    ) {
+      db.prepare(
+        "UPDATE appointments SET payment_status='recorded' WHERE id=? AND barber_id=?",
+      ).run(old.id, user.id);
+    }
+  }
+}
+
+function syncOwner(user, snapshot) {
+  const incomingShops = Array.isArray(snapshot.shops) ? snapshot.shops : [];
+  const incomingById = new Map(
+    incomingShops.map((shop) => [String(shop.id), shop]),
+  );
+  for (const [id, item] of incomingById) {
+    const old = db
+      .prepare("SELECT id FROM shops WHERE id=? AND owner_id=?")
+      .get(id, user.id);
+    const exists = db.prepare("SELECT id FROM shops WHERE id=?").get(id);
+    if (old) addOrUpdateShop(user, item, false);
+    else if (!exists && item.ownerId === user.id)
+      addOrUpdateShop(user, item, true);
+  }
+
+  const shopIds = new Set(
+    db
+      .prepare("SELECT id FROM shops WHERE owner_id=?")
+      .all(user.id)
+      .map((row) => row.id),
+  );
+  const customInput = Array.isArray(snapshot.customServices)
+    ? snapshot.customServices
+    : [];
+  const customIds = new Set();
+  for (const service of customInput) {
+    const shopId = String(service.shopId || "");
+    if (!shopIds.has(shopId)) continue;
+    const id = requireText(String(service.id || ""), "Service ID", 100);
+    const name = requireText(service.name, "Service name", 120, 2);
+    const category = requireText(service.category, "Service category", 60);
+    const audience = ["male", "female", "all"].includes(service.audience)
+      ? service.audience
+      : "all";
+    const price = Number(service.price);
+    const duration = Number(service.duration);
+    if (
+      !Number.isInteger(price) ||
+      price < 0 ||
+      price > 1000000 ||
+      !Number.isInteger(duration) ||
+      duration < 5 ||
+      duration > 240
+    )
+      throw new HttpError(400, "Custom service price or duration is invalid.");
+    const existing = db
+      .prepare("SELECT owner_id,shop_id FROM custom_services WHERE id=?")
+      .get(id);
+    if (
+      existing &&
+      (existing.owner_id !== user.id || existing.shop_id !== shopId)
+    )
+      throw new HttpError(403, "Cannot edit another shop's service.");
+    if (!existing && !/^custom-[a-zA-Z0-9-]{5,90}$/.test(id))
+      throw new HttpError(400, "Invalid custom service ID.");
+    db.prepare(
+      `
+      INSERT INTO custom_services (id,shop_id,owner_id,name,category,price,duration,description,audience)
+      VALUES (?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name,category=excluded.category,price=excluded.price,duration=excluded.duration,description=excluded.description,audience=excluded.audience
+    `,
+    ).run(
+      id,
+      shopId,
+      user.id,
+      name,
+      category,
+      price,
+      duration,
+      optionalText(service.description, "Service description", 500),
+      audience,
+    );
+    customIds.add(id);
+  }
+
+  for (const id of shopIds) {
+    const incoming = incomingById.get(id);
+    if (!incoming) continue;
+    setShopServices(
+      user,
+      id,
+      Array.isArray(incoming.services) ? incoming.services : [],
+      incoming.servicePrices || {},
+    );
+  }
+
+  const incomingBarbers = Array.isArray(snapshot.barbers)
+    ? snapshot.barbers
+    : [];
+  for (const barber of incomingBarbers) {
+    const barberId = String(barber.id || "");
+    const current = db
+      .prepare("SELECT * FROM users WHERE id=? AND role='barber'")
+      .get(barberId);
+    if (current && current.owner_id !== user.id) continue;
+    if (!current && barber.ownerId === user.id) {
+      const shopId = String(barber.shopId || "");
+      if (!shopIds.has(shopId))
+        throw new HttpError(
+          403,
+          "Assign a new barber to one of your own shops.",
+        );
+      createBarber(user, shopId, barber);
+      continue;
+    }
+    if (!current) continue;
+    const profile = JSON.parse(current.profile_json || "{}");
+    const updated = {
+      ...profile,
+      specialty: requireText(
+        barber.specialty || profile.specialty,
+        "Specialty",
+        160,
+        2,
+      ),
+      tier: ["intern", "regular", "specialist"].includes(barber.tier)
+        ? barber.tier
+        : profile.tier,
+      base: Math.min(10000000, Math.max(0, Number(barber.base) || 0)),
+      commission: Math.min(
+        10000000,
+        Math.max(0, Number(barber.commission) || 0),
+      ),
+      initials: requireText(
+        barber.initials || profile.initials || barber.name,
+        "Initials",
+        6,
+      ),
+      active: barber.active !== false,
+      photo: cleanImage(barber.photo, "Barber photo"),
+      workPhotos: Array.isArray(barber.workPhotos)
+        ? barber.workPhotos.slice(0, 10).map((photo) =>
+            typeof photo === "string"
+              ? cleanImage(photo, "Work photo")
+              : {
+                  url: cleanImage(photo.url, "Work photo"),
+                  caption: optionalText(photo.caption, "Work caption", 120),
+                },
+          )
+        : [],
+      duties: optionalText(barber.duties || profile.duties, "Duties", 240),
+    };
+    const email = validEmail(barber.email || current.email);
+    db.prepare(
+      "UPDATE users SET name=?,email=?,email_lc=?,gender=?,active=?,profile_json=? WHERE id=? AND owner_id=?",
+    ).run(
+      requireText(barber.name, "Barber name", 120, 2),
+      email,
+      email,
+      validateGender(barber.gender, true),
+      updated.active ? 1 : 0,
+      JSON.stringify(updated),
+      current.id,
+      user.id,
+    );
+  }
+
+  const staffInput =
+    snapshot.shopStaff && typeof snapshot.shopStaff === "object"
+      ? snapshot.shopStaff
+      : {};
+  for (const shopId of shopIds) {
+    const row = incomingById.get(shopId);
+    const desired = Array.isArray(staffInput[shopId])
+      ? staffInput[shopId]
+      : Array.isArray(row?.barberIds)
+        ? row.barberIds
+        : [];
+    const allowed = desired.filter((barberId) => {
+      const barber = db
+        .prepare(
+          "SELECT id FROM users WHERE id=? AND role='barber' AND owner_id=? AND active=1",
+        )
+        .get(String(barberId), user.id);
+      return Boolean(barber);
+    });
+    db.prepare(
+      "DELETE FROM barber_shops WHERE shop_id=? AND barber_id IN (SELECT id FROM users WHERE owner_id=?)",
+    ).run(shopId, user.id);
+    const link = db.prepare(
+      "INSERT OR IGNORE INTO barber_shops (shop_id,barber_id) VALUES (?,?)",
+    );
+    for (const barberId of new Set(allowed)) link.run(shopId, barberId);
+  }
+
+  const settings = snapshot.ownerSettings?.[user.id] || {};
+  const incentiveAmount = Math.min(
+    10000000,
+    Math.max(0, Math.round(Number(settings.amount) || 0)),
+  );
+  const incentiveTarget = Math.min(
+    10000,
+    Math.max(1, Math.round(Number(settings.target) || 20)),
+  );
+  const commissionRate = Math.min(
+    5,
+    Math.max(1, Math.round(Number(snapshot.commissionRate) || 3)),
+  );
+  db.prepare(
+    `
+    INSERT INTO owner_settings (owner_id,incentive_amount,incentive_target,commission_rate) VALUES (?,?,?,?)
+    ON CONFLICT(owner_id) DO UPDATE SET incentive_amount=excluded.incentive_amount,incentive_target=excluded.incentive_target,commission_rate=excluded.commission_rate
+  `,
+  ).run(user.id, incentiveAmount, incentiveTarget, commissionRate);
+
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const payroll =
+    snapshot.payrollPaid && typeof snapshot.payrollPaid === "object"
+      ? snapshot.payrollPaid
+      : {};
+  for (const [barberId, paid] of Object.entries(payroll)) {
+    if (
+      !db
+        .prepare(
+          "SELECT id FROM users WHERE id=? AND role='barber' AND owner_id=?",
+        )
+        .get(barberId, user.id)
+    )
+      continue;
+    db.prepare(
+      "INSERT INTO payroll (barber_id,month,paid) VALUES (?,?,?) ON CONFLICT(barber_id,month) DO UPDATE SET paid=excluded.paid",
+    ).run(barberId, currentMonth, paid ? 1 : 0);
+  }
+
+  const incomingMemberships = Array.isArray(snapshot.memberships)
+    ? snapshot.memberships
+    : [];
+  for (const membership of incomingMemberships) {
+    if (!["active", "cancelled"].includes(membership.status)) continue;
+    db.prepare(
+      `
+      UPDATE memberships SET status=? WHERE id=? AND status='pending'
+      AND shop_id IN (SELECT id FROM shops WHERE owner_id=?)
+    `,
+    ).run(membership.status, membership.id, user.id);
+  }
+
+  const incomingPromotions = Array.isArray(snapshot.promotions)
+    ? snapshot.promotions
+    : [];
+  const allowedPromotions = incomingPromotions.filter((promo) =>
+    shopIds.has(String(promo.shopId || "")),
+  );
+  const existingPromotionIds = new Set(
+    db
+      .prepare("SELECT id FROM promotions WHERE owner_id=?")
+      .all(user.id)
+      .map((row) => row.id),
+  );
+  for (const promo of allowedPromotions) {
+    const id = String(promo.id || "");
+    if (existingPromotionIds.has(id)) continue;
+    const code = optionalText(promo.code, "Promo code", 24)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "");
+    const minSpend = Math.max(0, Math.min(100000, Number(promo.minSpend) || 0));
+    db.prepare(
+      "INSERT INTO promotions (id,owner_id,shop_id,name,discount,code,min_spend,ends,description) VALUES (?,?,?,?,?,?,?,?,?)",
+    ).run(
+      randomId("promo"),
+      user.id,
+      String(promo.shopId),
+      requireText(promo.name, "Promotion name", 120, 2),
+      Math.min(90, Math.max(1, Number(promo.discount) || 1)),
+      code,
+      minSpend,
+      optionalText(promo.ends, "Promotion end date", 10),
+      requireText(promo.description, "Promotion details", 300, 2),
+    );
+  }
+}
+
+function syncState(user, snapshot) {
+  if (!snapshot || typeof snapshot !== "object")
+    throw new HttpError(400, "Invalid app state.");
+  transaction(() => {
+    if (user.role === "customer") syncCustomer(user, snapshot);
+    else if (user.role === "barber") syncBarber(user, snapshot);
+    else syncOwner(user, snapshot);
+  });
+  return bootstrap(sqlUser.get(user.id));
+}
+
+function createSession(user, res, req = null) {
+  db.prepare("DELETE FROM sessions WHERE expires_at<=?").run(Date.now());
+  const token = crypto.randomBytes(32).toString("base64url");
+  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  db.prepare(
+    "INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)",
+  ).run(sha256(token), user.id, expiresAt, nowIso());
+  const secure = isSecureRequest(req);
+  res.setHeader(
+    "Set-Cookie",
+    `fm_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${secure ? "; Secure" : ""}`,
+  );
+}
+
+function clearSession(req, res) {
+  const cookies = Object.fromEntries(
+    String(req.headers.cookie || "")
+      .split(";")
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .map((item) => {
+        const index = item.indexOf("=");
+        return [
+          item.slice(0, index),
+          decodeURIComponent(item.slice(index + 1)),
+        ];
+      }),
+  );
+  if (cookies.fm_session)
+    db.prepare("DELETE FROM sessions WHERE token_hash=?").run(
+      sha256(cookies.fm_session),
+    );
+  const secure = isSecureRequest(req);
+  res.setHeader(
+    "Set-Cookie",
+    `fm_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? "; Secure" : ""}`,
+  );
+}
+
+async function readJson(req, maxBytes = 1024 * 1024) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes)
+      throw new HttpError(413, "Request body is too large.");
+    chunks.push(chunk);
+  }
+  if (!chunks.length) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Request must contain valid JSON.");
+  }
+}
+
+function sendJson(res, status, value) {
+  const data = JSON.stringify(value);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(data),
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(data);
+}
+
+function checkOrigin(req) {
+  if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return;
+  const origin = req.headers.origin;
+  if (!origin) return;
+  let parsed;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new HttpError(403, "Invalid request origin.");
+  }
+  const expectedHost =
+    process.env.TRUST_PROXY === "1" && req.headers["x-forwarded-host"]
+      ? String(req.headers["x-forwarded-host"]).split(",")[0].trim()
+      : req.headers.host;
+  if (parsed.host !== expectedHost) {
+    throw new HttpError(403, "Cross-origin changes are not allowed.");
+  }
+}
+
+async function placesSearch(url) {
+  const key = process.env.GOOGLE_MAPS_API_KEY;
+  if (!key) return { available: false, results: [] };
+  const latitude = Number(url.searchParams.get("lat"));
+  const longitude = Number(url.searchParams.get("lng"));
+  if (
+    !Number.isFinite(latitude) ||
+    Math.abs(latitude) > 90 ||
+    !Number.isFinite(longitude) ||
+    Math.abs(longitude) > 180
+  ) {
+    throw new HttpError(
+      400,
+      "Valid coordinates are required for nearby Google Places discovery.",
+    );
+  }
+  const query = optionalText(
+    url.searchParams.get("query") || "salon and barber shop",
+    "Search query",
+    120,
+  );
+  const response = await fetch(
+    "https://places.googleapis.com/v1/places:searchText",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask":
+          "places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.rating,places.userRatingCount",
+      },
+      body: JSON.stringify({
+        textQuery: query,
+        locationBias: {
+          circle: { center: { latitude, longitude }, radius: 15000 },
+        },
+        maxResultCount: 10,
+      }),
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  if (!response.ok)
+    throw new HttpError(
+      502,
+      "Google Places could not return nearby results. Check the server key and Places API access.",
+    );
+  const payload = await response.json();
+  return {
+    available: true,
+    results: (payload.places || []).map((place) => ({
+      id: place.id,
+      name: place.displayName?.text || "Salon listing",
+      address: place.formattedAddress || "",
+      lat: place.location?.latitude ?? null,
+      lng: place.location?.longitude ?? null,
+      mapsUrl: place.googleMapsUri || "",
+      rating: place.rating ?? null,
+      reviewCount: place.userRatingCount ?? 0,
+      source: "Google Places",
+      bookable: false,
+    })),
+  };
+}
+
+function distanceKm(lat1, lng1, lat2, lng2) {
+  const rad = (value) => (value * Math.PI) / 180;
+  const a =
+    Math.sin(rad(lat2 - lat1) / 2) ** 2 +
+    Math.cos(rad(lat1)) *
+      Math.cos(rad(lat2)) *
+      Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+let customGeoFetcher = null;
+function setGeoFetcher(fn) {
+  customGeoFetcher = typeof fn === "function" ? fn : null;
+}
+
+const geoCache = new Map();
+const DIRECTORY_CACHE_TTL_MS = 20 * 60 * 1000;
+
+async function fetchExternalJson(url, options = {}) {
+  if (customGeoFetcher) return customGeoFetcher(url, options);
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      "User-Agent": "FadeMasters-IndiaDirectory/1.0 (+https://localhost)",
+      Accept: "application/json",
+      ...(options.headers || {}),
+    },
+    signal: AbortSignal.timeout(options.timeoutMs || 7000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+function normalizeIndianState(rawState) {
+  const raw = String(rawState || "").trim();
+  if (!raw) return "";
+  if (INDIA_REGIONS.has(raw)) return raw;
+  const lower = raw.toLowerCase();
+  const aliases = {
+    "nct of delhi": "Delhi",
+    "new delhi": "Delhi",
+    "national capital territory of delhi": "Delhi",
+    orissa: "Odisha",
+    pondicherry: "Puducherry",
+    "jammu & kashmir": "Jammu and Kashmir",
+    "andaman & nicobar islands": "Andaman and Nicobar Islands",
+    "andaman and nicobar": "Andaman and Nicobar Islands",
+    "dadra & nagar haveli": "Dadra and Nagar Haveli and Daman and Diu",
+    "daman and diu": "Dadra and Nagar Haveli and Daman and Diu",
+    "daman & diu": "Dadra and Nagar Haveli and Daman and Diu",
+    "dadra and nagar haveli": "Dadra and Nagar Haveli and Daman and Diu",
+    chattisgarh: "Chhattisgarh",
+    telengana: "Telangana",
+    uttaranchal: "Uttarakhand",
+  };
+  if (aliases[lower]) return aliases[lower];
+  for (const region of INDIA_REGIONS) {
+    if (region.toLowerCase() === lower) return region;
+  }
+  return "";
+}
+
+const INDIA_DIRECTORY_LISTINGS = [
+  ["dir-del-m1", "Connaught Gentleman's Barber Club", "Connaught Place", "New Delhi", "Delhi", "110001", "Block B, Inner Circle, Connaught Place, New Delhi", 28.6328, 77.2197, "male", "Men's Barber Studio", "/assets/images/mens-fade-haircut.jpg", "+91 11 4150 2201", "09:30–21:00"],
+  ["dir-del-w1", "Shahnaz & Silk Ladies Beauty Parlour", "Lajpat Nagar II", "New Delhi", "Delhi", "110024", "Central Market Road, Lajpat Nagar II, New Delhi", 28.5677, 77.2433, "female", "Women's Beauty Parlour", "/assets/images/womens-bridal-makeup.jpg", "+91 11 4100 7788", "10:00–20:30"],
+  ["dir-del-w2", "Hauz Khas Glow & Nail Sanctuary", "Hauz Khas", "New Delhi", "Delhi", "110016", "24 Hauz Khas Village Market, New Delhi", 28.5535, 77.1944, "female", "Women's Beauty Parlour", "/assets/images/womens-facial-glow.jpg", "", "10:00–20:00"],
+  ["dir-mum-m1", "Fort Heritage Barbershop", "Fort", "Mumbai", "Maharashtra", "400001", "Horniman Circle, Kala Ghoda, Fort, Mumbai", 18.9322, 72.8326, "male", "Men's Barber Studio", "/assets/images/mens-beard-shave.jpg", "", "09:00–21:00"],
+  ["dir-mum-w1", "Roop Nikhar Women's Beauty Parlour", "Bandra West", "Mumbai", "Maharashtra", "400050", "Hill Road, Opposite Mehboob Studio, Bandra West, Mumbai", 19.0544, 72.8295, "female", "Women's Beauty Parlour", "/assets/images/womens-hair-styling.jpg", "+91 22 2642 3309", "10:00–20:30"],
+  ["dir-mum-w2", "Lokhandwala Rose Beauty Parlour & Bridal", "Andheri West", "Mumbai", "Maharashtra", "400053", "Back Road, Lokhandwala Complex, Andheri West, Mumbai", 19.1419, 72.8266, "female", "Women's Beauty Parlour", "/assets/images/womens-nails-pedicure.jpg", "", "10:30–21:00"],
+  ["dir-blr-m1", "Indiranagar Precision Fades", "Indiranagar", "Bengaluru", "Karnataka", "560038", "12th Main Road, HAL 2nd Stage, Indiranagar, Bengaluru", 12.9718, 77.6412, "male", "Men's Barber Studio", "/assets/images/mens-fade-haircut.jpg", "", "09:30–21:00"],
+  ["dir-blr-w1", "Apsara Ladies Beauty Parlour & Spa", "Indiranagar", "Bengaluru", "Karnataka", "560038", "100 Feet Road, Indiranagar, Bengaluru", 12.9784, 77.6408, "female", "Women's Beauty Parlour", "/assets/images/womens-facial-glow.jpg", "+91 80 4123 9981", "10:00–20:30"],
+  ["dir-blr-w2", "Koramangala Velvet Beauty Parlour", "Koramangala", "Bengaluru", "Karnataka", "560034", "80 Feet Road, 4th Block, Koramangala, Bengaluru", 12.9352, 77.6245, "female", "Women's Beauty Parlour", "/assets/images/womens-hair-styling.jpg", "", "10:00–20:30"],
+  ["dir-kol-m1", "Esplanade Classic Men's Parlour", "Esplanade", "Kolkata", "West Bengal", "700001", "Chowringhee Lane, Near New Market, Kolkata", 22.5626, 88.3536, "male", "Men's Barber Studio", "/assets/images/mens-beard-shave.jpg", "", "09:00–21:00"],
+  ["dir-kol-w1", "Anandamayi Ladies Beauty Parlour", "Gariahat", "Kolkata", "West Bengal", "700029", "Rash Behari Avenue, Gariahat Crossing, Kolkata", 22.5179, 88.3653, "female", "Women's Beauty Parlour", "/assets/images/womens-bridal-makeup.jpg", "+91 33 2464 8120", "10:00–20:30"],
+  ["dir-kol-w2", "Salt Lake Silk Beauty Parlour & Nail Bar", "Bidhannagar", "Kolkata", "West Bengal", "700091", "Sector I, City Centre Lane, Salt Lake, Kolkata", 22.5892, 88.4094, "female", "Women's Beauty Parlour", "/assets/images/womens-nails-pedicure.jpg", "", "10:00–20:30"],
+  ["dir-mdn-m1", "Medinipur Royal Men's Parlour", "Keranitola", "Midnapore", "West Bengal", "721101", "Station Road, Keranitola, Midnapore", 22.4257, 87.3199, "male", "Men's Barber Studio", "/assets/images/mens-fade-haircut.jpg", "", "09:00–21:00"],
+  ["dir-mdn-w1", "Rupashi Ladies Beauty Parlour & Bridal", "Collectorate More", "Midnapore", "West Bengal", "721101", "Ring Road, Near College Square, Midnapore", 22.4309, 87.3215, "female", "Women's Beauty Parlour", "/assets/images/womens-bridal-makeup.jpg", "", "10:00–20:00"],
+  ["dir-che-m1", "Adyar Gentlemen's Lounge", "Adyar", "Chennai", "Tamil Nadu", "600020", "LB Road, Indira Nagar, Adyar, Chennai", 13.0012, 80.2565, "male", "Men's Barber Studio", "/assets/images/mens-facial-spa.jpg", "", "09:30–21:00"],
+  ["dir-che-w1", "Kaveri Women's Beauty Parlour", "T. Nagar", "Chennai", "Tamil Nadu", "600017", "Usman Road, Panagal Park, T. Nagar, Chennai", 13.0418, 80.2341, "female", "Women's Beauty Parlour", "/assets/images/womens-facial-glow.jpg", "", "10:00–20:30"],
+  ["dir-hyd-m1", "Jubilee Craft Barbers", "Jubilee Hills", "Hyderabad", "Telangana", "500033", "Road No. 36, Jubilee Hills, Hyderabad", 17.4326, 78.4071, "male", "Men's Barber Studio", "/assets/images/mens-fade-haircut.jpg", "", "09:30–21:30"],
+  ["dir-hyd-w1", "Nizam Glow Women's Beauty Parlour", "Banjara Hills", "Hyderabad", "Telangana", "500034", "Road No. 12, Banjara Hills, Hyderabad", 17.4156, 78.4347, "female", "Women's Beauty Parlour", "/assets/images/womens-hair-styling.jpg", "", "10:00–20:30"],
+  ["dir-pun-m1", "FC Road Sharp Barber Lounge", "Shivajinagar", "Pune", "Maharashtra", "411004", "Fergusson College Road, Deccan Gymkhana, Pune", 18.5236, 73.8414, "male", "Men's Barber Studio", "/assets/images/mens-beard-shave.jpg", "", "09:30–21:00"],
+  ["dir-pun-w1", "Deccan Rose Women's Beauty Parlour", "Deccan", "Pune", "Maharashtra", "411004", "JM Road, Opposite Sambhaji Park, Pune", 18.5204, 73.847, "female", "Women's Beauty Parlour", "/assets/images/womens-nails-pedicure.jpg", "", "10:00–20:30"],
+  ["dir-jai-m1", "MI Road Rajputana Barber Club", "MI Road", "Jaipur", "Rajasthan", "302001", "Mirza Ismail Road, Panch Batti, Jaipur", 26.9154, 75.8058, "male", "Men's Barber Studio", "/assets/images/mens-fade-haircut.jpg", "", "09:30–21:00"],
+  ["dir-jai-w1", "Maharani Ladies Beauty Parlour & Mehendi", "Vaishali Nagar", "Jaipur", "Rajasthan", "302021", "Amrapali Marg, Vaishali Nagar, Jaipur", 26.9116, 75.7444, "female", "Women's Beauty Parlour", "/assets/images/womens-bridal-makeup.jpg", "", "10:00–20:30"],
+  ["dir-lko-w1", "Awadh Grace Women's Beauty Parlour", "Hazratganj", "Lucknow", "Uttar Pradesh", "226001", "Mahatma Gandhi Marg, Hazratganj, Lucknow", 26.85, 80.9462, "female", "Women's Beauty Parlour", "/assets/images/womens-facial-glow.jpg", "", "10:00–20:30"],
+  ["dir-pat-w1", "Patliputra Queens Ladies Beauty Parlour", "Boring Road", "Patna", "Bihar", "800001", "Boring Road Crossing, Patna", 25.6155, 85.1185, "female", "Women's Beauty Parlour", "/assets/images/womens-bridal-makeup.jpg", "", "10:00–20:00"],
+  ["dir-ahm-w1", "Sabarmati Glow Women's Beauty Parlour", "Navrangpura", "Ahmedabad", "Gujarat", "380009", "CG Road, Navrangpura, Ahmedabad", 23.0338, 72.5597, "female", "Women's Beauty Parlour", "/assets/images/womens-hair-styling.jpg", "", "10:00–20:30"],
+  ["dir-chd-u1", "Sector 17 Heritage Unisex Salon & Parlour", "Sector 17", "Chandigarh", "Chandigarh", "160017", "SCO 42, Sector 17-E Plaza, Chandigarh", 30.7415, 76.7834, "all", "Unisex Salon & Parlour", "/assets/images/salon-lounge-cover.jpg", "", "09:30–21:00"],
+  ["dir-koc-w1", "Malabar Silk Ladies Beauty Parlour", "MG Road", "Kochi", "Kerala", "682011", "MG Road, Ernakulam South, Kochi", 9.9698, 76.2869, "female", "Women's Beauty Parlour", "/assets/images/womens-facial-glow.jpg", "", "09:30–20:00"],
+  ["dir-guw-w1", "Brahmaputra Glow Women's Beauty Parlour", "GS Road", "Guwahati", "Assam", "781005", "GS Road, ABC Point, Guwahati", 26.1542, 91.7736, "female", "Women's Beauty Parlour", "/assets/images/womens-hair-styling.jpg", "", "10:00–20:00"],
+].map(([id, name, area, city, region, pincode, address, lat, lng, audience, typeLabel, photo, phone, open]) => ({
+  id, name, area, city, region, pincode, address, lat, lng, audience, typeLabel, photo, fallbackPhoto: photo, phone, open,
+  registered: false, bookable: false, source: "india_directory",
+  mapsUrl: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lng}`)}`,
+}));
+
+function buildFallbackLocation(lat, lng, extra = {}) {
+  const cleanLat = Number(lat);
+  const cleanLng = Number(lng);
+  return {
+    fullAddress: extra.fullAddress || `GPS Coordinates: ${cleanLat.toFixed(5)}, ${cleanLng.toFixed(5)}, India`,
+    area: extra.area || "",
+    city: extra.city || "",
+    district: extra.district || "",
+    state: extra.state || "",
+    pincode: extra.pincode || "",
+    lat: cleanLat,
+    lng: cleanLng,
+    postOffices: extra.postOffices || [],
+    source: extra.source || "coordinates",
+  };
+}
+
+async function reverseGeocodeCoords(lat, lng) {
+  const key = `rev:${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const cached = geoCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  try {
+    const data = await fetchExternalJson(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`,
+      { timeoutMs: 6000 },
+    );
+    const addr = data.address || {};
+    const area = addr.suburb || addr.neighbourhood || addr.quarter || addr.village || addr.hamlet || addr.road || "";
+    const city = addr.city || addr.town || addr.municipality || addr.state_district || addr.county || "";
+    const district = addr.state_district || addr.county || "";
+    const state = normalizeIndianState(addr.state);
+    const pincode = /^\d{6}$/.test(String(addr.postcode || "").trim()) ? String(addr.postcode).trim() : "";
+    const result = {
+      fullAddress: data.display_name || buildFallbackLocation(lat, lng).fullAddress,
+      street: addr.road || addr.pedestrian || addr.residential || "",
+      area,
+      city,
+      district,
+      state,
+      pincode,
+      lat,
+      lng,
+      postOffices: [],
+      source: "nominatim",
+    };
+    geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result });
+    return result;
+  } catch {
+    const matchedDir = INDIA_DIRECTORY_LISTINGS.map((d) => ({
+      ...d,
+      dKm: distanceKm(lat, lng, d.lat, d.lng),
+    }))
+      .sort((a, b) => a.dKm - b.dKm)[0];
+    if (matchedDir && matchedDir.dKm <= 25) {
+      return buildFallbackLocation(lat, lng, {
+        fullAddress: `Near ${matchedDir.area}, ${matchedDir.city}, ${matchedDir.region} ${matchedDir.pincode}, India`,
+        area: matchedDir.area,
+        city: matchedDir.city,
+        state: matchedDir.region,
+        pincode: matchedDir.pincode,
+        source: "nearest_locality",
+      });
+    }
+    return buildFallbackLocation(lat, lng);
+  }
+}
+
+async function lookupIndiaLocation(queryText) {
+  const q = requireText(queryText, "Location or pincode", 140);
+  const key = `loc:${q.toLowerCase()}`;
+  const cached = geoCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const isPincode = /^\d{6}$/.test(q);
+  if (isPincode) {
+    let postData = null;
+    let nomData = null;
+    const [poRes, nomRes] = await Promise.allSettled([
+      fetchExternalJson(`https://api.postalpincode.in/pincode/${q}`, { timeoutMs: 6500 }),
+      fetchExternalJson(
+        `https://nominatim.openstreetmap.org/search?postalcode=${q}&countrycodes=in&format=jsonv2&addressdetails=1&limit=1`,
+        { timeoutMs: 6500 },
+      ),
+    ]);
+    if (poRes.status === "fulfilled" && Array.isArray(poRes.value) && poRes.value[0]?.Status === "Success") {
+      postData = poRes.value[0].PostOffice || [];
+    }
+    if (nomRes.status === "fulfilled" && Array.isArray(nomRes.value) && nomRes.value[0]) {
+      nomData = nomRes.value[0];
+    }
+
+    const firstPo = postData?.[0] || null;
+    const state = normalizeIndianState(firstPo?.State || nomData?.address?.state || "");
+    const district = firstPo?.District || nomData?.address?.state_district || "";
+    const city = (firstPo?.Block && firstPo.Block !== "NA" ? firstPo.Block : "") || district || nomData?.address?.city || nomData?.address?.town || "";
+    const area = firstPo?.Name || nomData?.address?.suburb || "";
+    const postOffices = (postData || []).map((p) => p.Name).filter(Boolean).slice(0, 8);
+
+    let lat = nomData ? Number(nomData.lat) : null;
+    let lng = nomData ? Number(nomData.lon) : null;
+    if ((lat === null || lng === null) && (area || district || state)) {
+      try {
+        const fallbackNom = await fetchExternalJson(
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent([area, district, state, "India"].filter(Boolean).join(", "))}&countrycodes=in&format=jsonv2&limit=1`,
+          { timeoutMs: 5500 },
+        );
+        if (Array.isArray(fallbackNom) && fallbackNom[0]) {
+          lat = Number(fallbackNom[0].lat);
+          lng = Number(fallbackNom[0].lon);
+        }
+      } catch {}
+    }
+
+    const curatedMatch = INDIA_DIRECTORY_LISTINGS.find((d) => d.pincode === q);
+    if ((lat === null || lng === null) && curatedMatch) {
+      lat = curatedMatch.lat;
+      lng = curatedMatch.lng;
+    }
+    if (!firstPo && !nomData && !curatedMatch) {
+      return { found: false, pincode: q, error: "Could not resolve this pincode right now. Check the 6-digit code or network connection." };
+    }
+    const result = {
+      found: true,
+      pincode: q,
+      area: area || curatedMatch?.area || "",
+      city: city || curatedMatch?.city || "",
+      district: district || curatedMatch?.city || "",
+      state: state || curatedMatch?.region || "",
+      fullAddress: [area || curatedMatch?.area, city || curatedMatch?.city, district && district !== city ? district : "", state || curatedMatch?.region, q, "India"].filter(Boolean).join(", "),
+      lat: Number.isFinite(lat) ? lat : null,
+      lng: Number.isFinite(lng) ? lng : null,
+      postOffices,
+      source: firstPo ? "india_post" : nomData ? "nominatim" : "curated_directory",
+    };
+    geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result });
+    return result;
+  }
+
+  try {
+    const nomRes = await fetchExternalJson(
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=in&format=jsonv2&addressdetails=1&limit=1`,
+      { timeoutMs: 6500 },
+    );
+    if (Array.isArray(nomRes) && nomRes[0]) {
+      const hit = nomRes[0];
+      const addr = hit.address || {};
+      const result = {
+        found: true,
+        pincode: /^\d{6}$/.test(String(addr.postcode || "")) ? String(addr.postcode) : "",
+        area: addr.suburb || addr.neighbourhood || addr.village || "",
+        city: addr.city || addr.town || addr.county || "",
+        district: addr.state_district || addr.county || "",
+        state: normalizeIndianState(addr.state),
+        fullAddress: hit.display_name,
+        lat: Number(hit.lat),
+        lng: Number(hit.lon),
+        postOffices: [],
+        source: "nominatim",
+      };
+      geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result });
+      return result;
+    }
+  } catch {}
+
+  const curatedHit = INDIA_DIRECTORY_LISTINGS.find((d) =>
+    `${d.area} ${d.city} ${d.region} ${d.pincode}`.toLowerCase().includes(q.toLowerCase()),
+  );
+  if (curatedHit) {
+    return {
+      found: true,
+      pincode: curatedHit.pincode,
+      area: curatedHit.area,
+      city: curatedHit.city,
+      district: curatedHit.city,
+      state: curatedHit.region,
+      fullAddress: `${curatedHit.area}, ${curatedHit.city}, ${curatedHit.region} ${curatedHit.pincode}, India`,
+      lat: curatedHit.lat,
+      lng: curatedHit.lng,
+      postOffices: [],
+      source: "curated_directory",
+    };
+  }
+  return { found: false, pincode: "", error: "Location not found across India." };
+}
+
+function classifyOsmListing(tags = {}, name = "") {
+  const haystack = `${name} ${tags.beauty || ""} ${tags.description || ""}`.toLowerCase();
+  const isWomen =
+    tags.shop === "beauty" ||
+    tags.amenity === "beauty_salon" ||
+    tags.female === "only" ||
+    /\b(ladies|women|woman|beauty parlour|beauty parlor|parlour|parlor|mahila|bridal|mehendi|makeup|nail|facial|lakme|shringar)\b/.test(haystack);
+  const isMen =
+    tags.male === "only" ||
+    /\b(men's|mens|gents|gentlemen|barber|barbershop|hair cutting|beard|fade)\b/.test(haystack);
+  if (isWomen && !isMen) return { audience: "female", typeLabel: "Women's Beauty Parlour" };
+  if (isMen && !isWomen) return { audience: "male", typeLabel: "Men's Barber Studio" };
+  return { audience: "all", typeLabel: "Unisex Salon & Parlour" };
+}
+
+function osmPhotoUrls(tags = {}, audience = "all", idx = 0) {
+  const womensFallbacks = [
+    "/assets/images/womens-facial-glow.jpg",
+    "/assets/images/womens-hair-styling.jpg",
+    "/assets/images/womens-bridal-makeup.jpg",
+    "/assets/images/womens-nails-pedicure.jpg",
+  ];
+  const mensFallbacks = ["/assets/images/mens-fade-haircut.jpg", "/assets/images/mens-beard-shave.jpg"];
+  const fallbackPhoto =
+    audience === "female"
+      ? womensFallbacks[idx % womensFallbacks.length]
+      : audience === "male"
+        ? mensFallbacks[idx % mensFallbacks.length]
+        : "/assets/images/salon-lounge-cover.jpg";
+
+  const rawImg = String(tags.image || "").trim();
+  if (/^https:\/\//i.test(rawImg)) {
+    return { photo: rawImg, fallbackPhoto };
+  }
+  const commons = String(tags.wikimedia_commons || "").trim();
+  if (commons.startsWith("File:")) {
+    return {
+      photo: `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(commons.slice(5))}?width=640`,
+      fallbackPhoto,
+    };
+  }
+  return { photo: fallbackPhoto, fallbackPhoto };
+}
+
+function parseLiveTagCoords(rawLat, rawLon) {
+  const lat = Number(rawLat);
+  const lng = Number(rawLon);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
+function isRelevantSalonPoi(name, osmClass = "", osmType = "") {
+  const clean = String(name || "").trim();
+  if (!clean || clean.length < 2) return false;
+  if (["highway", "boundary", "waterway", "place", "natural", "railway"].includes(osmClass)) return false;
+  if (["hairdresser", "beauty", "beauty_salon"].includes(osmType)) return true;
+  if (osmClass === "shop" && /hair|beauty|cosmetic|barber|salon/i.test(osmType)) return true;
+  return /\b(salon|saloon|parlour|parlor|barber|barbershop|beauty|makeover|bridal|ladies|gents|unisex|hair|habib|lakme|jawed|toni|studio|spa|groom)\b/i.test(clean);
+}
+
+async function fetchOsmDirectoryAround(lat, lng, radiusKm = 25, locCtx = {}) {
+  const cleanRadius = Math.min(30, Math.max(2, Number(radiusKm) || 25));
+  const key = `live:${lat.toFixed(2)},${lng.toFixed(2)},${cleanRadius}`;
+  const cached = geoCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const radiusMeters = Math.round(cleanRadius * 1000);
+  const query = `[out:json][timeout:8];(node["shop"="hairdresser"](around:${radiusMeters},${lat},${lng});way["shop"="hairdresser"](around:${radiusMeters},${lat},${lng});node["shop"="beauty"](around:${radiusMeters},${lat},${lng});way["shop"="beauty"](around:${radiusMeters},${lat},${lng});node["amenity"="beauty_salon"](around:${radiusMeters},${lat},${lng});way["amenity"="beauty_salon"](around:${radiusMeters},${lat},${lng}););out center 50;`;
+
+  const degLat = (cleanRadius + 3) / 110.574;
+  const degLng = (cleanRadius + 3) / (111.32 * Math.max(0.25, Math.cos((lat * Math.PI) / 180)));
+  const nomViewbox = `${(lng - degLng).toFixed(4)},${(lat + degLat).toFixed(4)},${(lng + degLng).toFixed(4)},${(lat - degLat).toFixed(4)}`;
+  const photonBbox = `${(lng - degLng).toFixed(4)},${(lat - degLat).toFixed(4)},${(lng + degLng).toFixed(4)},${(lat + degLat).toFixed(4)}`;
+
+  const endpoints = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+  ];
+
+  const overpassPromise = (async () => {
+    for (const endpoint of endpoints) {
+      try {
+        const res = await fetchExternalJson(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: `data=${encodeURIComponent(query)}`,
+          timeoutMs: 6500,
+        });
+        if (res && Array.isArray(res.elements)) return res.elements;
+      } catch {}
+    }
+    return [];
+  })();
+
+  const nominatimQueries = customGeoFetcher
+    ? []
+    : ["[shop=hairdresser]", "[shop=beauty]", "[amenity=beauty_salon]", "beauty parlour", "saloon"];
+
+  const nominatimPromises = nominatimQueries.map((nq) =>
+    fetchExternalJson(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(nq)}&countrycodes=in&viewbox=${nomViewbox}&bounded=1&limit=30&addressdetails=1&extratags=1`,
+      { timeoutMs: 6000 },
+    ).catch(() => []),
+  );
+
+  const photonQueries = customGeoFetcher
+    ? []
+    : [
+        `q=beauty+parlour&osm_tag=shop:beauty&osm_tag=shop:hairdresser&osm_tag=amenity:beauty_salon`,
+        `q=salon&osm_tag=shop:hairdresser&osm_tag=shop:beauty`,
+        `q=saloon&osm_tag=shop:hairdresser&osm_tag=shop:beauty`,
+        `q=parlour&osm_tag=shop:beauty&osm_tag=shop:hairdresser`,
+        `q=hair&osm_tag=shop:hairdresser`,
+      ];
+
+  const photonPromises = photonQueries.map((pq) =>
+    fetchExternalJson(
+      `https://photon.komoot.io/api/?${pq}&lat=${lat}&lon=${lng}&bbox=${photonBbox}&limit=30`,
+      { timeoutMs: 5500 },
+    ).catch(() => null),
+  );
+
+  const [overpassElements, nomLists, photonLists] = await Promise.all([
+    overpassPromise,
+    Promise.all(nominatimPromises),
+    Promise.all(photonPromises),
+  ]);
+
+  const rawPois = [];
+  for (const el of overpassElements) {
+    const tags = el.tags || {};
+    const name = String(tags.name || tags["name:en"] || "").trim();
+    const coords = parseLiveTagCoords(el.lat ?? el.center?.lat, el.lon ?? el.center?.lon);
+    if (!name || !coords) continue;
+    rawPois.push({
+      uid: `osm-${el.type}-${el.id}`,
+      name,
+      lat: coords.lat,
+      lng: coords.lng,
+      tags,
+      street: [tags["addr:housenumber"], tags["addr:street"], tags["addr:suburb"] || tags["addr:neighbourhood"]].filter(Boolean).join(", "),
+      area: tags["addr:suburb"] || tags["addr:neighbourhood"] || "",
+      city: tags["addr:city"] || "",
+      region: tags["addr:state"] || "",
+      pincode: tags["addr:postcode"] || "",
+      fullAddress: tags["addr:full"] || "",
+      phone: tags.phone || tags["contact:phone"] || "",
+      open: tags.opening_hours || "",
+      source: "openstreetmap",
+    });
+  }
+
+  for (const list of nomLists) {
+    if (!Array.isArray(list)) continue;
+    for (const hit of list) {
+      const addr = hit.address || {};
+      const ext = hit.extratags || {};
+      const coords = parseLiveTagCoords(hit.lat, hit.lon);
+      const rawNomName = String(hit.name || "").trim();
+      const areaHint = addr.suburb || addr.neighbourhood || addr.road || addr.city || addr.town || "";
+      const isUnnamedHouseOrRoad = !rawNomName || /^\d+[a-z]?$/i.test(rawNomName);
+      const fallbackPoiLabel =
+        hit.type === "beauty" || hit.type === "beauty_salon"
+          ? `Local Beauty Parlour${areaHint ? ` · ${areaHint}` : ""}`
+          : `Local Hair Salon${areaHint ? ` · ${areaHint}` : ""}`;
+      const primaryName = isUnnamedHouseOrRoad ? fallbackPoiLabel : rawNomName;
+      if (!coords || (!rawNomName && !["hairdresser", "beauty", "beauty_salon"].includes(hit.type))) continue;
+      if (rawNomName && !isRelevantSalonPoi(rawNomName, hit.class, hit.type)) continue;
+      rawPois.push({
+        uid: `nom-${hit.osm_type || "n"}-${hit.osm_id || hit.place_id}`,
+        name: primaryName,
+        lat: coords.lat,
+        lng: coords.lng,
+        tags: { ...ext, shop: hit.type || ext.shop },
+        street: [addr.road, addr.suburb || addr.neighbourhood || addr.village].filter(Boolean).join(", "),
+        area: addr.suburb || addr.neighbourhood || addr.village || "",
+        city: addr.city || addr.town || addr.state_district || "",
+        region: addr.state || "",
+        pincode: addr.postcode || "",
+        fullAddress: hit.display_name || "",
+        phone: ext.phone || ext["contact:phone"] || "",
+        open: ext.opening_hours || "",
+        source: "openstreetmap",
+      });
+    }
+  }
+
+  for (const fc of photonLists) {
+    if (!fc || !Array.isArray(fc.features)) continue;
+    for (const f of fc.features) {
+      const p = f.properties || {};
+      const gCoords = f.geometry?.coordinates;
+      const coords = Array.isArray(gCoords) ? parseLiveTagCoords(gCoords[1], gCoords[0]) : null;
+      const name = String(p.name || "").trim();
+      if (!coords || !isRelevantSalonPoi(name, p.osm_key, p.osm_value)) continue;
+      rawPois.push({
+        uid: `photon-${p.osm_type || "n"}-${p.osm_id || `${coords.lat.toFixed(4)}_${coords.lng.toFixed(4)}`}`,
+        name,
+        lat: coords.lat,
+        lng: coords.lng,
+        tags: { [p.osm_key || "shop"]: p.osm_value || "hairdresser" },
+        street: [p.housenumber, p.street, p.district].filter(Boolean).join(", "),
+        area: p.district || p.locality || "",
+        city: p.city || p.county || "",
+        region: p.state || "",
+        pincode: p.postcode || "",
+        fullAddress: [name, p.street, p.district, p.city || p.county, p.state, p.postcode].filter(Boolean).join(", "),
+        phone: "",
+        open: "",
+        source: "openstreetmap",
+      });
+    }
+  }
+
+  if (rawPois.length === 0) return { ok: false, listings: [] };
+
+  const seenNames = new Set();
+  const listings = [];
+  let idx = 0;
+  for (const poi of rawPois) {
+    const dKm = distanceKm(lat, lng, poi.lat, poi.lng);
+    if (dKm > cleanRadius + 3) continue;
+    const dedupe = `${poi.name.toLowerCase().replace(/[^a-z0-9]/g, "")}::${poi.lat.toFixed(2)}::${poi.lng.toFixed(2)}`;
+    if (seenNames.has(dedupe)) continue;
+    seenNames.add(dedupe);
+
+    const { audience, typeLabel } = classifyOsmListing(poi.tags, poi.name);
+    const { photo, fallbackPhoto } = osmPhotoUrls(poi.tags, audience, idx);
+    idx += 1;
+    const city = poi.city || locCtx.city || "";
+    const region = normalizeIndianState(poi.region || locCtx.state || "") || locCtx.state || "";
+    const pincode = /^\d{6}$/.test(String(poi.pincode || ""))
+      ? String(poi.pincode)
+      : locCtx.pincode || "";
+    const address =
+      poi.fullAddress ||
+      [poi.street, city, region, pincode].filter(Boolean).join(", ") ||
+      `Near ${locCtx.area || locCtx.city || "your GPS location"}`;
+
+    listings.push({
+      id: poi.uid,
+      name: poi.name,
+      area: poi.area || city || locCtx.area || "Local area",
+      city: city || locCtx.city || "India",
+      region: region || "India",
+      pincode,
+      address,
+      lat: poi.lat,
+      lng: poi.lng,
+      audience,
+      typeLabel,
+      photo,
+      fallbackPhoto,
+      phone: String(poi.phone || "").trim(),
+      open: String(poi.open || "Local hours"),
+      distanceKm: dKm,
+      registered: false,
+      bookable: false,
+      source: "openstreetmap",
+      mapsUrl: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${poi.lat},${poi.lng}`)}`,
+    });
+  }
+  listings.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+  const out = { ok: listings.length > 0, listings: listings.slice(0, 40) };
+  geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: out });
+  return out;
+}
+
+function communityRowToListing(row) {
+  const { fallbackPhoto } = osmPhotoUrls({}, row.audience || "all", 0);
+  const hasCoords = Number.isFinite(Number(row.lat)) && Number.isFinite(Number(row.lng));
+  const dest = hasCoords
+    ? `${row.lat},${row.lng}`
+    : `${row.name} ${row.address || ""} ${row.pincode || ""}`.trim();
+  const ratingRow = db
+    .prepare("SELECT AVG(stars) AS avg, COUNT(*) AS cnt FROM community_ratings WHERE listing_id = ?")
+    .get(row.id);
+  const avgRating = ratingRow?.cnt > 0 ? Math.round(Number(ratingRow.avg) * 10) / 10 : null;
+  const ratingCount = ratingRow?.cnt || 0;
+  return {
+    id: row.id,
+    name: row.name,
+    area: row.area,
+    city: row.city,
+    region: row.region,
+    pincode: row.pincode,
+    address: row.address,
+    lat: hasCoords ? Number(row.lat) : null,
+    lng: hasCoords ? Number(row.lng) : null,
+    audience: row.audience || "all",
+    typeLabel: row.type_label || "Unisex Salon & Parlour",
+    photo: row.photo || fallbackPhoto,
+    fallbackPhoto,
+    phone: row.phone || "",
+    open: row.open_hours || "09:30–20:30",
+    distanceKm: null,
+    registered: false,
+    bookable: false,
+    source: "community",
+    rating: avgRating,
+    ratingCount,
+    mapsUrl: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`,
+  };
+}
+
+function getDirectoryRatings(listingId) {
+  return db.prepare("SELECT * FROM community_ratings WHERE listing_id = ? ORDER BY created_at DESC").all(listingId);
+}
+
+function upsertDirectoryRating(listingId, stars, comment, voterKey) {
+  const existing = db.prepare("SELECT id FROM community_ratings WHERE listing_id = ? AND voter_key = ?").get(listingId, voterKey);
+  if (existing) {
+    db.prepare("UPDATE community_ratings SET stars = ?, comment = ? WHERE id = ?").run(stars, comment, existing.id);
+    return existing.id;
+  }
+  const id = `rat-${crypto.randomUUID()}`;
+  db.prepare("INSERT INTO community_ratings (id, listing_id, stars, comment, voter_key, created_at) VALUES (?,?,?,?,?,?)").run(id, listingId, stars, comment, voterKey, nowIso());
+  return id;
+}
+
+async function createCommunityListing(user, body = {}) {
+  const name = requireText(body.name, "Shop or parlour name", 100, 2);
+  const area = requireText(body.area, "Locality / village / market", 100, 2);
+  const city = requireText(body.city || area, "City / town", 80, 2);
+  const rawRegion = requireText(body.region, "State / Union Territory", 80, 2);
+  const region = normalizeIndianState(rawRegion) || rawRegion;
+  if (!INDIA_REGIONS.has(region)) throw new HttpError(400, "Select a valid Indian State or Union Territory.");
+  const pincode = String(body.pincode || "").trim();
+  if (!/^\d{6}$/.test(pincode)) throw new HttpError(400, "Enter a valid 6-digit Indian pincode.");
+  const address = requireText(body.address || `${area}, ${city}, ${region} ${pincode}`, "Full address", 240, 4);
+  const audience = ["all", "male", "female"].includes(body.audience) ? body.audience : "all";
+  const typeLabel =
+    audience === "female"
+      ? "Women's Beauty Parlour"
+      : audience === "male"
+        ? "Men's Barber Studio"
+        : "Unisex Salon & Parlour";
+  const phone = optionalText(body.phone || "", "Phone", 30);
+  const openHours = optionalText(body.open || "09:30–20:30", "Opening hours", 60) || "09:30–20:30";
+  const photo = cleanImage(body.photo || "", "Shop photo") || osmPhotoUrls({}, audience, 0).fallbackPhoto;
+
+  const existing = db
+    .prepare("SELECT id FROM community_directory WHERE LOWER(TRIM(name)) = LOWER(?) AND pincode = ?")
+    .get(name, pincode);
+  if (existing) {
+    throw new HttpError(409, `${name} is already listed in PIN ${pincode}.`);
+  }
+  const existingShop = db
+    .prepare("SELECT id FROM shops WHERE LOWER(TRIM(name)) = LOWER(?) AND pincode = ?")
+    .get(name, pincode);
+  if (existingShop) {
+    throw new HttpError(409, `${name} is already registered in PIN ${pincode}.`);
+  }
+
+  let lat = Number(body.lat);
+  let lng = Number(body.lng);
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0);
+  if (!hasCoords) {
+    const loc = await lookupIndiaLocation(pincode).catch(() => null);
+    if (loc && Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng))) {
+      lat = Number(loc.lat);
+      lng = Number(loc.lng);
+    } else {
+      lat = null;
+      lng = null;
+    }
+  }
+
+  const id = `comm-${crypto.randomUUID()}`;
+  db.prepare(
+    "INSERT INTO community_directory (id,name,area,city,region,pincode,address,lat,lng,audience,type_label,photo,phone,open_hours,submitted_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run(
+    id,
+    name,
+    area,
+    city,
+    region,
+    pincode,
+    address,
+    lat,
+    lng,
+    audience,
+    typeLabel,
+    photo,
+    phone,
+    openHours,
+    user?.id || "guest",
+    nowIso(),
+  );
+  const created = db.prepare("SELECT * FROM community_directory WHERE id=?").get(id);
+  return communityRowToListing(created);
+}
+
+async function queryDirectoryListings({ lat, lng, pincode, state, q, segment = "all", radiusKm = 25 }) {
+  let loc = null;
+  let searchLat = Number.isFinite(lat) ? lat : null;
+  let searchLng = Number.isFinite(lng) ? lng : null;
+
+  if (pincode && /^\d{6}$/.test(pincode) && (searchLat === null || searchLng === null)) {
+    loc = await lookupIndiaLocation(pincode);
+    if (loc?.found && Number.isFinite(loc.lat) && Number.isFinite(loc.lng)) {
+      searchLat = loc.lat;
+      searchLng = loc.lng;
+    }
+  } else if (searchLat !== null && searchLng !== null) {
+    loc = await reverseGeocodeCoords(searchLat, searchLng);
+  }
+
+  let liveOk = false;
+  let osmListings = [];
+  if (searchLat !== null && searchLng !== null) {
+    const osm = await fetchOsmDirectoryAround(searchLat, searchLng, radiusKm, loc || {});
+    liveOk = osm.ok;
+    osmListings = osm.listings;
+  }
+
+  const claimedRows = db.prepare("SELECT name,city,directory_id FROM shops").all();
+  const claimedDirIds = new Set(claimedRows.map((r) => r.directory_id).filter(Boolean));
+  const claimedNames = new Set(claimedRows.map((r) => `${r.name.toLowerCase()}::${r.city.toLowerCase()}`));
+
+  const communityListings = db
+    .prepare("SELECT * FROM community_directory ORDER BY created_at DESC")
+    .all()
+    .map(communityRowToListing);
+
+  let combined = [];
+  const seenKey = new Set();
+
+  for (const entry of communityListings) {
+    const dKm =
+      searchLat !== null && searchLng !== null && entry.lat !== null && entry.lng !== null
+        ? distanceKm(searchLat, searchLng, entry.lat, entry.lng)
+        : null;
+    if (pincode && entry.pincode === pincode) {
+      seenKey.add(`${entry.name.toLowerCase()}::${entry.city.toLowerCase()}`);
+      combined.push({ ...entry, distanceKm: dKm ?? 0.1 });
+      continue;
+    }
+    if (searchLat !== null && searchLng !== null) {
+      if (dKm !== null && dKm <= Math.max(radiusKm, 25)) {
+        seenKey.add(`${entry.name.toLowerCase()}::${entry.city.toLowerCase()}`);
+        combined.push({ ...entry, distanceKm: dKm });
+      }
+      continue;
+    }
+    if (!state || state === "All India" || entry.region === state) {
+      seenKey.add(`${entry.name.toLowerCase()}::${entry.city.toLowerCase()}`);
+      combined.push({ ...entry, distanceKm: null });
+    }
+  }
+
+  for (const item of osmListings) {
+    const k = `${item.name.toLowerCase()}::${item.city.toLowerCase()}`;
+    if (seenKey.has(k)) continue;
+    seenKey.add(k);
+    combined.push(item);
+  }
+
+  const fallbackDistLimit = combined.length >= 6 ? Math.max(radiusKm, 25) : 65;
+
+  for (const entry of INDIA_DIRECTORY_LISTINGS) {
+    const key = `${entry.name.toLowerCase()}::${entry.city.toLowerCase()}`;
+    if (seenKey.has(key)) continue;
+    const dKm =
+      searchLat !== null && searchLng !== null
+        ? distanceKm(searchLat, searchLng, entry.lat, entry.lng)
+        : null;
+    if (pincode && entry.pincode === pincode) {
+      combined.push({ ...entry, distanceKm: dKm ?? 0 });
+      continue;
+    }
+    if (searchLat !== null && searchLng !== null) {
+      if (dKm <= fallbackDistLimit) combined.push({ ...entry, distanceKm: dKm });
+      continue;
+    }
+    if (!state || state === "All India" || entry.region === state) {
+      combined.push({ ...entry, distanceKm: null });
+    }
+  }
+
+  combined = combined.filter((item) => {
+    if (claimedDirIds.has(item.id)) return false;
+    if (claimedNames.has(`${item.name.toLowerCase()}::${item.city.toLowerCase()}`)) return false;
+    if (segment === "male" && item.audience === "female") return false;
+    if (segment === "female" && item.audience === "male") return false;
+    if (q) {
+      const hay = `${item.name} ${item.area} ${item.city} ${item.region} ${item.pincode} ${item.address} ${item.typeLabel}`.toLowerCase();
+      if (!fuzzyMatchScore(hay, q)) return false;
+    }
+    return true;
+  });
+
+  if (searchLat !== null && searchLng !== null) {
+    combined.sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
+  }
+
+  const ratingRows = db
+    .prepare("SELECT listing_id, AVG(stars) AS avg, COUNT(*) AS cnt FROM community_ratings GROUP BY listing_id")
+    .all();
+  const ratingMap = new Map(
+    ratingRows.map((r) => [r.listing_id, { avg: Math.round(Number(r.avg) * 10) / 10, count: r.cnt }]),
+  );
+
+  const finalListings = combined.slice(0, 40).map((item) => {
+    const stat = ratingMap.get(item.id);
+    return stat
+      ? { ...item, rating: stat.avg, ratingCount: stat.count }
+      : { rating: item.rating ?? null, ratingCount: item.ratingCount ?? 0, ...item };
+  });
+
+  return {
+    location: loc,
+    liveSource: liveOk ? "openstreetmap" : "curated_fallback",
+    radiusKm,
+    count: finalListings.length,
+    listings: finalListings,
+  };
+}
+
+async function apiRoute(req, res, url) {
+  checkOrigin(req);
+  const user = currentUser(req);
+  const route = `${req.method} ${url.pathname}`;
+
+  if (route === "GET /api/health") {
+    db.prepare("SELECT 1").get();
+    return sendJson(res, 200, { ok: true, database: "sqlite" });
+  }
+  if (route === "GET /api/bootstrap")
+    return sendJson(res, 200, bootstrap(user));
+  if (route === "GET /api/events") {
+    requireRole(user, ["customer", "owner", "barber"]);
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.write(`event: connected\ndata: ${JSON.stringify({ userId: user.id })}\n\n`);
+    addSseClient(user.id, res);
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(": keep-alive\n\n");
+      } catch {
+        clearInterval(keepAlive);
+      }
+    }, 25000);
+    keepAlive.unref();
+    req.on("close", () => {
+      clearInterval(keepAlive);
+      removeSseClient(user.id, res);
+    });
+    return;
+  }
+  if (route === "POST /api/uploads") {
+    requireRole(user, ["owner", "barber"]);
+    const body = await readJson(req, 3.2 * 1024 * 1024);
+    const dataUrl = String(body.dataUrl || "");
+    const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match)
+      throw new HttpError(400, "Upload a valid PNG, JPEG, or WebP image.");
+    const buffer = Buffer.from(match[2], "base64");
+    if (buffer.length === 0 || buffer.length > 2 * 1024 * 1024)
+      throw new HttpError(400, "Uploaded image must be under 2 MB.");
+    const isPng =
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47;
+    const isJpeg =
+      buffer.length >= 3 &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff;
+    const isWebp =
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buffer.subarray(8, 12).toString("ascii") === "WEBP";
+    let ext = "";
+    if (match[1] === "image/png" && isPng) ext = "png";
+    else if (match[1] === "image/jpeg" && isJpeg) ext = "jpg";
+    else if (match[1] === "image/webp" && isWebp) ext = "webp";
+    if (!ext)
+      throw new HttpError(400, "File content does not match declared image format.");
+    const fileName = `img-${crypto.randomUUID()}.${ext}`;
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(UPLOADS_DIR, fileName), buffer);
+    return sendJson(res, 201, { url: `/uploads/${fileName}` });
+  }
+  if (route === "POST /api/notifications/read") {
+    requireRole(user, ["customer", "owner", "barber"]);
+    db.prepare("UPDATE notifications SET read=1 WHERE user_id=?").run(user.id);
+    return sendJson(res, 200, bootstrap(user));
+  }
+  if (route === "PATCH /api/customer/profile") {
+    requireRole(user, ["customer"]);
+    const body = await readJson(req);
+    const name = requireText(body.name ?? user.name, "Name", 120, 2);
+    const email = validEmail(body.email ?? user.email);
+    const phone = optionalText(body.phone ?? user.phone, "Phone", 40);
+    const gender = validateGender(body.gender ?? user.gender, true);
+    const preference = ["any", "male", "female", "nonbinary"].includes(
+      body.preferredBarberGender,
+    )
+      ? body.preferredBarberGender
+      : user.barber_preference || "any";
+    const location = optionalText(body.location ?? user.location, "City", 100);
+    const region =
+      body.state && INDIA_REGIONS.has(body.state) ? body.state : user.region;
+    db.prepare(
+      "UPDATE users SET name=?,email=?,email_lc=?,phone=?,gender=?,barber_preference=?,location=?,region=? WHERE id=?",
+    ).run(
+      name,
+      email,
+      email,
+      phone,
+      gender,
+      preference,
+      location,
+      region,
+      user.id,
+    );
+    return sendJson(res, 200, bootstrap(sqlUser.get(user.id)));
+  }
+  if (route === "GET /api/search") {
+    requireRole(user, ["customer"]);
+    const q = optionalText(url.searchParams.get("q") || "", "Query", 120);
+    const region = optionalText(url.searchParams.get("region") || "", "Region", 80);
+    const category = optionalText(
+      url.searchParams.get("category") || "",
+      "Category",
+      60,
+    );
+    const maxPrice = Number(url.searchParams.get("maxPrice") || 0);
+    const minRating = Number(url.searchParams.get("minRating") || 0);
+    const offersOnly = url.searchParams.get("offersOnly") === "1";
+    const openNow = url.searchParams.get("openNow") === "1";
+    const favoritesOnly = url.searchParams.get("favoritesOnly") === "1";
+    const sort = String(url.searchParams.get("sort") || "recommended");
+    const lat = Number(url.searchParams.get("lat"));
+    const lng = Number(url.searchParams.get("lng"));
+    const hasCoords =
+      Number.isFinite(lat) &&
+      Math.abs(lat) <= 90 &&
+      Number.isFinite(lng) &&
+      Math.abs(lng) <= 180 &&
+      url.searchParams.has("lat") &&
+      url.searchParams.has("lng");
+    const customerProfile = userView(user);
+    const favSet = new Set(
+      db
+        .prepare("SELECT shop_id FROM favorites WHERE customer_id=?")
+        .all(user.id)
+        .map((r) => r.shop_id),
+    );
+    const today = new Date().toISOString().slice(0, 10);
+    const promoSet = new Set(
+      db
+        .prepare("SELECT shop_id, ends FROM promotions")
+        .all()
+        .filter((p) => !p.ends || p.ends >= today)
+        .map((p) => p.shop_id),
+    );
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const dayName = now
+      .toLocaleDateString("en-US", { weekday: "short" })
+      .toLowerCase();
+
+    let list = db
+      .prepare("SELECT * FROM shops ORDER BY created_at DESC")
+      .all()
+      .map((row) => {
+        const shop = shopView(row);
+        const svcRows = shopServices(shop.id).filter((s) =>
+          audienceAllows(customerProfile, s),
+        );
+        const minPrice = svcRows.length
+          ? Math.min(...svcRows.map((s) => s.price))
+          : null;
+        const closedDays = parseJsonArray(row.closed_days_json).map((d) =>
+          String(d).toLowerCase(),
+        );
+        const openMin = timeToMinutes(row.open_time || "09:00");
+        const closeMin = timeToMinutes(row.close_time || "20:30");
+        const isOpenNow =
+          !closedDays.includes(dayName) && nowMin >= openMin && nowMin < closeMin;
+        const dist =
+          hasCoords && Number.isFinite(row.lat) && Number.isFinite(row.lng)
+            ? distanceKm(lat, lng, row.lat, row.lng)
+            : null;
+        const searchBlob = [
+          shop.name,
+          shop.area,
+          shop.city,
+          shop.region,
+          shop.address,
+          shop.tag,
+          ...svcRows.map((s) => `${s.name} ${s.category}`),
+        ].join(" ");
+        return {
+          ...shop,
+          minPrice,
+          isOpenNow,
+          hasOffer: promoSet.has(shop.id),
+          isFavorite: favSet.has(shop.id),
+          distanceKm: dist,
+          matchScore: q ? fuzzyMatchScore(searchBlob, q) : 1,
+          _svcRows: svcRows,
+        };
+      })
+      .filter((shop) => {
+        if (
+          ["male", "female"].includes(customerProfile.gender) &&
+          shop._svcRows.length === 0
+        )
+          return false;
+        if (region && region !== "All India" && shop.region !== region)
+          return false;
+        if (q && shop.matchScore === 0) return false;
+        if (
+          category &&
+          category !== "All" &&
+          !shop._svcRows.some((s) => s.category === category)
+        )
+          return false;
+        if (
+          maxPrice > 0 &&
+          (shop.minPrice === null || shop.minPrice > maxPrice)
+        )
+          return false;
+        if (minRating > 0 && (Number(shop.rating) || 0) < minRating)
+          return false;
+        if (offersOnly && !shop.hasOffer) return false;
+        if (openNow && !shop.isOpenNow) return false;
+        if (favoritesOnly && !shop.isFavorite) return false;
+        return true;
+      });
+
+    list.sort((a, b) => {
+      if (sort === "distance" && a.distanceKm !== null && b.distanceKm !== null)
+        return a.distanceKm - b.distanceKm;
+      if (sort === "rating")
+        return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+      if (sort === "price_asc")
+        return (a.minPrice ?? 999999) - (b.minPrice ?? 999999);
+      return (
+        b.matchScore - a.matchScore ||
+        (Number(b.rating) || 0) - (Number(a.rating) || 0) ||
+        (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999)
+      );
+    });
+    return sendJson(res, 200, {
+      shops: list.map(({ _svcRows, matchScore, ...rest }) => rest),
+    });
+  }
+  if (route === "POST /api/auth/signup") {
+    enforceRateLimit(
+      apiRateLimits,
+      `signup:${clientIp(req)}`,
+      12,
+      15 * 60 * 1000,
+      "Too many signup attempts from this connection. Please wait 15 minutes.",
+    );
+    const body = await readJson(req);
+    const role = String(body.role || "customer");
+    if (!["customer", "owner"].includes(role))
+      throw new HttpError(
+        400,
+        "Choose customer or shop owner account creation.",
+      );
+    const name = requireText(
+      body.name,
+      role === "owner" ? "Owner name" : "Full name",
+      120,
+      2,
+    );
+    const email = validEmail(body.email);
+    const phone = optionalText(body.phone, "Phone", 40);
+    const gender = role === "customer" ? validateGender(body.gender) : "";
+    const region =
+      body.state && INDIA_REGIONS.has(body.state) ? body.state : "";
+    const account = transaction(() =>
+      createUser({
+        role,
+        name,
+        email,
+        password: body.password,
+        phone,
+        gender,
+        preferredBarberGender: ["any", "male", "female", "nonbinary"].includes(
+          body.preferredBarberGender,
+        )
+          ? body.preferredBarberGender
+          : "any",
+        location: optionalText(body.location, "City", 100),
+        region,
+      }),
+    );
+    createSession(account, res, req);
+    const mailResult = await sendWelcomeEmail(account);
+    return sendJson(res, 201, {
+      emailDelivery: mailResult.status,
+      ...bootstrap(account),
+    });
+  }
+  if (route === "POST /api/auth/forgot-password") {
+    const body = await readJson(req);
+    const role = String(body.role || "customer");
+    if (!["customer", "owner", "barber"].includes(role))
+      throw new HttpError(400, "Choose a valid account type.");
+    const identifier = requireText(
+      body.identifier,
+      "Email or employee ID",
+      254,
+    ).toLowerCase();
+    const attemptKey = `reset:${authAttemptKey(req, identifier)}`;
+    checkAuthRateLimit(attemptKey);
+    recordAuthFailure(attemptKey);
+
+    const account = db
+      .prepare(
+        `
+      SELECT * FROM users WHERE role=? AND active=1 AND
+      (email_lc=? OR (role='barber' AND lower(employee_id)=?))
+    `,
+      )
+      .get(role, identifier, identifier);
+
+    let delivery = isMailerConfigured() ? "sent" : "preview_only";
+    if (account) {
+      const otp = String(crypto.randomInt(100000, 1000000));
+      const expiresAt = Date.now() + 15 * 60 * 1000;
+      db.prepare("UPDATE password_resets SET used=1 WHERE user_id=? AND used=0").run(
+        account.id,
+      );
+      db.prepare(
+        "INSERT INTO password_resets (id,user_id,code_hash,expires_at,attempts,used,created_at) VALUES (?,?,?,?,0,0,?)",
+      ).run(randomId("rst"), account.id, sha256(otp), expiresAt, nowIso());
+      const mailResult = await sendPasswordResetEmail(account, otp);
+      delivery = mailResult.status;
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      emailConfigured: isMailerConfigured(),
+      delivery,
+      message:
+        delivery === "sent"
+          ? "If an account matches, a 6-digit reset code was emailed to your Gmail."
+          : delivery === "failed"
+            ? "Could not connect to Gmail SMTP. Check GMAIL_USER and GMAIL_APP_PASSWORD in fade-masters-project/.env."
+            : "Gmail SMTP not configured yet — open fade-masters-project/.env and add your GMAIL_USER and 16-character Google App Password (GMAIL_APP_PASSWORD).",
+    });
+  }
+  if (route === "POST /api/auth/reset-password") {
+    const body = await readJson(req);
+    const role = String(body.role || "customer");
+    if (!["customer", "owner", "barber"].includes(role))
+      throw new HttpError(400, "Choose a valid account type.");
+    const identifier = requireText(
+      body.identifier,
+      "Email or employee ID",
+      254,
+    ).toLowerCase();
+    const code = String(body.code || "").trim();
+    if (!/^\d{6}$/.test(code))
+      throw new HttpError(400, "Enter the 6-digit verification code.");
+    const newPassword = validPassword(body.newPassword);
+
+    const account = db
+      .prepare(
+        `
+      SELECT * FROM users WHERE role=? AND active=1 AND
+      (email_lc=? OR (role='barber' AND lower(employee_id)=?))
+    `,
+      )
+      .get(role, identifier, identifier);
+    if (!account)
+      throw new HttpError(400, "Invalid or expired reset code.");
+
+    const resetRow = db
+      .prepare(
+        "SELECT * FROM password_resets WHERE user_id=? AND used=0 AND expires_at>? ORDER BY created_at DESC LIMIT 1",
+      )
+      .get(account.id, Date.now());
+    if (!resetRow || resetRow.attempts >= 5)
+      throw new HttpError(400, "Reset code expired or too many attempts. Request a new code.");
+
+    const expected = Buffer.from(resetRow.code_hash, "hex");
+    const actual = Buffer.from(sha256(code), "hex");
+    const matches =
+      expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+    if (!matches) {
+      db.prepare("UPDATE password_resets SET attempts=attempts+1 WHERE id=?").run(
+        resetRow.id,
+      );
+      throw new HttpError(400, "Incorrect 6-digit reset code.");
+    }
+
+    const record = passwordRecord(newPassword);
+    transaction(() => {
+      db.prepare(
+        "UPDATE users SET password_salt=?, password_hash=? WHERE id=?",
+      ).run(record.salt, record.hash, account.id);
+      db.prepare("UPDATE password_resets SET used=1 WHERE user_id=?").run(
+        account.id,
+      );
+      db.prepare("DELETE FROM sessions WHERE user_id=?").run(account.id);
+    });
+    await sendPasswordChangedEmail(account);
+    return sendJson(res, 200, {
+      ok: true,
+      message: "Password updated! You can now sign in with your new password.",
+    });
+  }
+  if (route === "POST /api/auth/change-password") {
+    requireRole(user, ["customer", "owner", "barber"]);
+    const body = await readJson(req);
+    const currentPassword = String(body.currentPassword || "");
+    const newPassword = validPassword(body.newPassword);
+    if (!verifyPassword(currentPassword, user.password_salt, user.password_hash)) {
+      throw new HttpError(401, "Current password is incorrect.");
+    }
+    const record = passwordRecord(newPassword);
+    transaction(() => {
+      db.prepare(
+        "UPDATE users SET password_salt=?, password_hash=? WHERE id=?",
+      ).run(record.salt, record.hash, user.id);
+      db.prepare("DELETE FROM sessions WHERE user_id=?").run(user.id);
+    });
+    createSession(user, res, req);
+    const mailResult = await sendPasswordChangedEmail(user);
+    return sendJson(res, 200, {
+      ok: true,
+      emailDelivery: mailResult.status,
+      message: "Password changed successfully.",
+    });
+  }
+  if (route === "POST /api/auth/login") {
+    const body = await readJson(req);
+    const role = String(body.role || "");
+    if (!["customer", "owner", "barber"].includes(role))
+      throw new HttpError(400, "Choose a valid account type.");
+    const identifier = requireText(
+      body.identifier,
+      "Email or employee ID",
+      254,
+    ).toLowerCase();
+    const attemptKey = authAttemptKey(req, identifier);
+    checkAuthRateLimit(attemptKey);
+    const account = db
+      .prepare(
+        `
+      SELECT * FROM users WHERE role=? AND active=1 AND
+      (email_lc=? OR (role='barber' AND lower(employee_id)=?))
+    `,
+      )
+      .get(role, identifier, identifier);
+    const passwordMatches = verifyPassword(
+      body.password,
+      account?.password_salt || dummyPasswordRecord.salt,
+      account?.password_hash || dummyPasswordRecord.hash,
+    );
+    if (!account || !passwordMatches) {
+      recordAuthFailure(attemptKey);
+      throw new HttpError(401, "Email, employee ID, or password is incorrect.");
+    }
+    authFailures.delete(attemptKey);
+    createSession(account, res, req);
+    return sendJson(res, 200, bootstrap(account));
+  }
+  if (route === "POST /api/auth/logout") {
+    clearSession(req, res);
+    return sendJson(res, 200, { ok: true });
+  }
+  if (route === "GET /api/shops/nearby") {
+    const lat = Number(url.searchParams.get("lat"));
+    const lng = Number(url.searchParams.get("lng"));
+    const radiusKm = Math.min(
+      100,
+      Math.max(1, Number(url.searchParams.get("radiusKm")) || 40),
+    );
+    if (
+      !Number.isFinite(lat) ||
+      Math.abs(lat) > 90 ||
+      !Number.isFinite(lng) ||
+      Math.abs(lng) > 180
+    )
+      throw new HttpError(400, "Valid latitude and longitude are required.");
+    const viewerProfile =
+      user?.role === "customer" ? userView(user) : { gender: "nonbinary" };
+    const results = db
+      .prepare("SELECT * FROM shops WHERE lat IS NOT NULL AND lng IS NOT NULL")
+      .all()
+      .map((row) => {
+        const shop = shopView(row);
+        return { ...shop, distanceKm: distanceKm(lat, lng, row.lat, row.lng) };
+      })
+      .filter(
+        (shop) =>
+          shop.distanceKm <= radiusKm &&
+          shopServices(shop.id).some((service) =>
+            audienceAllows(viewerProfile, service),
+          ),
+      )
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+    return sendJson(res, 200, { radiusKm, shops: results });
+  }
+  if (route === "POST /api/demo/seed") {
+    if (!isDemoSeedAllowed()) {
+      throw new HttpError(403, "Sample demo seeding is disabled in production.");
+    }
+    const existingCount = db.prepare("SELECT COUNT(*) AS count FROM shops").get().count;
+    if (existingCount === 0) {
+      transaction(() => seedDemoMarketplace());
+    }
+    return sendJson(res, 200, bootstrap(user));
+  }
+  if (route === "GET /api/location/reverse") {
+    enforceRateLimit(apiRateLimits, `geo:${clientIp(req)}`, 120, 60 * 1000, "Too many location lookups. Please slow down.");
+    const lat = Number(url.searchParams.get("lat"));
+    const lng = Number(url.searchParams.get("lng"));
+    if (
+      !Number.isFinite(lat) ||
+      Math.abs(lat) > 90 ||
+      !Number.isFinite(lng) ||
+      Math.abs(lng) > 180
+    )
+      throw new HttpError(400, "Valid latitude and longitude are required.");
+    return sendJson(res, 200, { location: await reverseGeocodeCoords(lat, lng) });
+  }
+  if (route === "GET /api/location/lookup") {
+    enforceRateLimit(apiRateLimits, `geo:${clientIp(req)}`, 120, 60 * 1000, "Too many location lookups. Please slow down.");
+    const q = requireText(String(url.searchParams.get("q") || ""), "Location or pincode", 140);
+    return sendJson(res, 200, await lookupIndiaLocation(q));
+  }
+  if (route === "GET /api/directory/nearby") {
+    enforceRateLimit(apiRateLimits, `geo:${clientIp(req)}`, 120, 60 * 1000, "Too many directory requests. Please slow down.");
+    const latParam = url.searchParams.get("lat");
+    const lngParam = url.searchParams.get("lng");
+    const lat = latParam !== null && latParam !== "" ? Number(latParam) : null;
+    const lng = lngParam !== null && lngParam !== "" ? Number(lngParam) : null;
+    const pincode = String(url.searchParams.get("pincode") || "").trim();
+    const stateFilter = String(url.searchParams.get("state") || "All India").trim();
+    const q = String(url.searchParams.get("q") || "").trim();
+    const segment = ["all", "male", "female"].includes(url.searchParams.get("segment"))
+      ? url.searchParams.get("segment")
+      : "all";
+    const radiusKm = Math.min(30, Math.max(2, Number(url.searchParams.get("radiusKm")) || 25));
+    return sendJson(
+      res,
+      200,
+      await queryDirectoryListings({ lat, lng, pincode, state: stateFilter, q, segment, radiusKm }),
+    );
+  }
+  if (route === "POST /api/directory/listings") {
+    enforceRateLimit(apiRateLimits, `diradd:${clientIp(req)}`, 15, 60 * 60 * 1000, "Too many local shop submissions. Please try again later.");
+    const body = await readJson(req);
+    const listing = await createCommunityListing(user, body);
+    return sendJson(res, 201, {
+      listing,
+      message: `${listing.name} added to PIN ${listing.pincode} as Listing Only!`,
+    });
+  }
+  if (route === "GET /api/directory/ratings") {
+    const listingId = String(url.searchParams.get("listingId") || "").trim();
+    if (!listingId) throw new HttpError(400, "listingId is required.");
+    return sendJson(res, 200, { ratings: getDirectoryRatings(listingId) });
+  }
+  if (route === "POST /api/directory/ratings") {
+    enforceRateLimit(apiRateLimits, `dirrate:${clientIp(req)}`, 40, 60 * 60 * 1000, "Too many rating submissions. Please try again later.");
+    const body = await readJson(req);
+    const listingId = requireText(String(body.listingId || ""), "listingId", 120, 1);
+    const stars = Number(body.stars);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw new HttpError(400, "stars must be 1–5.");
+    const comment = optionalText(body.comment || "", "Comment", 300);
+    const voterKey = user ? `user:${user.id}` : `ip:${clientIp(req)}`;
+    const id = upsertDirectoryRating(listingId, stars, comment, voterKey);
+    const ratingRow = db.prepare("SELECT AVG(stars) AS avg, COUNT(*) AS cnt FROM community_ratings WHERE listing_id = ?").get(listingId);
+    return sendJson(res, 200, {
+      id,
+      listingId,
+      avg: Math.round(Number(ratingRow.avg) * 10) / 10,
+      count: ratingRow.cnt,
+      ratings: getDirectoryRatings(listingId),
+    });
+  }
+  if (route === "GET /api/discovery/places") {
+    requireRole(user, ["customer"]);
+    return sendJson(res, 200, await placesSearch(url));
+  }
+  if (route === "PUT /api/state") {
+    requireRole(user, ["customer", "owner", "barber"]);
+    const body = await readJson(req);
+    return sendJson(res, 200, syncState(user, body.state));
+  }
+  if (route === "GET /api/commission") {
+    requireRole(user, ["owner"]);
+    return sendJson(res, 200, bootstrap(user).state.commissionSummary);
+  }
+
+  const favMatch = url.pathname.match(/^\/api\/favorites\/([^/]+)$/);
+  if (favMatch && (req.method === "POST" || req.method === "DELETE")) {
+    requireRole(user, ["customer"]);
+    const shopId = decodeURIComponent(favMatch[1]);
+    if (!db.prepare("SELECT id FROM shops WHERE id=?").get(shopId))
+      throw new HttpError(404, "Shop not found.");
+    if (req.method === "POST") {
+      db.prepare(
+        "INSERT OR IGNORE INTO favorites (customer_id,shop_id,created_at) VALUES (?,?,?)",
+      ).run(user.id, shopId, nowIso());
+    } else {
+      db.prepare(
+        "DELETE FROM favorites WHERE customer_id=? AND shop_id=?",
+      ).run(user.id, shopId);
+    }
+    return sendJson(res, 200, bootstrap(user));
+  }
+
+  const profileMatch = url.pathname.match(/^\/api\/barbers\/([^/]+)$/);
+  if (req.method === "PATCH" && profileMatch) {
+    requireRole(user, ["owner"]);
+    const barber = db
+      .prepare(
+        "SELECT * FROM users WHERE id=? AND role='barber' AND owner_id=?",
+      )
+      .get(decodeURIComponent(profileMatch[1]), user.id);
+    if (!barber) throw new HttpError(404, "Barber not found in your account.");
+    const body = await readJson(req);
+    const profile = JSON.parse(barber.profile_json || "{}");
+    for (const shopId of db
+      .prepare("SELECT shop_id FROM barber_shops WHERE barber_id=?")
+      .all(barber.id)
+      .map((row) => row.shop_id)) {
+      if (
+        !db
+          .prepare("SELECT id FROM shops WHERE id=? AND owner_id=?")
+          .get(shopId, user.id)
+      )
+        throw new HttpError(403, "Barber is not managed by this owner.");
+    }
+    const update = {
+      ...profile,
+      specialty: requireText(
+        body.specialty ?? profile.specialty,
+        "Specialty",
+        160,
+        2,
+      ),
+      tier: ["intern", "regular", "specialist"].includes(body.tier)
+        ? body.tier
+        : profile.tier,
+      base: Math.max(
+        0,
+        Math.min(10000000, Number(body.base ?? profile.base) || 0),
+      ),
+      commission: Math.max(
+        0,
+        Math.min(10000000, Number(body.commission ?? profile.commission) || 0),
+      ),
+      photo: cleanImage(body.photo ?? profile.photo, "Barber photo"),
+      shiftStart: /^\d{2}:\d{2}$/.test(String(body.shiftStart || ""))
+        ? String(body.shiftStart)
+        : profile.shiftStart || "",
+      shiftEnd: /^\d{2}:\d{2}$/.test(String(body.shiftEnd || ""))
+        ? String(body.shiftEnd)
+        : profile.shiftEnd || "",
+      breakStart:
+        body.breakStart === ""
+          ? ""
+          : /^\d{2}:\d{2}$/.test(String(body.breakStart || ""))
+            ? String(body.breakStart)
+            : profile.breakStart || "",
+      breakEnd:
+        body.breakEnd === ""
+          ? ""
+          : /^\d{2}:\d{2}$/.test(String(body.breakEnd || ""))
+            ? String(body.breakEnd)
+            : profile.breakEnd || "",
+      offDates: Array.isArray(body.offDates)
+        ? body.offDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d))).slice(0, 60)
+        : profile.offDates || [],
+    };
+    if (
+      (update.breakStart && !update.breakEnd) ||
+      (!update.breakStart && update.breakEnd) ||
+      (update.breakStart &&
+        update.breakEnd &&
+        timeToMinutes(update.breakStart) >= timeToMinutes(update.breakEnd))
+    ) {
+      throw new HttpError(400, "Break start must be before break end.");
+    }
+    db.prepare("UPDATE users SET profile_json=? WHERE id=? AND owner_id=?").run(
+      JSON.stringify(update),
+      barber.id,
+      user.id,
+    );
+    return sendJson(res, 200, bootstrap(user));
+  }
+
+  const barberSchedMatch = url.pathname.match(
+    /^\/api\/barbers\/([^/]+)\/schedule$/,
+  );
+  if (req.method === "PUT" && barberSchedMatch) {
+    requireRole(user, ["barber", "owner"]);
+    const barberId = decodeURIComponent(barberSchedMatch[1]);
+    const barber =
+      user.role === "barber"
+        ? barberId === user.id
+          ? user
+          : null
+        : db
+            .prepare(
+              "SELECT * FROM users WHERE id=? AND role='barber' AND owner_id=?",
+            )
+            .get(barberId, user.id);
+    if (!barber) throw new HttpError(404, "Barber not found.");
+    const body = await readJson(req);
+    const profile = JSON.parse(barber.profile_json || "{}");
+    const shiftStart = /^\d{2}:\d{2}$/.test(String(body.shiftStart || ""))
+      ? String(body.shiftStart)
+      : "09:00";
+    const shiftEnd = /^\d{2}:\d{2}$/.test(String(body.shiftEnd || ""))
+      ? String(body.shiftEnd)
+      : "20:30";
+    if (timeToMinutes(shiftStart) >= timeToMinutes(shiftEnd))
+      throw new HttpError(400, "Shift start must be before shift end.");
+    const breakStart = body.breakStart ? String(body.breakStart).trim() : "";
+    const breakEnd = body.breakEnd ? String(body.breakEnd).trim() : "";
+    if ((breakStart && !breakEnd) || (!breakStart && breakEnd))
+      throw new HttpError(400, "Provide both break start and break end, or leave both blank.");
+    if (
+      breakStart &&
+      (!/^\d{2}:\d{2}$/.test(breakStart) ||
+        !/^\d{2}:\d{2}$/.test(breakEnd) ||
+        timeToMinutes(breakStart) >= timeToMinutes(breakEnd))
+    )
+      throw new HttpError(400, "Break start must be before break end.");
+    const offDates = Array.isArray(body.offDates)
+      ? [
+          ...new Set(
+            body.offDates
+              .map((d) => String(d).trim())
+              .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)),
+          ),
+        ].slice(0, 60)
+      : [];
+    const updated = { ...profile, shiftStart, shiftEnd, breakStart, breakEnd, offDates };
+    db.prepare("UPDATE users SET profile_json=? WHERE id=?").run(
+      JSON.stringify(updated),
+      barber.id,
+    );
+    return sendJson(res, 200, bootstrap(sqlUser.get(user.id)));
+  }
+
+  const shopMatch = url.pathname.match(
+    /^\/api\/shops\/([^/]+)(?:\/(services|barbers|slots|promotions|schedule))?$/,
+  );
+  if (shopMatch) {
+    const shopId = decodeURIComponent(shopMatch[1]);
+    if (req.method === "GET" && shopMatch[2] === "slots") {
+      requireRole(user, ["customer", "owner", "barber"]);
+      const shopRow = db.prepare("SELECT * FROM shops WHERE id=?").get(shopId);
+      if (!shopRow) throw new HttpError(404, "Shop not found.");
+      const barberId = String(url.searchParams.get("barberId") || "");
+      const date = String(url.searchParams.get("date") || "");
+      const duration = Number(url.searchParams.get("duration") || 30);
+      const barberRow = db
+        .prepare(
+          `
+        SELECT u.* FROM users u JOIN barber_shops bs ON bs.barber_id=u.id
+        WHERE u.id=? AND bs.shop_id=? AND u.role='barber' AND u.active=1
+      `,
+        )
+        .get(barberId, shopId);
+      if (!barberRow) return sendJson(res, 200, { slots: [] });
+      return sendJson(res, 200, {
+        slots: computeAvailableSlots(shopRow, barberRow, date, duration),
+      });
+    }
+    if (req.method === "PATCH" && !shopMatch[2]) {
+      requireRole(user, ["owner"]);
+      const body = await readJson(req);
+      transaction(() => addOrUpdateShop(user, { ...body, id: shopId }, false));
+      return sendJson(res, 200, bootstrap(user));
+    }
+    if (req.method === "PUT" && shopMatch[2] === "schedule") {
+      requireRole(user, ["owner"]);
+      const shopRow = db
+        .prepare("SELECT * FROM shops WHERE id=? AND owner_id=?")
+        .get(shopId, user.id);
+      if (!shopRow) throw new HttpError(404, "Shop not found in your account.");
+      const body = await readJson(req);
+      const openTime = /^\d{2}:\d{2}$/.test(String(body.openTime || ""))
+        ? String(body.openTime)
+        : "09:00";
+      const closeTime = /^\d{2}:\d{2}$/.test(String(body.closeTime || ""))
+        ? String(body.closeTime)
+        : "20:30";
+      if (timeToMinutes(openTime) >= timeToMinutes(closeTime))
+        throw new HttpError(400, "Opening time must be before closing time.");
+      const validDays = new Set(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+      const closedDays = Array.isArray(body.closedDays)
+        ? [
+            ...new Set(
+              body.closedDays
+                .map((d) => String(d).trim().toLowerCase().slice(0, 3))
+                .filter((d) => validDays.has(d)),
+            ),
+          ]
+        : [];
+      const openLabel = `${openTime}–${closeTime}${closedDays.length ? ` (Closed ${closedDays.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ")})` : " · Daily"}`;
+      db.prepare(
+        "UPDATE shops SET open=?,open_time=?,close_time=?,closed_days_json=? WHERE id=? AND owner_id=?",
+      ).run(
+        openLabel,
+        openTime,
+        closeTime,
+        JSON.stringify(closedDays),
+        shopId,
+        user.id,
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+    if (req.method === "POST" && shopMatch[2] === "promotions") {
+      requireRole(user, ["owner"]);
+      const shopRow = db
+        .prepare("SELECT * FROM shops WHERE id=? AND owner_id=?")
+        .get(shopId, user.id);
+      if (!shopRow) throw new HttpError(404, "Shop not found in your account.");
+      const body = await readJson(req);
+      const name = requireText(body.name, "Promotion name", 120, 2);
+      const discount = Math.min(90, Math.max(1, Math.round(Number(body.discount) || 10)));
+      const code = optionalText(body.code, "Promo code", 24)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "");
+      const minSpend = Math.max(0, Math.min(100000, Math.round(Number(body.minSpend) || 0)));
+      const ends = optionalText(body.ends, "Promotion end date", 10);
+      const description = requireText(body.description, "Offer details", 300, 2);
+      db.prepare(
+        "INSERT INTO promotions (id,owner_id,shop_id,name,discount,code,min_spend,ends,description) VALUES (?,?,?,?,?,?,?,?,?)",
+      ).run(
+        randomId("promo"),
+        user.id,
+        shopId,
+        name,
+        discount,
+        code,
+        minSpend,
+        ends,
+        description,
+      );
+      return sendJson(res, 201, bootstrap(user));
+    }
+    if (req.method === "PUT" && shopMatch[2] === "services") {
+      requireRole(user, ["owner"]);
+      const body = await readJson(req);
+      transaction(() => {
+        const custom = Array.isArray(body.customServices)
+          ? body.customServices
+          : [];
+        for (const service of custom) {
+          if (service.shopId !== shopId) continue;
+          const id = requireText(service.id, "Service ID", 100);
+          const name = requireText(service.name, "Service name", 120, 2);
+          const category = requireText(
+            service.category,
+            "Service category",
+            60,
+          );
+          const audience = ["male", "female", "all"].includes(service.audience)
+            ? service.audience
+            : "all";
+          const price = Number(service.price);
+          const duration = Number(service.duration);
+          if (
+            !Number.isInteger(price) ||
+            price < 0 ||
+            !Number.isInteger(duration) ||
+            duration < 5 ||
+            duration > 240
+          )
+            throw new HttpError(400, "Custom service values are invalid.");
+          const existing = db
+            .prepare("SELECT owner_id,shop_id FROM custom_services WHERE id=?")
+            .get(id);
+          if (
+            existing &&
+            (existing.owner_id !== user.id || existing.shop_id !== shopId)
+          )
+            throw new HttpError(403, "Cannot replace another shop's service.");
+          db.prepare(
+            "INSERT INTO custom_services (id,shop_id,owner_id,name,category,price,duration,description,audience) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,category=excluded.category,price=excluded.price,duration=excluded.duration,description=excluded.description,audience=excluded.audience",
+          ).run(
+            id,
+            shopId,
+            user.id,
+            name,
+            category,
+            price,
+            duration,
+            optionalText(service.description, "Description", 500),
+            audience,
+          );
+        }
+        setShopServices(user, shopId, body.services, body.servicePrices || {});
+      });
+      return sendJson(res, 200, bootstrap(user));
+    }
+    if (req.method === "POST" && shopMatch[2] === "barbers") {
+      requireRole(user, ["owner"]);
+      const body = await readJson(req);
+      const shopRow = db.prepare("SELECT name FROM shops WHERE id=? AND owner_id=?").get(shopId, user.id);
+      const barber = transaction(() => createBarber(user, shopId, body));
+      const mailResult = await sendBarberInviteEmail({
+        barber,
+        shopName: shopRow?.name || "Fade Masters Shop",
+        temporaryPassword: body.password,
+      });
+      return sendJson(res, 201, {
+        barber,
+        invite: {
+          email: barber.email,
+          employeeId: barber.employeeId,
+          temporaryPassword: body.password,
+          delivery: mailResult.status,
+        },
+        ...bootstrap(user),
+      });
+    }
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/shops") {
+    requireRole(user, ["owner"]);
+    const body = await readJson(req);
+    transaction(() => addOrUpdateShop(user, body, true));
+    return sendJson(res, 201, bootstrap(user));
+  }
+  if (req.method === "POST" && url.pathname === "/api/bookings") {
+    requireRole(user, ["customer"]);
+    const body = await readJson(req);
+    const id = transaction(() => createAppointment(user, body));
+    const mailResult = await sendBookingCreatedEmails(id);
+    return sendJson(res, 201, {
+      id,
+      emailDelivery: mailResult.status,
+      ...bootstrap(user),
+    });
+  }
+  const promoDeleteMatch = url.pathname.match(/^\/api\/promotions\/([^/]+)$/);
+  if (req.method === "DELETE" && promoDeleteMatch) {
+    requireRole(user, ["owner"]);
+    const promoId = decodeURIComponent(promoDeleteMatch[1]);
+    const resDel = db
+      .prepare("DELETE FROM promotions WHERE id=? AND owner_id=?")
+      .run(promoId, user.id);
+    if (!resDel.changes) throw new HttpError(404, "Promotion not found.");
+    return sendJson(res, 200, bootstrap(user));
+  }
+
+  const bookingSubMatch = url.pathname.match(
+    /^\/api\/bookings\/([^/]+)\/(checkin|reschedule|receipt)$/,
+  );
+  if (bookingSubMatch) {
+    requireRole(user, ["customer", "barber", "owner"]);
+    const id = decodeURIComponent(bookingSubMatch[1]);
+    const action = bookingSubMatch[2];
+    const appointment = db
+      .prepare("SELECT * FROM appointments WHERE id=?")
+      .get(id);
+    if (!appointment) throw new HttpError(404, "Appointment not found.");
+    const shop = db
+      .prepare("SELECT * FROM shops WHERE id=?")
+      .get(appointment.shop_id);
+    const isBookingCustomer =
+      user.role === "customer" && appointment.customer_id === user.id;
+    const isBookingBarber =
+      user.role === "barber" && appointment.barber_id === user.id;
+    const isBookingOwner = user.role === "owner" && shop?.owner_id === user.id;
+    if (!isBookingCustomer && !isBookingBarber && !isBookingOwner)
+      throw new HttpError(403, "You cannot access this appointment.");
+
+    if (req.method === "GET" && action === "receipt") {
+      const cust = sqlUser.get(appointment.customer_id);
+      const barb = sqlUser.get(appointment.barber_id);
+      const serviceIds = parseJsonArray(appointment.services_json);
+      const ids = serviceIds.length ? serviceIds : [appointment.service_id];
+      const items = ids.map((sid) => {
+        const svc = serviceRecord(sid, appointment.shop_id) ||
+          catalogById.get(sid) || { id: sid, name: sid, price: appointment.price, duration: 30 };
+        return { id: svc.id, name: svc.name, price: svc.price, duration: svc.duration };
+      });
+      const total = Number(appointment.price) || 0;
+      const subtotal = Number(appointment.subtotal) || total;
+      const discount = Number(appointment.discount_amount) || 0;
+      const taxableValue = Math.round((total / 1.18) * 100) / 100;
+      const gstAmount = Math.round((total - taxableValue) * 100) / 100;
+      return sendJson(res, 200, {
+        receipt: {
+          invoiceNumber: `FM-INV-${appointment.id.slice(-8).toUpperCase()}`,
+          bookingId: appointment.id,
+          issuedAt: appointment.created_at,
+          shopName: shop?.name || "Fade Masters Shop",
+          shopAddress: shop?.address || "",
+          customerName: cust?.name || "",
+          customerEmail: cust?.email || "",
+          barberName: barb?.name || "",
+          date: appointment.date,
+          time: appointment.time,
+          durationMinutes: Number(appointment.duration_minutes) || 30,
+          items,
+          subtotal,
+          discountAmount: discount,
+          promoCode: appointment.promo_code || "",
+          taxableValue,
+          gstAmount,
+          total,
+          status: appointment.status,
+          paymentStatus:
+            appointment.payment_status === "recorded"
+              ? "paid"
+              : appointment.payment_status,
+          paymentMethod: appointment.payment_method || "at_salon",
+          paymentRef: appointment.payment_ref || "",
+          note:
+            "Prototype receipt for record preview only; not a real tax invoice or payment settlement.",
+        },
+      });
+    }
+
+    if (req.method === "POST" && action === "checkin") {
+      if (!isBookingBarber && !isBookingOwner)
+        throw new HttpError(403, "Only the assigned barber or shop owner can check in.");
+      if (appointment.status !== "confirmed")
+        throw new HttpError(400, "Only confirmed appointments can be checked in.");
+      const body = await readJson(req);
+      const code = String(body.code || "").trim();
+      if (
+        appointment.checkin_code &&
+        code !== appointment.checkin_code &&
+        !(isBookingOwner && body.force === true)
+      ) {
+        throw new HttpError(400, "Check-in PIN does not match customer booking PIN.");
+      }
+      const checkedInAt = nowIso();
+      db.prepare(
+        "UPDATE appointments SET status='in_progress', checked_in_at=? WHERE id=?",
+      ).run(checkedInAt, id);
+      pushNotification(appointment.customer_id, {
+        title: "You're in the chair!",
+        body: `Check-in verified at ${shop?.name || "the salon"}. Your session is now underway.`,
+        kind: "status",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, status: "in_progress" },
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+
+    if (req.method === "POST" && action === "reschedule") {
+      if (!isBookingCustomer)
+        throw new HttpError(403, "Only the customer can reschedule this booking.");
+      if (!["pending", "confirmed"].includes(appointment.status))
+        throw new HttpError(400, "Only upcoming appointments can be rescheduled.");
+      const body = await readJson(req);
+      const newDate = requireText(String(body.date || ""), "Date", 10);
+      const newTime = requireText(String(body.time || ""), "Time", 5);
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(newDate) ||
+        newDate < new Date().toISOString().slice(0, 10) ||
+        !isValidTimeSlot(newTime)
+      ) {
+        throw new HttpError(400, "Choose a valid upcoming date and time.");
+      }
+      const barberRow = sqlUser.get(appointment.barber_id);
+      const freeSlots = computeAvailableSlots(
+        shop,
+        barberRow,
+        newDate,
+        Number(appointment.duration_minutes) || 30,
+      );
+      if (!freeSlots.includes(newTime)) {
+        throw new HttpError(409, "That new slot is unavailable for this barber.");
+      }
+      db.prepare(
+        "UPDATE appointments SET date=?, time=?, status='pending' WHERE id=?",
+      ).run(newDate, newTime, id);
+      pushNotification(appointment.barber_id, {
+        title: "Appointment rescheduled",
+        body: `${user.name} moved their visit to ${newDate} at ${newTime}.`,
+        kind: "booking",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, date: newDate, time: newTime, status: "pending" },
+      );
+      await sendBookingStatusEmail(id, "rescheduled");
+      return sendJson(res, 200, bootstrap(user));
+    }
+  }
+
+  const bookingMatch = url.pathname.match(/^\/api\/bookings\/([^/]+)$/);
+  if (req.method === "PATCH" && bookingMatch) {
+    requireRole(user, ["customer", "barber", "owner"]);
+    const id = decodeURIComponent(bookingMatch[1]);
+    const body = await readJson(req);
+    const appointment = db
+      .prepare("SELECT * FROM appointments WHERE id=?")
+      .get(id);
+    if (!appointment) throw new HttpError(404, "Appointment not found.");
+    const shop = db
+      .prepare("SELECT * FROM shops WHERE id=?")
+      .get(appointment.shop_id);
+    if (user.role === "customer") {
+      if (
+        appointment.customer_id !== user.id ||
+        body.status !== "cancelled" ||
+        ["cancelled", "completed", "in_progress"].includes(appointment.status)
+      )
+        throw new HttpError(403, "You cannot make that appointment change.");
+      db.prepare("UPDATE appointments SET status='cancelled' WHERE id=?").run(
+        id,
+      );
+      pushNotification(appointment.barber_id, {
+        title: "Booking cancelled",
+        body: `${user.name} cancelled their ${appointment.date} (${appointment.time}) appointment.`,
+        kind: "booking",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, status: "cancelled" },
+      );
+      await sendBookingStatusEmail(id, "cancelled_by_customer");
+    } else {
+      if (user.role === "barber" && appointment.barber_id !== user.id)
+        throw new HttpError(403, "This appointment belongs to another barber.");
+      if (user.role === "owner" && shop?.owner_id !== user.id)
+        throw new HttpError(403, "This appointment belongs to another shop.");
+      const allowed =
+        (appointment.status === "pending" &&
+          ["confirmed", "cancelled"].includes(body.status)) ||
+        (appointment.status === "confirmed" &&
+          ["in_progress", "completed", "cancelled"].includes(body.status)) ||
+        (appointment.status === "in_progress" && body.status === "completed");
+      if (body.status === "confirmed" && allowed) {
+        db.prepare("UPDATE appointments SET status='confirmed' WHERE id=?").run(
+          id,
+        );
+        pushNotification(appointment.customer_id, {
+          title: "Appointment confirmed!",
+          body: `${shop?.name || "Your salon"} confirmed ${appointment.date} at ${appointment.time}. Check-in PIN: ${appointment.checkin_code || "—"}.`,
+          kind: "status",
+          bookingId: id,
+        });
+      } else if (body.status === "in_progress" && allowed) {
+        db.prepare(
+          "UPDATE appointments SET status='in_progress', checked_in_at=? WHERE id=?",
+        ).run(nowIso(), id);
+        pushNotification(appointment.customer_id, {
+          title: "Session started",
+          body: `You're checked in at ${shop?.name || "the salon"}.`,
+          kind: "status",
+          bookingId: id,
+        });
+      } else if (body.status === "cancelled" && allowed) {
+        db.prepare("UPDATE appointments SET status='cancelled' WHERE id=?").run(
+          id,
+        );
+        pushNotification(appointment.customer_id, {
+          title: "Appointment declined",
+          body: `${shop?.name || "The salon"} could not accommodate ${appointment.date} at ${appointment.time}.`,
+          kind: "status",
+          bookingId: id,
+        });
+      } else if (body.status === "completed" && allowed) {
+        db.prepare("UPDATE appointments SET status='completed' WHERE id=?").run(
+          id,
+        );
+        pushNotification(appointment.customer_id, {
+          title: "Visit completed — rate your cut!",
+          body: `How was your visit at ${shop?.name || "the salon"}? Share a verified review.`,
+          kind: "review",
+          bookingId: id,
+        });
+      } else if (
+        body.paymentStatus === "paid" &&
+        appointment.status === "completed" &&
+        appointment.payment_status === "unpaid"
+      ) {
+        db.prepare(
+          "UPDATE appointments SET payment_status='recorded' WHERE id=?",
+        ).run(id);
+      } else {
+        throw new HttpError(403, "That appointment change is not allowed.");
+      }
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, status: body.status || appointment.status },
+      );
+      if (["confirmed", "completed", "cancelled"].includes(body.status)) {
+        await sendBookingStatusEmail(
+          id,
+          body.status === "cancelled" ? "cancelled_by_shop" : body.status,
+        );
+      }
+    }
+    return sendJson(res, 200, bootstrap(user));
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/reviews") {
+    requireRole(user, ["customer"]);
+    const body = await readJson(req);
+    const appointmentId = requireText(body.appointmentId, "Appointment ID", 100);
+    const appointment = db
+      .prepare("SELECT * FROM appointments WHERE id=? AND customer_id=?")
+      .get(appointmentId, user.id);
+    if (!appointment) throw new HttpError(404, "Appointment not found.");
+    if (appointment.status !== "completed")
+      throw new HttpError(400, "Only completed visits can be reviewed.");
+    const rating = Math.round(Number(body.rating));
+    const hygieneRating = Math.round(Number(body.hygieneRating || rating));
+    const punctualityRating = Math.round(Number(body.punctualityRating || rating));
+    if (
+      ![rating, hygieneRating, punctualityRating].every(
+        (n) => Number.isInteger(n) && n >= 1 && n <= 5,
+      )
+    )
+      throw new HttpError(400, "Ratings must be between 1 and 5.");
+    const comment = optionalText(body.comment, "Review comment", 400);
+    const tags = Array.isArray(body.tags)
+      ? body.tags
+          .map((t) => optionalText(String(t), "Review tag", 40))
+          .filter(Boolean)
+          .slice(0, 6)
+      : [];
+    const existing = db
+      .prepare("SELECT id FROM reviews WHERE appointment_id=?")
+      .get(appointmentId);
+    if (existing)
+      throw new HttpError(409, "You already reviewed this appointment.");
+    const reviewId = randomId("rev");
+    db.prepare(
+      `
+      INSERT INTO reviews (id,shop_id,barber_id,customer_id,appointment_id,rating,hygiene_rating,punctuality_rating,comment,tags_json,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)
+    `,
+    ).run(
+      reviewId,
+      appointment.shop_id,
+      appointment.barber_id,
+      user.id,
+      appointmentId,
+      rating,
+      hygieneRating,
+      punctualityRating,
+      comment,
+      JSON.stringify(tags),
+      nowIso(),
+    );
+    const shop = db
+      .prepare("SELECT owner_id, name FROM shops WHERE id=?")
+      .get(appointment.shop_id);
+    pushNotification(shop?.owner_id, {
+      title: `New ${rating}★ review at ${shop?.name || "your shop"}`,
+      body: comment || `${user.name} left a verified ${rating}-star rating.`,
+      kind: "review",
+      bookingId: appointmentId,
+    });
+    emitEvent([user.id, appointment.barber_id, shop?.owner_id], "review.created", {
+      reviewId,
+      shopId: appointment.shop_id,
+    });
+    return sendJson(res, 201, bootstrap(user));
+  }
+  if (req.method === "POST" && url.pathname === "/api/memberships") {
+    requireRole(user, ["customer"]);
+    const body = await readJson(req);
+    const shop = db
+      .prepare("SELECT id FROM shops WHERE id=?")
+      .get(String(body.shopId || ""));
+    if (!shop)
+      throw new HttpError(404, "Choose a Fade Masters-registered shop.");
+    const existing = db
+      .prepare(
+        "SELECT id FROM memberships WHERE customer_id=? AND shop_id=? AND status IN ('pending','active')",
+      )
+      .get(user.id, shop.id);
+    if (existing)
+      throw new HttpError(
+        409,
+        "You already have a pending or active membership request at this shop.",
+      );
+    transaction(() =>
+      db
+        .prepare(
+          "INSERT INTO memberships (id,customer_id,shop_id,status,plan_price,payment_status,requested_at) VALUES (?,?,?,'pending',499,'demo_unpaid',?)",
+        )
+        .run(randomId("member"), user.id, shop.id, nowIso()),
+    );
+    return sendJson(res, 201, bootstrap(user));
+  }
+  if (req.method === "PATCH" && url.pathname.startsWith("/api/memberships/")) {
+    requireRole(user, ["owner"]);
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/memberships/".length),
+    );
+    const body = await readJson(req);
+    const status = String(body.status || "");
+    if (!["active", "cancelled"].includes(status))
+      throw new HttpError(400, "Choose approve or decline.");
+    const existingMem = db
+      .prepare(
+        `
+      SELECT m.customer_id, s.name AS shop_name FROM memberships m
+      JOIN shops s ON s.id=m.shop_id
+      WHERE m.id=? AND m.status='pending' AND s.owner_id=?
+    `,
+      )
+      .get(id, user.id);
+    if (!existingMem)
+      throw new HttpError(404, "Membership request not found in your shops.");
+    db.prepare("UPDATE memberships SET status=? WHERE id=?").run(status, id);
+    pushNotification(existingMem.customer_id, {
+      title:
+        status === "active"
+          ? "Fresh Monthly activated!"
+          : "Membership request declined",
+      body:
+        status === "active"
+          ? `Your membership at ${existingMem.shop_name} is now active.`
+          : `Your request at ${existingMem.shop_name} was declined.`,
+      kind: "membership",
+    });
+    emitEvent([existingMem.customer_id, user.id], "membership.updated", {
+      id,
+      status,
+    });
+    return sendJson(res, 200, bootstrap(user));
+  }
+  if (req.method === "PUT" && url.pathname === "/api/payroll") {
+    requireRole(user, ["owner"]);
+    const body = await readJson(req);
+    const barberId = requireText(body.barberId, "Barber ID", 100);
+    if (
+      !db
+        .prepare(
+          "SELECT id FROM users WHERE id=? AND role='barber' AND owner_id=?",
+        )
+        .get(barberId, user.id)
+    )
+      throw new HttpError(404, "Barber not found in your team.");
+    const month = new Date().toISOString().slice(0, 7);
+    db.prepare(
+      "INSERT INTO payroll (barber_id,month,paid) VALUES (?,?,?) ON CONFLICT(barber_id,month) DO UPDATE SET paid=excluded.paid",
+    ).run(barberId, month, body.paid ? 1 : 0);
+    return sendJson(res, 200, bootstrap(user));
+  }
+
+  throw new HttpError(404, "API route not found.");
+}
+
+const APP_CSP =
+  "default-src 'self'; script-src 'self'; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
+const FAVICON_SVG = Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#111827"/><path d="M20 14v36M44 14v36M20 24h24M20 40h24" stroke="#f9f8f2" stroke-width="4.5" stroke-linecap="round"/><circle cx="20" cy="24" r="4.5" fill="#c59b27"/><circle cx="44" cy="40" r="4.5" fill="#c59b27"/></svg>`,
+  "utf8",
+);
+
+function publicBaseUrl(req) {
+  if (process.env.APP_URL) return String(process.env.APP_URL).replace(/\/+$/, "");
+  const proto = isSecureRequest(req) ? "https" : "http";
+  const host =
+    process.env.TRUST_PROXY === "1" && req.headers["x-forwarded-host"]
+      ? String(req.headers["x-forwarded-host"]).split(",")[0].trim()
+      : req.headers.host || "localhost:3000";
+  return `${proto}://${host}`;
+}
+
+function sendStaticBuffer(req, res, { content, contentType, cacheControl, etag, compressible = true, includeCsp = false }) {
+  if (etag && req.headers["if-none-match"] === etag) {
+    res.writeHead(304, { ETag: etag, "Cache-Control": cacheControl });
+    res.end();
+    return;
+  }
+  const acceptsGzip =
+    compressible &&
+    content.length >= 512 &&
+    /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
+  let body = content;
+  const headers = {
+    "Content-Type": contentType,
+    "Cache-Control": cacheControl,
+  };
+  if (etag) headers.ETag = etag;
+  if (includeCsp) headers["Content-Security-Policy"] = APP_CSP;
+  if (acceptsGzip) {
+    const cacheKey = `${etag || ""}:${contentType}:${content.length}`;
+    let gz = etag ? gzipCache.get(cacheKey) : null;
+    if (!gz) {
+      gz = zlib.gzipSync(content, { level: 6 });
+      if (etag) {
+        if (gzipCache.size > 100) gzipCache.clear();
+        gzipCache.set(cacheKey, gz);
+      }
+    }
+    body = gz;
+    headers["Content-Encoding"] = "gzip";
+    headers.Vary = "Accept-Encoding";
+  }
+  headers["Content-Length"] = body.length;
+  res.writeHead(200, headers);
+  res.end(req.method === "HEAD" ? undefined : body);
+}
+
+function serveImageAsset(baseDir, fileName, res, req) {
+  const ext = path.extname(fileName).toLowerCase();
+  const mime = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+  }[ext];
+  if (!mime) throw new HttpError(404, "File not found.");
+  const filePath = path.join(baseDir, path.basename(fileName));
+  if (!fs.existsSync(filePath)) throw new HttpError(404, "File not found.");
+  const stat = fs.statSync(filePath);
+  const content = fs.readFileSync(filePath);
+  sendStaticBuffer(req, res, {
+    content,
+    contentType: mime,
+    cacheControl: "public, max-age=604800",
+    etag: `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`,
+    compressible: false,
+  });
+}
+
+function staticFile(req, res, url) {
+  if (req.method !== "GET" && req.method !== "HEAD")
+    throw new HttpError(405, "Method not allowed.");
+
+  const requested = url.pathname === "/" ? "/index.html" : url.pathname;
+
+  if (requested === "/favicon.ico") {
+    sendStaticBuffer(req, res, {
+      content: FAVICON_SVG,
+      contentType: "image/svg+xml; charset=utf-8",
+      cacheControl: "public, max-age=604800",
+      etag: `W/"fav-${FAVICON_SVG.length}"`,
+    });
+    return;
+  }
+
+  if (requested === "/robots.txt") {
+    const robots = Buffer.from(
+      `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${publicBaseUrl(req)}/sitemap.xml\n`,
+      "utf8",
+    );
+    sendStaticBuffer(req, res, {
+      content: robots,
+      contentType: "text/plain; charset=utf-8",
+      cacheControl: "public, max-age=3600",
+    });
+    return;
+  }
+
+  if (requested === "/sitemap.xml") {
+    const base = publicBaseUrl(req).replace(/&/g, "&amp;");
+    const xml = Buffer.from(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n</urlset>\n`,
+      "utf8",
+    );
+    sendStaticBuffer(req, res, {
+      content: xml,
+      contentType: "application/xml; charset=utf-8",
+      cacheControl: "public, max-age=3600",
+    });
+    return;
+  }
+
+  const uploadMatch = requested.match(/^\/uploads\/([a-zA-Z0-9._-]+)$/);
+  if (uploadMatch) {
+    serveImageAsset(UPLOADS_DIR, uploadMatch[1], res, req);
+    return;
+  }
+
+  const assetImageMatch = requested.match(/^\/assets\/images\/([a-zA-Z0-9._-]+)$/);
+  if (assetImageMatch) {
+    serveImageAsset(path.join(ROOT, "assets", "images"), assetImageMatch[1], res, req);
+    return;
+  }
+
+  // Only allow approved static files
+  const allowedFiles = {
+    "/index.html": {
+      file: "index.html",
+      contentType: "text/html; charset=utf-8",
+      cacheControl: "no-cache",
+      includeCsp: true,
+    },
+    "/css/style.css": {
+      file: "css/style.css",
+      contentType: "text/css; charset=utf-8",
+      cacheControl: "no-cache",
+    },
+    "/js/app.js": {
+      file: "js/app.js",
+      contentType: "application/javascript; charset=utf-8",
+      cacheControl: "no-cache",
+    },
+    "/manifest.webmanifest": {
+      file: "manifest.webmanifest",
+      contentType: "application/manifest+json; charset=utf-8",
+      cacheControl: "public, max-age=3600",
+    },
+    "/sw.js": {
+      file: "sw.js",
+      contentType: "application/javascript; charset=utf-8",
+      cacheControl: "no-cache",
+    },
+  };
+
+  const asset = allowedFiles[requested];
+  if (!asset) throw new HttpError(404, "File not found.");
+
+  const file = path.join(ROOT, asset.file);
+  const stat = fs.statSync(file);
+  const content = fs.readFileSync(file);
+  sendStaticBuffer(req, res, {
+    content,
+    contentType: asset.contentType,
+    cacheControl: asset.cacheControl,
+    etag: `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`,
+    includeCsp: Boolean(asset.includeCsp),
+  });
+}
+
+function applyBaselineSecurityHeaders(req, res) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
+  if (isSecureRequest(req)) {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+}
+
+let backupTimer = null;
+let backupInFlight = false;
+
+async function pushCloudBackup() {
+  const backupUrl = String(process.env.CLOUD_BACKUP_URL || "").trim();
+  if (!backupUrl || backupInFlight) return false;
+  backupInFlight = true;
+  const bakPath = `${DB_PATH}.bak`;
+  try {
+    try {
+      if (fs.existsSync(bakPath)) fs.unlinkSync(bakPath);
+    } catch {}
+    db.exec(`VACUUM INTO '${bakPath.replace(/'/g, "''")}'`);
+    const buf = fs.readFileSync(bakPath);
+    const headers = {
+      "Content-Type": "application/octet-stream",
+      "x-upsert": "true",
+    };
+    const token = String(process.env.CLOUD_BACKUP_TOKEN || "").trim();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const method = String(process.env.CLOUD_BACKUP_METHOD || "PUT").toUpperCase() === "POST" ? "POST" : "PUT";
+    const res = await fetch(backupUrl, {
+      method,
+      headers,
+      body: buf,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) {
+      console.warn(`[cloud-sync] Backup upload failed (HTTP ${res.status})`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(`[cloud-sync] Backup upload failed: ${err.message}`);
+    return false;
+  } finally {
+    try {
+      if (fs.existsSync(bakPath)) fs.unlinkSync(bakPath);
+    } catch {}
+    backupInFlight = false;
+  }
+}
+
+function scheduleCloudBackup() {
+  if (!String(process.env.CLOUD_BACKUP_URL || "").trim()) return;
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(() => {
+    pushCloudBackup().catch(() => {});
+  }, 8000);
+  if (typeof backupTimer.unref === "function") backupTimer.unref();
+}
+
+function createServer() {
+  const server = http.createServer(async (req, res) => {
+    try {
+      applyBaselineSecurityHeaders(req, res);
+      const hostHeader =
+        process.env.TRUST_PROXY === "1" && req.headers["x-forwarded-host"]
+          ? String(req.headers["x-forwarded-host"]).split(",")[0].trim()
+          : req.headers.host || "localhost";
+      const url = new URL(req.url, `http://${hostHeader}`);
+      if (url.pathname.startsWith("/api/")) {
+        await apiRoute(req, res, url);
+        if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && res.statusCode < 400) {
+          scheduleCloudBackup();
+        }
+      } else {
+        staticFile(req, res, url);
+      }
+    } catch (error) {
+      if (res.headersSent) return res.destroy();
+      const status = error instanceof HttpError ? error.status : 500;
+      if (status === 500) console.error(error);
+      sendJson(res, status, {
+        error:
+          status === 500
+            ? "The server could not complete this request."
+            : error.message,
+      });
+    }
+  });
+  server.requestTimeout = 30000;
+  server.headersTimeout = 35000;
+  server.keepAliveTimeout = 65000;
+  return server;
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT) || 3000;
+  const host =
+    process.env.HOST ||
+    (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
+  const server = createServer();
+  server.listen(port, host, () =>
+    console.log(`Fade Masters listening at http://${host}:${port} (${process.env.NODE_ENV || "development"})`),
+  );
+  let shuttingDown = false;
+  const shutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearTimeout(backupTimer);
+    console.log(`Received ${signal}, shutting down cleanly...`);
+    for (const clients of sseClients.values()) {
+      for (const clientRes of clients) {
+        try {
+          clientRes.end();
+        } catch {}
+      }
+    }
+    sseClients.clear();
+    server.close(async () => {
+      try {
+        await pushCloudBackup();
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        db.close();
+      } catch {}
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 8000).unref();
+  };
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+}
+
+module.exports = { createServer, db, DB_PATH, setMailTransport, setGeoFetcher, pushCloudBackup };

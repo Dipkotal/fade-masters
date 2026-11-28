@@ -1,0 +1,960 @@
+"use strict";
+
+const { test, after } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const testDir = fs.mkdtempSync(path.join(os.tmpdir(), "fade-masters-api-"));
+process.env.DB_PATH = path.join(testDir, "test.sqlite");
+delete process.env.GOOGLE_MAPS_API_KEY;
+const { createServer, db, setMailTransport, setGeoFetcher, pushCloudBackup } = require("./server");
+const { pullBackup } = require("./scripts/cloud-sync");
+const server = createServer();
+let origin;
+
+const listen = () => new Promise(resolve => server.listen(0, "127.0.0.1", () => {
+  origin = `http://127.0.0.1:${server.address().port}`;
+  resolve();
+}));
+
+function request(route, { method = "GET", body, cookie } = {}) {
+  return fetch(`${origin}${route}`, {
+    method,
+    headers: {
+      Origin: origin,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(cookie ? { Cookie: cookie } : {})
+    },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+async function json(response) {
+  return response.json();
+}
+
+function sessionCookie(response) {
+  return response.headers.get("set-cookie").split(";")[0];
+}
+
+test("persistent role-based marketplace API supports registered shop workflows", async () => {
+  await listen();
+
+  const health = await json(await request("/api/health"));
+  assert.deepEqual(health, { ok: true, database: "sqlite" });
+  const anonymous = await json(await request("/api/bootstrap"));
+  assert.equal(anonymous.authenticated, false);
+  assert.equal(anonymous.state.shops.length, 0);
+  assert.ok(anonymous.catalog.some(service => service.id === "layercut"));
+  assert.ok(anonymous.catalog.some(service => service.id === "mens_charcoal_facial" && service.photo.startsWith("/assets/images/")));
+  assert.ok(anonymous.catalog.some(service => service.id === "womens_hydrafacial" && service.photo.startsWith("/assets/images/")));
+
+  const mensPhoto = await request("/assets/images/mens-fade-haircut.jpg");
+  assert.equal(mensPhoto.status, 200);
+  assert.ok(mensPhoto.headers.get("content-type").includes("image/jpeg"));
+  const womensPhoto = await request("/assets/images/womens-bridal-makeup.jpg");
+  assert.equal(womensPhoto.status, 200);
+  assert.ok(womensPhoto.headers.get("content-type").includes("image/jpeg"));
+
+  const ownerSignup = await request("/api/auth/signup", {
+    method: "POST",
+    body: { role: "owner", name: "Test Owner", email: "owner@test.example", password: "OwnerPass123!" }
+  });
+  assert.equal(ownerSignup.status, 201);
+  const ownerCookie = sessionCookie(ownerSignup);
+  const ownerData = await json(ownerSignup);
+  const ownerId = ownerData.user.id;
+
+  const shop = {
+    id: "shop-test-00001", ownerId, name: "Test Salon", city: "Jaipur", area: "Vaishali Nagar",
+    region: "Rajasthan", address: "Test Road, Jaipur", phone: "", description: "A test salon.",
+    photo: "", workPhotos: [], lat: 26.9124, lng: 75.7873, open: "Hours vary",
+    services: ["layercut", "browdesign", "cleanup", "haircut"], servicePrices: {}, barberIds: []
+  };
+  ownerData.state.shops.push(shop);
+  ownerData.state.shopStaff[shop.id] = [];
+  const registration = await request("/api/state", {
+    method: "PUT",
+    cookie: ownerCookie,
+    body: { state: ownerData.state }
+  });
+  assert.equal(registration.status, 200);
+  assert.equal((await json(registration)).state.shops.length, 1);
+
+  const barberResponse = await request(`/api/shops/${shop.id}/barbers`, {
+    method: "POST",
+    cookie: ownerCookie,
+    body: {
+      name: "Test Barber", email: "barber@test.example", employeeId: "FM-TEST-1001",
+      password: "BarberPass123!", specialty: "Layered cuts", gender: "female",
+      tier: "specialist", base: 22000, commission: 3500
+    }
+  });
+  assert.equal(barberResponse.status, 201);
+  const barberData = await json(barberResponse);
+  const barberId = barberData.barber.id;
+  assert.equal(barberData.invite.temporaryPassword, "BarberPass123!");
+  assert.equal("password" in barberData.state.barbers[0], false);
+  const storedPassword = db.prepare("SELECT password_salt,password_hash FROM users WHERE id=?").get(barberId);
+  assert.notEqual(storedPassword.password_hash, "BarberPass123!");
+  assert.equal(storedPassword.password_hash.length, 128);
+
+  const customerSignup = await request("/api/auth/signup", {
+    method: "POST",
+    body: {
+      role: "customer", name: "Test Customer", email: "customer@test.example",
+      password: "CustomerPass123!", gender: "female", location: "Jaipur", state: "Rajasthan"
+    }
+  });
+  assert.equal(customerSignup.status, 201);
+  const customerCookie = sessionCookie(customerSignup);
+  const customerData = await json(customerSignup);
+  assert.equal(customerData.state.customer.gender, "female");
+
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const booking = await request("/api/bookings", {
+    method: "POST",
+    cookie: customerCookie,
+    body: { shopId: shop.id, barberId, serviceId: "layercut", date: tomorrow, time: "10:00" }
+  });
+  assert.equal(booking.status, 201);
+  const bookingId = (await json(booking)).id;
+
+  const forbiddenService = await request("/api/bookings", {
+    method: "POST",
+    cookie: customerCookie,
+    body: { shopId: shop.id, barberId, serviceId: "haircut", date: tomorrow, time: "11:00" }
+  });
+  assert.equal(forbiddenService.status, 403);
+
+  const nearby = await json(await request(`/api/shops/nearby?lat=26.9124&lng=75.7873`, { cookie: customerCookie }));
+  assert.equal(nearby.shops.length, 1);
+  assert.equal(nearby.shops[0].id, shop.id);
+  assert.equal(nearby.shops[0].distanceKm, 0);
+  const places = await json(await request("/api/discovery/places?lat=26.9124&lng=75.7873", { cookie: customerCookie }));
+  assert.equal(places.available, false);
+  assert.deepEqual(places.results, []);
+
+  const barberLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "barber", identifier: "FM-TEST-1001", password: "BarberPass123!" }
+  });
+  assert.equal(barberLogin.status, 200);
+  const barberCookie = sessionCookie(barberLogin);
+  const barberState = await json(barberLogin);
+  assert.equal(barberState.user.role, "barber");
+  assert.equal(barberState.state.appointments[0].status, "pending");
+  barberState.state.appointments[0].status = "confirmed";
+  const approved = await request("/api/state", { method: "PUT", cookie: barberCookie, body: { state: barberState.state } });
+  assert.equal((await json(approved)).state.appointments[0].status, "confirmed");
+
+  const completed = await request(`/api/bookings/${bookingId}`, {
+    method: "PATCH", cookie: barberCookie, body: { status: "completed" }
+  });
+  assert.equal(completed.status, 200);
+  const recorded = await request(`/api/bookings/${bookingId}`, {
+    method: "PATCH", cookie: barberCookie, body: { paymentStatus: "paid" }
+  });
+  assert.equal((await json(recorded)).state.appointments[0].paymentStatus, "paid");
+
+  const memberRequest = await request("/api/memberships", {
+    method: "POST", cookie: customerCookie, body: { shopId: shop.id }
+  });
+  assert.equal(memberRequest.status, 201);
+  const pendingMembership = (await json(memberRequest)).state.memberships[0];
+  const memberApproval = await request(`/api/memberships/${pendingMembership.id}`, {
+    method: "PATCH", cookie: ownerCookie, body: { status: "active" }
+  });
+  assert.equal((await json(memberApproval)).state.memberships[0].status, "active");
+
+  const payroll = await request("/api/payroll", {
+    method: "PUT", cookie: ownerCookie, body: { barberId, paid: true }
+  });
+  assert.equal((await json(payroll)).state.payrollPaid[barberId], true);
+  const commission = await json(await request("/api/commission", { cookie: ownerCookie }));
+  assert.equal(commission.bookings, 1);
+  assert.ok(commission.estimate > 0);
+
+  const ownerTwo = await request("/api/auth/signup", {
+    method: "POST",
+    body: { role: "owner", name: "Other Owner", email: "other@test.example", password: "OtherPass123!" }
+  });
+  const ownerTwoCookie = sessionCookie(ownerTwo);
+  const denied = await request(`/api/barbers/${barberId}`, {
+    method: "PATCH", cookie: ownerTwoCookie, body: { base: 50000 }
+  });
+  assert.equal(denied.status, 404);
+  const anonymousWrite = await request("/api/state", { method: "PUT", body: { state: {} } });
+  assert.equal(anonymousWrite.status, 401);
+
+  const persisted = await json(await request("/api/bootstrap", { cookie: ownerCookie }));
+  assert.equal(persisted.state.shops[0].name, "Test Salon");
+  assert.equal(persisted.state.barbers[0].active, true);
+  const logout = await request("/api/auth/logout", { method: "POST", cookie: ownerCookie, body: {} });
+  assert.equal(logout.status, 200);
+  const loggedOut = await json(await request("/api/bootstrap", { cookie: ownerCookie }));
+  assert.equal(loggedOut.authenticated, false);
+});
+
+test("marketplace supports multi-service cart, promo codes, slots, checkin PIN, reviews, favorites, uploads and receipts", async () => {
+  const ownerSignup = await request("/api/auth/signup", {
+    method: "POST",
+    body: { role: "owner", name: "Studio Owner", email: "owner2@test.example", password: "OwnerPass123!" },
+  });
+  assert.equal(ownerSignup.status, 201);
+  const ownerCookie = sessionCookie(ownerSignup);
+
+  const tinyPng = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+  ]);
+  const upload = await request("/api/uploads", {
+    method: "POST",
+    cookie: ownerCookie,
+    body: { filename: "test.png", dataUrl: `data:image/png;base64,${tinyPng.toString("base64")}` },
+  });
+  assert.equal(upload.status, 201);
+  const uploadedUrl = (await json(upload)).url;
+  assert.ok(uploadedUrl.startsWith("/uploads/"));
+  const servedImg = await request(uploadedUrl);
+  assert.equal(servedImg.status, 200);
+
+  const shopId = "shop-zomato-001";
+  const createShop = await request("/api/shops", {
+    method: "POST",
+    cookie: ownerCookie,
+    body: {
+      id: shopId, name: "Royal Blades", city: "Bengaluru", area: "Indiranagar",
+      region: "Karnataka", address: "100 Feet Road, Bengaluru",
+      description: "Modern grooming studio.", photo: uploadedUrl,
+      lat: 12.9716, lng: 77.5946, services: ["haircut", "beardshape", "faceclean"],
+    },
+  });
+  assert.equal(createShop.status, 201);
+
+  const schedRes = await request(`/api/shops/${shopId}/schedule`, {
+    method: "PUT",
+    cookie: ownerCookie,
+    body: { openTime: "09:00", closeTime: "18:00", closedDays: [] },
+  });
+  assert.equal(schedRes.status, 200);
+
+  const promoRes = await request(`/api/shops/${shopId}/promotions`, {
+    method: "POST",
+    cookie: ownerCookie,
+    body: {
+      name: "Welcome 20", code: "FADE20", discount: 20, minSpend: 300,
+      description: "20% off combos above 300",
+    },
+  });
+  assert.equal(promoRes.status, 201);
+
+  const barberRes = await request(`/api/shops/${shopId}/barbers`, {
+    method: "POST",
+    cookie: ownerCookie,
+    body: {
+      name: "Kabir Verma", email: "kabir@test.example", employeeId: "FM-KABIR-01",
+      password: "BarberPass123!", specialty: "Skin fades", gender: "male", tier: "specialist",
+    },
+  });
+  assert.equal(barberRes.status, 201);
+  const barberId = (await json(barberRes)).barber.id;
+
+  const custRes = await request("/api/auth/signup", {
+    method: "POST",
+    body: {
+      role: "customer", name: "Rohan Das", email: "rohan@test.example",
+      password: "CustomerPass123!", gender: "male", location: "Bengaluru", state: "Karnataka",
+    },
+  });
+  assert.equal(custRes.status, 201);
+  const custCookie = sessionCookie(custRes);
+
+  const favRes = await request(`/api/favorites/${shopId}`, { method: "POST", cookie: custCookie, body: {} });
+  assert.equal(favRes.status, 200);
+  assert.ok((await json(favRes)).state.favorites.includes(shopId));
+
+  const searchRes = await json(await request("/api/search?q=royal&offersOnly=1&favoritesOnly=1", { cookie: custCookie }));
+  assert.equal(searchRes.shops.length, 1);
+
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const slotsBefore = await json(await request(`/api/shops/${shopId}/slots?barberId=${barberId}&date=${tomorrow}&duration=55`, { cookie: custCookie }));
+  assert.ok(slotsBefore.slots.includes("10:00"));
+
+  const multiBook = await request("/api/bookings", {
+    method: "POST",
+    cookie: custCookie,
+    body: {
+      shopId, barberId, serviceIds: ["haircut", "beardshape"],
+      date: tomorrow, time: "10:00", promoCode: "FADE20", paymentMethod: "upi_intent",
+    },
+  });
+  assert.equal(multiBook.status, 201);
+  const multiJson = await json(multiBook);
+  const bookingId = multiJson.id;
+  const createdBooking = multiJson.state.appointments.find((a) => a.id === bookingId);
+  assert.equal(createdBooking.serviceIds.length, 2);
+  assert.equal(createdBooking.subtotal, 448);
+  assert.equal(createdBooking.discountAmount, 90);
+  assert.equal(createdBooking.price, 358);
+  assert.equal(createdBooking.checkinCode.length, 4);
+
+  const slotsAfter = await json(await request(`/api/shops/${shopId}/slots?barberId=${barberId}&date=${tomorrow}&duration=35`, { cookie: custCookie }));
+  assert.equal(slotsAfter.slots.includes("10:00"), false);
+  assert.equal(slotsAfter.slots.includes("10:30"), false);
+  assert.equal(slotsAfter.slots.includes("11:00"), true);
+
+  const barberLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "barber", identifier: "FM-KABIR-01", password: "BarberPass123!" },
+  });
+  const barberCookie = sessionCookie(barberLogin);
+
+  await request(`/api/bookings/${bookingId}`, {
+    method: "PATCH", cookie: barberCookie, body: { status: "confirmed" },
+  });
+  const badPin = await request(`/api/bookings/${bookingId}/checkin`, {
+    method: "POST", cookie: barberCookie, body: { code: "0000" },
+  });
+  assert.equal(badPin.status, 400);
+
+  const goodPin = await request(`/api/bookings/${bookingId}/checkin`, {
+    method: "POST", cookie: barberCookie, body: { code: createdBooking.checkinCode },
+  });
+  assert.equal(goodPin.status, 200);
+  assert.equal((await json(goodPin)).state.appointments.find((a) => a.id === bookingId).status, "in_progress");
+
+  const done = await request(`/api/bookings/${bookingId}`, {
+    method: "PATCH", cookie: barberCookie, body: { status: "completed" },
+  });
+  assert.equal(done.status, 200);
+
+  const reviewRes = await request("/api/reviews", {
+    method: "POST",
+    cookie: custCookie,
+    body: { appointmentId: bookingId, rating: 5, hygieneRating: 5, punctualityRating: 5, tags: ["Clean tools"], comment: "Super clean fade!" },
+  });
+  assert.equal(reviewRes.status, 201);
+  const reviewData = await json(reviewRes);
+  const ratedShop = reviewData.state.shops.find((s) => s.id === shopId);
+  assert.equal(ratedShop.rating, "5.0");
+  assert.equal(ratedShop.reviews, 1);
+
+  const receiptRes = await json(await request(`/api/bookings/${bookingId}/receipt`, { cookie: custCookie }));
+  assert.equal(receiptRes.receipt.total, 358);
+  assert.equal(receiptRes.receipt.items.length, 2);
+});
+
+test("automatic email notifications send welcome, barber credentials, password reset OTP, and change confirmation", async () => {
+  const sentEmails = [];
+  setMailTransport(async (mail) => {
+    sentEmails.push(mail);
+  });
+  try {
+    const ownerSignup = await request("/api/auth/signup", {
+      method: "POST",
+      body: { role: "owner", name: "Mail Owner", email: "mailowner@gmail.com", password: "OwnerPass123!" },
+    });
+    assert.equal(ownerSignup.status, 201);
+    const ownerJson = await json(ownerSignup);
+    assert.equal(ownerJson.emailDelivery, "sent");
+    const ownerCookie = sessionCookie(ownerSignup);
+    assert.ok(sentEmails.some((m) => m.to === "mailowner@gmail.com" && m.kind === "welcome"));
+
+    const shopId = "shop-mail-001";
+    const shopCreateRes = await request("/api/shops", {
+      method: "POST",
+      cookie: ownerCookie,
+      body: {
+        id: shopId, name: "Mail Salon", city: "Mumbai", area: "Bandra",
+        region: "Maharashtra", address: "Hill Road, Mumbai",
+        description: "Salon with email automation.", services: ["haircut"],
+      },
+    });
+    assert.equal(shopCreateRes.status, 201);
+
+    const barberInvite = await request(`/api/shops/${shopId}/barbers`, {
+      method: "POST",
+      cookie: ownerCookie,
+      body: {
+        name: "Aman Barber", email: "amanbarber@gmail.com", employeeId: "FM-AMAN-8888",
+        password: "TempBarber99!", specialty: "Skin fades", gender: "male", tier: "regular",
+      },
+    });
+    assert.equal(barberInvite.status, 201);
+    const barberInviteJson = await json(barberInvite);
+    assert.equal(barberInviteJson.invite.delivery, "sent");
+    const inviteMail = sentEmails.find((m) => m.to === "amanbarber@gmail.com" && m.kind === "barber_invite");
+    assert.ok(inviteMail);
+    assert.ok(inviteMail.text.includes("FM-AMAN-8888"));
+    assert.ok(inviteMail.text.includes("TempBarber99!"));
+
+    const custSignup = await request("/api/auth/signup", {
+      method: "POST",
+      body: {
+        role: "customer", name: "Neha", email: "neha@gmail.com",
+        password: "NehaPass123!", gender: "female", location: "Mumbai", state: "Maharashtra",
+      },
+    });
+    assert.equal(custSignup.status, 201);
+    assert.ok(sentEmails.some((m) => m.to === "neha@gmail.com" && m.kind === "welcome"));
+
+    const forgotRes = await request("/api/auth/forgot-password", {
+      method: "POST",
+      body: { role: "customer", identifier: "neha@gmail.com" },
+    });
+    assert.equal(forgotRes.status, 200);
+    const resetMail = sentEmails.find((m) => m.to === "neha@gmail.com" && m.kind === "password_reset");
+    assert.ok(resetMail);
+    const otpMatch = resetMail.text.match(/\b(\d{6})\b/);
+    assert.ok(otpMatch);
+    const otp = otpMatch[1];
+
+    const badReset = await request("/api/auth/reset-password", {
+      method: "POST",
+      body: { role: "customer", identifier: "neha@gmail.com", code: "000000", newPassword: "NewNehaPass123!" },
+    });
+    assert.equal(badReset.status, 400);
+
+    const goodReset = await request("/api/auth/reset-password", {
+      method: "POST",
+      body: { role: "customer", identifier: "neha@gmail.com", code: otp, newPassword: "NewNehaPass123!" },
+    });
+    assert.equal(goodReset.status, 200);
+
+    const newLogin = await request("/api/auth/login", {
+      method: "POST",
+      body: { role: "customer", identifier: "neha@gmail.com", password: "NewNehaPass123!" },
+    });
+    assert.equal(newLogin.status, 200);
+    const newCookie = sessionCookie(newLogin);
+
+    const changePwd = await request("/api/auth/change-password", {
+      method: "POST",
+      cookie: newCookie,
+      body: { currentPassword: "NewNehaPass123!", newPassword: "FinalNehaPass123!" },
+    });
+    assert.equal(changePwd.status, 200);
+    assert.ok(sentEmails.some((m) => m.to === "neha@gmail.com" && m.kind === "password_changed"));
+
+    const finalLogin = await request("/api/auth/login", {
+      method: "POST",
+      body: { role: "customer", identifier: "neha@gmail.com", password: "FinalNehaPass123!" },
+    });
+    assert.equal(finalLogin.status, 200);
+  } finally {
+    setMailTransport(null);
+  }
+});
+
+test("booking emails, barber break blocks, live shop ETA, anonymous GPS & demo seeder", async () => {
+  const { execFileSync } = require("node:child_process");
+  const demoDir = fs.mkdtempSync(path.join(os.tmpdir(), "fade-masters-demo-"));
+  try {
+    const out = execFileSync(
+      process.execPath,
+      [
+        "-e",
+        `const assert = require('node:assert/strict');
+         const { createServer, db } = require('./server');
+         const s = createServer();
+         s.listen(0, '127.0.0.1', async () => {
+           const base = 'http://127.0.0.1:' + s.address().port;
+           const res = await fetch(base + '/api/demo/seed', { method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' }, body: '{}' });
+           assert.equal(res.status, 200);
+           const data = await res.json();
+           assert.equal(data.state.shops.length, 2);
+           assert.ok(data.state.shops[0].availability.nextSlotLabel);
+           const gps = await fetch(base + '/api/shops/nearby?lat=12.9784&lng=77.6408&radiusKm=40');
+           assert.equal(gps.status, 200);
+           const gpsJson = await gps.json();
+           assert.equal(gpsJson.shops.length, 1);
+           await new Promise(r => s.close(r));
+           db.close();
+         });`,
+      ],
+      {
+        cwd: __dirname,
+        env: { ...process.env, DB_PATH: path.join(demoDir, "demo.sqlite") },
+        encoding: "utf8",
+      },
+    );
+    assert.equal(typeof out, "string");
+  } finally {
+    fs.rmSync(demoDir, { recursive: true, force: true });
+  }
+
+  const sentEmails = [];
+  setMailTransport(async (mail) => {
+    sentEmails.push(mail);
+  });
+  try {
+    const ownerRes = await request("/api/auth/signup", {
+      method: "POST",
+      body: { role: "owner", name: "Break Owner", email: "breakowner@gmail.com", password: "OwnerPass123!" },
+    });
+    const ownerCookie = sessionCookie(ownerRes);
+    const shopId = "shop-eta-001";
+    await request("/api/shops", {
+      method: "POST",
+      cookie: ownerCookie,
+      body: {
+        id: shopId, name: "ETA Studio", city: "Pune", area: "Koregaon Park",
+        region: "Maharashtra", address: "Lane 7, Pune",
+        description: "Studio with break & email testing.", lat: 18.5362, lng: 73.894,
+        services: ["haircut", "mens_charcoal_facial"],
+      },
+    });
+    const barberRes = await request(`/api/shops/${shopId}/barbers`, {
+      method: "POST",
+      cookie: ownerCookie,
+      body: {
+        name: "Dev Stylist", email: "devbarber@gmail.com", employeeId: "FM-DEV-7777",
+        password: "BarberPass123!", specialty: "Fades", gender: "male", tier: "specialist",
+      },
+    });
+    const barberId = (await json(barberRes)).barber.id;
+
+    const barberLogin = await request("/api/auth/login", {
+      method: "POST",
+      body: { role: "barber", identifier: "FM-DEV-7777", password: "BarberPass123!" },
+    });
+    const barberCookie = sessionCookie(barberLogin);
+
+    const schedRes = await request(`/api/barbers/${barberId}/schedule`, {
+      method: "PUT",
+      cookie: barberCookie,
+      body: { shiftStart: "09:00", shiftEnd: "20:30", breakStart: "13:00", breakEnd: "14:00", offDates: [] },
+    });
+    assert.equal(schedRes.status, 200);
+
+    const custRes = await request("/api/auth/signup", {
+      method: "POST",
+      body: { role: "customer", name: "Arjun Nair", email: "arjun@gmail.com", password: "CustomerPass123!", gender: "male", state: "Maharashtra" },
+    });
+    const custCookie = sessionCookie(custRes);
+
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const slotsJson = await json(await request(`/api/shops/${shopId}/slots?barberId=${barberId}&date=${tomorrow}&duration=30`, { cookie: custCookie }));
+    assert.equal(slotsJson.slots.includes("13:00"), false);
+    assert.equal(slotsJson.slots.includes("13:30"), false);
+    assert.equal(slotsJson.slots.includes("14:00"), true);
+
+    const bookRes = await request("/api/bookings", {
+      method: "POST",
+      cookie: custCookie,
+      body: { shopId, barberId, serviceIds: ["mens_charcoal_facial"], date: tomorrow, time: "15:00" },
+    });
+    assert.equal(bookRes.status, 201);
+    const bookJson = await json(bookRes);
+    assert.equal(bookJson.emailDelivery, "sent");
+    assert.ok(sentEmails.some((m) => m.to === "arjun@gmail.com" && m.kind === "booking_created"));
+    assert.ok(sentEmails.some((m) => m.to === "devbarber@gmail.com" && m.kind === "booking_alert"));
+
+    await request(`/api/bookings/${bookJson.id}`, {
+      method: "PATCH", cookie: barberCookie, body: { status: "confirmed" },
+    });
+    assert.ok(sentEmails.some((m) => m.to === "arjun@gmail.com" && m.kind === "booking_confirmed"));
+
+    const anonEta = await json(await request("/api/bootstrap"));
+    const etaShop = anonEta.state.shops.find((s) => s.id === shopId);
+    assert.ok(etaShop.availability && etaShop.availability.nextSlotLabel);
+  } finally {
+    setMailTransport(null);
+  }
+});
+
+test("Pan-India pincode lookup, GPS reverse address, Women's Beauty Parlours & shop claiming", async () => {
+  setGeoFetcher(async (url) => {
+    if (String(url).includes("api.postalpincode.in/pincode/721101")) {
+      return [
+        {
+          Status: "Success",
+          PostOffice: [
+            {
+              Name: "Midnapore Head Post Office",
+              District: "Paschim Medinipur",
+              State: "West Bengal",
+              Block: "Midnapore",
+            },
+            {
+              Name: "Keranitola S.O",
+              District: "Paschim Medinipur",
+              State: "West Bengal",
+              Block: "Midnapore",
+            },
+          ],
+        },
+      ];
+    }
+    if (String(url).includes("nominatim.openstreetmap.org/reverse")) {
+      return {
+        display_name: "Keranitola Road, Midnapore, Paschim Medinipur, West Bengal, 721101, India",
+        address: {
+          road: "Keranitola Road",
+          suburb: "Keranitola",
+          city: "Midnapore",
+          state_district: "Paschim Medinipur",
+          state: "West Bengal",
+          postcode: "721101",
+        },
+      };
+    }
+    if (String(url).includes("nominatim.openstreetmap.org/search")) {
+      return [
+        {
+          lat: "22.4257",
+          lon: "87.3199",
+          display_name: "Midnapore, Paschim Medinipur, West Bengal, 721101, India",
+          address: {
+            city: "Midnapore",
+            state_district: "Paschim Medinipur",
+            state: "West Bengal",
+            postcode: "721101",
+          },
+        },
+      ];
+    }
+    if (String(url).includes("overpass")) {
+      return {
+        elements: [
+          {
+            type: "node",
+            id: 9012345,
+            lat: 22.4265,
+            lon: 87.3212,
+            tags: {
+              name: "Mayuri Ladies Beauty Parlour",
+              shop: "beauty",
+              "addr:street": "Keranitola Main Road",
+              "addr:city": "Midnapore",
+              "addr:postcode": "721101",
+              opening_hours: "10:00-20:30",
+              phone: "+91 9434001122",
+            },
+          },
+          {
+            type: "node",
+            id: 9012346,
+            lat: 22.4241,
+            lon: 87.3188,
+            tags: {
+              name: "Royal Gent's Hair Studio",
+              shop: "hairdresser",
+              male: "yes",
+              "addr:street": "Ring Road",
+              "addr:city": "Midnapore",
+              "addr:postcode": "721101",
+            },
+          },
+        ],
+      };
+    }
+    return null;
+  });
+
+  try {
+    const revRes = await request("/api/location/reverse?lat=22.4257&lng=87.3199");
+    assert.equal(revRes.status, 200);
+    const revJson = await json(revRes);
+    assert.equal(revJson.location.pincode, "721101");
+    assert.equal(revJson.location.state, "West Bengal");
+    assert.match(revJson.location.fullAddress, /Keranitola Road/i);
+
+    const pinRes = await request("/api/location/lookup?q=721101");
+    assert.equal(pinRes.status, 200);
+    const pinJson = await json(pinRes);
+    assert.equal(pinJson.found, true);
+    assert.equal(pinJson.pincode, "721101");
+    assert.equal(pinJson.state, "West Bengal");
+    assert.ok(pinJson.postOffices.includes("Midnapore Head Post Office"));
+
+    const dirRes = await request("/api/directory/nearby?lat=22.4257&lng=87.3199&pincode=721101&segment=female");
+    assert.equal(dirRes.status, 200);
+    const dirJson = await json(dirRes);
+    assert.equal(dirJson.liveSource, "openstreetmap");
+    const parlour = dirJson.listings.find((l) => l.name === "Mayuri Ladies Beauty Parlour");
+    assert.ok(parlour, "Expected Women's Beauty Parlour from OSM directory");
+    assert.equal(parlour.registered, false);
+    assert.equal(parlour.bookable, false);
+    assert.equal(parlour.audience, "female");
+    assert.equal(parlour.typeLabel, "Women's Beauty Parlour");
+    assert.ok(parlour.photo, "Expected local fallback photo on directory listing");
+
+    const ownerRes = await request("/api/auth/signup", {
+      method: "POST",
+      body: {
+        role: "owner",
+        name: "Mayuri Owner",
+        email: "mayuriowner@example.in",
+        password: "OwnerPassword123",
+      },
+    });
+    assert.equal(ownerRes.status, 201);
+    const ownerCookie = sessionCookie(ownerRes);
+
+    const claimRes = await request("/api/shops", {
+      method: "POST",
+      cookie: ownerCookie,
+      body: {
+        id: "shop-midnapore-1",
+        directoryId: parlour.id,
+        name: parlour.name,
+        city: "Midnapore",
+        area: "Keranitola",
+        region: "West Bengal",
+        pincode: "721101",
+        address: parlour.address,
+        description: "Full-service Women's Beauty Parlour & Bridal Lounge in Midnapore.",
+        photo: parlour.photo,
+        lat: parlour.lat,
+        lng: parlour.lng,
+        services: ["womens_hydrafacial", "layercut", "threading"],
+      },
+    });
+    assert.equal(claimRes.status, 201);
+    const claimBoot = await json(claimRes);
+    const createdShop = claimBoot.state.shops.find((s) => s.id === "shop-midnapore-1");
+    assert.equal(createdShop.pincode, "721101");
+    assert.equal(createdShop.directoryId, parlour.id);
+
+    const afterDirRes = await request("/api/directory/nearby?lat=22.4257&lng=87.3199&pincode=721101&segment=female");
+    const afterDirJson = await json(afterDirRes);
+    assert.ok(
+      !afterDirJson.listings.some((l) => l.id === parlour.id),
+      "Claimed parlour must be removed from unregistered directory listings",
+    );
+  } finally {
+    setGeoFetcher(null);
+  }
+});
+
+test("Community missing local salon/parlour submission in town pincode 713408, duplicate check, shortest directions & claim", async () => {
+  setGeoFetcher(async (url) => {
+    if (String(url).includes("api.postalpincode.in/pincode/713408")) {
+      return [
+        {
+          Status: "Success",
+          PostOffice: [{ Name: "Jamalpur (Bardhaman)", District: "Purba Bardhaman", State: "West Bengal", Block: "Jamalpur" }],
+        },
+      ];
+    }
+    if (String(url).includes("nominatim.openstreetmap.org/search")) {
+      return [{ lat: "23.0764", lon: "87.98646", display_name: "Jamalpur, Purba Bardhaman, West Bengal, 713408, India" }];
+    }
+    return null;
+  });
+
+  try {
+    const addRes = await request("/api/directory/listings", {
+      method: "POST",
+      body: {
+        name: "Jamalpur Ladies Beauty Parlour",
+        audience: "female",
+        pincode: "713408",
+        area: "Jamalpur Bazar",
+        city: "Jamalpur",
+        region: "West Bengal",
+        address: "Main Bus Stand Road, Jamalpur, Purba Bardhaman 713408",
+        phone: "+91 9830011223",
+        open: "09:00–20:30",
+        lat: 23.0769,
+        lng: 87.9871,
+      },
+    });
+    assert.equal(addRes.status, 201);
+    const added = (await json(addRes)).listing;
+    assert.equal(added.source, "community");
+    assert.equal(added.registered, false);
+    assert.equal(added.audience, "female");
+    assert.match(added.mapsUrl, /destination=23\.0769%2C87\.9871/);
+
+    const dupRes = await request("/api/directory/listings", {
+      method: "POST",
+      body: {
+        name: "Jamalpur Ladies Beauty Parlour",
+        audience: "female",
+        pincode: "713408",
+        area: "Jamalpur Bazar",
+        city: "Jamalpur",
+        region: "West Bengal",
+        address: "Bus Stand, Jamalpur 713408",
+      },
+    });
+    assert.equal(dupRes.status, 409);
+
+    const nearbyRes = await request("/api/directory/nearby?lat=23.0764&lng=87.98646&pincode=713408");
+    assert.equal(nearbyRes.status, 200);
+    const nearbyJson = await json(nearbyRes);
+    const found = nearbyJson.listings.find((l) => l.id === added.id);
+    assert.ok(found, "Community-submitted 713408 parlour should appear in nearby directory");
+    assert.ok(found.distanceKm <= 1);
+
+    const rateRes = await request("/api/directory/ratings", {
+      method: "POST",
+      body: {
+        listingId: added.id,
+        stars: 5,
+        comment: "Very neat parlour near bus stand!",
+      },
+    });
+    assert.equal(rateRes.status, 200);
+    const rateJson = await json(rateRes);
+    assert.equal(rateJson.avg, 5);
+    assert.equal(rateJson.count, 1);
+
+    const nearbyAfterRate = await json(await request("/api/directory/nearby?lat=23.0764&lng=87.98646&pincode=713408"));
+    const ratedFound = nearbyAfterRate.listings.find((l) => l.id === added.id);
+    assert.equal(ratedFound.rating, 5);
+    assert.equal(ratedFound.ratingCount, 1);
+
+    const listRatingsRes = await json(await request(`/api/directory/ratings?listingId=${encodeURIComponent(added.id)}`));
+    assert.equal(listRatingsRes.ratings.length, 1);
+    assert.equal(listRatingsRes.ratings[0].comment, "Very neat parlour near bus stand!");
+  } finally {
+    setGeoFetcher(null);
+  }
+});
+
+test("Production hardening: security headers, gzip compression, SEO assets, malformed origin rejection & prod seed guard", async () => {
+  const health = await request("/api/health");
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get("x-frame-options"), "DENY");
+  assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+  assert.match(health.headers.get("permissions-policy") || "", /geolocation=\(self\)/);
+  const healthBody = await json(health);
+  assert.equal(healthBody.ok, true);
+  assert.equal(healthBody.database, "sqlite");
+
+  const home = await request("/");
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get("content-security-policy") || "", /default-src 'self'/);
+  assert.ok(home.headers.get("etag"));
+
+  const gzJs = await fetch(`${origin}/js/app.js`, { headers: { "Accept-Encoding": "gzip" } });
+  assert.equal(gzJs.status, 200);
+  assert.equal(gzJs.headers.get("content-encoding"), "gzip");
+
+  for (const assetPath of ["/robots.txt", "/sitemap.xml", "/favicon.ico"]) {
+    const res = await request(assetPath);
+    assert.equal(res.status, 200, `${assetPath} should return 200`);
+  }
+  const robotsText = await (await request("/robots.txt")).text();
+  assert.match(robotsText, /Disallow: \/api\//);
+
+  const badOrigin = await fetch(`${origin}/api/auth/logout`, {
+    method: "POST",
+    headers: { Origin: "not a valid url", "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(badOrigin.status, 403);
+
+  const evilOrigin = await fetch(`${origin}/api/auth/logout`, {
+    method: "POST",
+    headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(evilOrigin.status, 403);
+
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevAllowDemo = process.env.ALLOW_DEMO_SEED;
+  try {
+    process.env.NODE_ENV = "production";
+    delete process.env.ALLOW_DEMO_SEED;
+    const bootProd = await json(await request("/api/bootstrap"));
+    assert.equal(bootProd.demoSeedEnabled, false);
+    const blockedSeed = await request("/api/demo/seed", { method: "POST", body: {} });
+    assert.equal(blockedSeed.status, 403);
+
+    const httpsCookieLogin = await request("/api/auth/signup", {
+      method: "POST",
+      body: {
+        role: "customer",
+        name: "Prod Cookie User",
+        email: "prodcookie@example.in",
+        password: "StrongProdPass123!",
+        gender: "female",
+        state: "West Bengal",
+      },
+    });
+    assert.equal(httpsCookieLogin.status, 201);
+    const rawCookie = httpsCookieLogin.headers.get("set-cookie") || "";
+    assert.match(rawCookie, /HttpOnly/i);
+    assert.match(rawCookie, /SameSite=Strict/i);
+    assert.match(rawCookie, /;\s*Secure/i);
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevAllowDemo === undefined) delete process.env.ALLOW_DEMO_SEED;
+    else process.env.ALLOW_DEMO_SEED = prevAllowDemo;
+  }
+});
+
+test("Free cloud backup sync pushes valid SQLite snapshot and restores cleanly on cold boot", async () => {
+  const http = require("node:http");
+  let storedSnapshot = null;
+  let seenAuth = "";
+  const mockStore = http.createServer(async (req, res) => {
+    seenAuth = req.headers.authorization || "";
+    if (req.method === "PUT" || req.method === "POST") {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      storedSnapshot = Buffer.concat(chunks);
+      res.writeHead(200);
+      res.end("ok");
+      return;
+    }
+    if (req.method === "GET") {
+      if (!storedSnapshot) {
+        res.writeHead(404);
+        res.end("not found");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      res.end(storedSnapshot);
+      return;
+    }
+    res.writeHead(405);
+    res.end();
+  });
+
+  await new Promise((r) => mockStore.listen(0, "127.0.0.1", r));
+  const storePort = mockStore.address().port;
+  const prevUrl = process.env.CLOUD_BACKUP_URL;
+  const prevTok = process.env.CLOUD_BACKUP_TOKEN;
+  const prevDbPath = process.env.DB_PATH;
+  const restoreTarget = path.join(testDir, "restored.sqlite");
+
+  try {
+    process.env.CLOUD_BACKUP_URL = `http://127.0.0.1:${storePort}/fade-masters.sqlite`;
+    process.env.CLOUD_BACKUP_TOKEN = "secret-sync-token";
+    const ok = await pushCloudBackup();
+    assert.equal(ok, true);
+    assert.equal(seenAuth, "Bearer secret-sync-token");
+    assert.ok(storedSnapshot && storedSnapshot.subarray(0, 15).toString("ascii") === "SQLite format 3");
+
+    process.env.DB_PATH = restoreTarget;
+    await pullBackup();
+    assert.equal(fs.existsSync(restoreTarget), true);
+    assert.equal(fs.readFileSync(restoreTarget).subarray(0, 15).toString("ascii"), "SQLite format 3");
+  } finally {
+    if (prevUrl === undefined) delete process.env.CLOUD_BACKUP_URL;
+    else process.env.CLOUD_BACKUP_URL = prevUrl;
+    if (prevTok === undefined) delete process.env.CLOUD_BACKUP_TOKEN;
+    else process.env.CLOUD_BACKUP_TOKEN = prevTok;
+    process.env.DB_PATH = prevDbPath;
+    await new Promise((r) => mockStore.close(r));
+  }
+});
+
+after(async () => {
+  setGeoFetcher(null);
+  setMailTransport(null);
+  if (server.listening) await new Promise(resolve => server.close(resolve));
+  db.close();
+  fs.rmSync(testDir, { recursive: true, force: true });
+});

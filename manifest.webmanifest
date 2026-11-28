@@ -1,0 +1,16 @@
+{
+  "name": "Fade Masters — Grooming & Salon Marketplace",
+  "short_name": "Fade Masters",
+  "description": "Discover salons and barber shops, book multi-service grooming visits, and track appointments live.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#111827",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23111827'/%3E%3Cpath d='M20 14v36M44 14v36M20 24h24M20 40h24' stroke='%23f9f8f2' stroke-width='4.5' stroke-linecap='round'/%3E%3Ccircle cx='20' cy='24' r='4.5' fill='%23c59b27'/%3E%3Ccircle cx='44' cy='40' r='4.5' fill='%23c59b27'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
