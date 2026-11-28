@@ -4951,6 +4951,37 @@ html[data-theme="dark"] .badge-pending-review {
   background: rgba(245, 158, 11, 0.2);
   color: #fcd34d;
 }
+.lang-select {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid #dedad0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.squad-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(201, 162, 39, 0.16);
+  color: #8a640e;
+  font-size: 11px;
+  font-weight: 700;
+}
+html[data-theme="dark"] .lang-select {
+  background: #1c1c21;
+  border-color: #34343f;
+  color: #f4f1ea;
+}
+html[data-theme="dark"] .squad-badge {
+  background: rgba(232, 198, 104, 0.16);
+  color: #e8c668;
+}
 html[data-theme="dark"] .launch-strip {
   background: #1d1d22;
   border-color: #303039;

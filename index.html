@@ -81,7 +81,8 @@
               ></a
             >
             <div class="login-card-controls">
-              <button class="button-secondary back-browse-btn" id="back-to-browse-btn" type="button">
+              <select class="lang-select" id="login-language-select" data-lang-switcher aria-label="Language"></select>
+              <button class="button-secondary back-browse-btn" id="back-to-browse-btn" type="button" data-i18n="auth.browseSalons">
                 ← Browse salons
               </button>
               <details class="role-menu" id="role-menu">
@@ -120,8 +121,8 @@
           <div class="india-mark" aria-hidden="true">
             <span></span><span></span><span></span>
           </div>
-          <h1 id="login-title">Find your next great salon.</h1>
-          <p class="login-intro" id="login-intro">
+          <h1 id="login-title" data-i18n="auth.loginTitle">Find your next great salon.</h1>
+          <p class="login-intro" id="login-intro" data-i18n="auth.loginIntro">
             Sign in or create a customer account to discover independent salons
             and barber shops across India.
           </p>
@@ -283,9 +284,9 @@
               </div>
             </div>
             <div class="auth-mode-switch" id="auth-mode-switch">
-              <button class="text-button active" id="signin-mode" type="button">
+              <button class="text-button active" id="signin-mode" type="button" data-i18n="auth.signin">
                 Sign in</button
-              ><button class="text-button" id="signup-mode" type="button">
+              ><button class="text-button" id="signup-mode" type="button" data-i18n="auth.createAccount">
                 Create an account
               </button>
             </div>
@@ -354,7 +355,7 @@
                 stroke-width="1.7"
                 stroke-linejoin="round"
               /></svg
-            ><span>Explore</span>
+            ><span data-i18n="nav.explore">Explore</span>
           </button>
           <button
             class="nav-button"
@@ -367,7 +368,7 @@
               <rect x="13" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7" />
               <rect x="4" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7" />
               <rect x="13" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7" />
-            </svg><span>Men &amp; Women</span>
+            </svg><span data-i18n="nav.facilities">Men &amp; Women</span>
           </button>
           <button
             class="nav-button"
@@ -389,7 +390,7 @@
                 stroke="currentColor"
                 stroke-width="1.6"
               /></svg
-            ><span>Services</span>
+            ><span data-i18n="nav.services">Services</span>
           </button>
           <button
             class="nav-button"
@@ -413,7 +414,7 @@
                 stroke-width="1.7"
                 stroke-linecap="round"
               /></svg
-            ><span>My bookings</span>
+            ><span data-i18n="nav.bookings">My bookings</span>
           </button>
           <button
             class="nav-button"
@@ -428,7 +429,7 @@
                 stroke-width="1.8"
                 stroke-linecap="round"
               /></svg
-            ><span>Role dashboard</span
+            ><span data-i18n="nav.dashboard">Role dashboard</span
             ><span class="nav-badge" id="pending-badge">0</span>
           </button>
         </nav>
@@ -469,6 +470,7 @@
             <span aria-hidden="true">▾</span>
           </button>
           <div class="top-actions">
+            <select class="lang-select" id="topbar-language-select" data-lang-switcher aria-label="Language"></select>
             <button
               class="cmdk-trigger"
               id="cmdk-button"
@@ -479,7 +481,7 @@
                 <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8" />
                 <path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
               </svg>
-              <span>Quick search</span>
+              <span data-i18n="topbar.quickSearch">Quick search</span>
               <kbd>Ctrl K</kbd>
             </button>
             <button
@@ -640,6 +642,25 @@
               </button>
             </div>
           </div>
+          <div class="field">
+            <label for="booking-guest-count" data-i18n="squad.guestsLabel">Guests / Wedding Squad (1–5)</label>
+            <select id="booking-guest-count" name="guestCount">
+              <option value="1">1 Guest (Solo visit)</option>
+              <option value="2">2 Guests (Duo)</option>
+              <option value="3">3 Guests · 10% Squad Off</option>
+              <option value="4">4 Guests · 10% Squad Off</option>
+              <option value="5">5 Guests · 10% Squad Off</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="booking-group-label" data-i18n="squad.occasionLabel">Occasion (optional)</label>
+            <select id="booking-group-label" name="groupLabel">
+              <option value="">Solo / Standard visit</option>
+              <option value="Dulha / Groom Squad">Dulha / Groom Squad</option>
+              <option value="Bridal &amp; Bridesmaids">Bridal &amp; Bridesmaids</option>
+              <option value="Family / Friends Combo">Family / Friends Combo</option>
+            </select>
+          </div>
           <div class="field full" id="membership-use-field" hidden>
             <label for="booking-benefit">Fresh Monthly benefit</label
             ><select id="booking-benefit" name="benefit">
@@ -718,7 +739,7 @@
         <div class="modal-actions">
           <button class="button-secondary" data-close-modal type="button">
             Not now</button
-          ><button class="button-primary" type="submit" id="checkout-submit-btn">
+          ><button class="button-primary" type="submit" id="checkout-submit-btn" data-i18n="checkout.confirmBtn">
             Confirm booking request
           </button>
         </div>
@@ -745,6 +766,7 @@
       </div>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./js/i18n.js" defer></script>
     <script src="./js/app.js" defer></script>
   </body>
 </html>

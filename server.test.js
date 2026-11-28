@@ -1552,6 +1552,71 @@ test("Razorpay order creation enforces server-side pricing and verifies HMAC-SHA
   }
 });
 
+test("Pan-India 12-language pack serves cleanly and Wedding Squad group booking computes duration, 10% discount, slot blocking & receipt", async () => {
+  const i18nRes = await request("/js/i18n.js");
+  assert.equal(i18nRes.status, 200);
+  const i18nSrc = await i18nRes.text();
+  for (const code of ["en", "hi", "bn", "mr", "ta", "te", "kn", "ml", "gu", "pa", "or", "as"]) {
+    assert.ok(i18nSrc.includes(`code: "${code}"`), `Missing Pan-India language pack: ${code}`);
+  }
+
+  const custLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: {
+      role: "customer",
+      identifier: "rohan@test.example",
+      password: "CustomerPass123!",
+    },
+  });
+  assert.equal(custLogin.status, 200);
+  const cCookie = sessionCookie(custLogin);
+  const boot = await json(custLogin);
+  const rzShop = boot.state.shops.find((s) => s.id === "shop-rz-studio");
+  assert.ok(rzShop && rzShop.barberIds.length > 0);
+  const barberId = rzShop.barberIds[0];
+
+  const dayAfter = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const groupRes = await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: {
+      shopId: "shop-rz-studio",
+      barberId,
+      serviceIds: ["haircut"],
+      guestCount: 4,
+      groupLabel: "Dulha / Groom Squad",
+      date: dayAfter,
+      time: "12:00",
+      paymentMethod: "at_salon",
+    },
+  });
+  assert.equal(groupRes.status, 201);
+  const booked = await json(groupRes);
+  const appt = booked.state.appointments.find((a) => a.id === booked.id);
+  assert.ok(appt);
+  assert.equal(appt.guestCount, 4);
+  assert.equal(appt.groupLabel, "Dulha / Groom Squad");
+  assert.equal(appt.promoCode, "SQUAD4");
+  assert.equal(appt.durationMinutes, 4 * (booked.catalog.find((s) => s.id === "haircut")?.duration || 30));
+  assert.equal(appt.discountAmount, Math.round(appt.subtotal * 0.1));
+  assert.equal(appt.price, appt.subtotal - appt.discountAmount);
+
+  // Confirm multi-hour group booking blocks intermediate slots
+  const slotsAfter = await json(
+    await request(`/api/shops/shop-rz-studio/slots?barberId=${barberId}&date=${dayAfter}&duration=30`, {
+      cookie: cCookie,
+    }),
+  );
+  assert.ok(!slotsAfter.slots.includes("12:00"));
+  assert.ok(!slotsAfter.slots.includes("12:30"));
+
+  const receiptRes = await json(
+    await request(`/api/bookings/${encodeURIComponent(booked.id)}/receipt`, { cookie: cCookie }),
+  );
+  assert.equal(receiptRes.receipt.guestCount, 4);
+  assert.equal(receiptRes.receipt.groupLabel, "Dulha / Groom Squad");
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);

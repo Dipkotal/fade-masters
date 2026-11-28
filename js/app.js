@@ -269,6 +269,24 @@
   let eventSource = null;
   let sseRefreshTimer = null;
 
+  function tr(key, fallback) {
+    return window.FM_I18N?.t ? window.FM_I18N.t(key, fallback) : fallback || key;
+  }
+
+  function initLanguageSwitchers() {
+    const i18n = window.FM_I18N;
+    if (!i18n) return;
+    const current = i18n.getLanguage();
+    const opts = i18n.LANGUAGES
+      .map((l) => `<option value="${escapeHtml(l.code)}" ${l.code === current ? "selected" : ""}>🌐 ${escapeHtml(l.native)} (${escapeHtml(l.label)})</option>`)
+      .join("");
+    document.querySelectorAll("select[data-lang-switcher]").forEach((sel) => {
+      sel.innerHTML = opts;
+      sel.value = current;
+    });
+    i18n.applyDomTranslations();
+  }
+
   function saveLocationPrefs() {
     try {
       const payload = {
@@ -947,6 +965,7 @@
     document.getElementById("shop-app").hidden = showAuth;
     if (showAuth) {
       updateCartBar();
+      window.FM_I18N?.applyDomTranslations();
       return;
     }
     const browseMode = !signedIn || currentUser === "customer";
@@ -1032,6 +1051,7 @@
       content.insertAdjacentHTML("beforeend", membershipPanel());
     }
     updateCartBar();
+    window.FM_I18N?.applyDomTranslations();
   }
 
   function welcome(eyebrow, title, copy, button = true) {
@@ -1150,6 +1170,7 @@
         } · ${escapeHtml(shop.name)}${manager ? ` · ${escapeHtml(appointment.time)}` : ""} (${appointment.durationMinutes || 30} min)</p>
         <div class="appointment-meta">
           ${statusPill(appointment.status)}
+          ${Number(appointment.guestCount) > 1 ? `<span class="squad-badge">👥 ${Number(appointment.guestCount)} guests${appointment.groupLabel ? ` · ${escapeHtml(appointment.groupLabel)}` : ""}</span>` : ""}
           <span class="payment-label">${escapeHtml(paymentLabel)}</span>
           ${pinChip}
           ${inChairBadge}
@@ -1429,7 +1450,7 @@
             <a class="maps-link" href="${mapUrl}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
           </div>
           <div class="appointment-actions">
-            <button class="button-primary" type="button" data-shop-detail="${escapeHtml(shop.id)}">View menu &amp; book</button>
+            <button class="button-primary" type="button" data-shop-detail="${escapeHtml(shop.id)}">${escapeHtml(tr("card.viewBook", "View menu & book"))}</button>
           </div>
         </div>
       </div>
@@ -1735,10 +1756,10 @@
         </div>
         <p class="claim-note">Public listing only — online slot booking, menus, promos &amp; 4-digit check-in unlock once owner registers.</p>
         <div class="directory-actions">
-          <button class="button-primary" type="button" data-claim-directory="${escapeHtml(item.id)}">Claim &amp; Register →</button>
-          <a class="button-quiet" href="${escapeHtml(dirUrl)}" target="_blank" rel="noopener noreferrer">Directions ↗</a>
+          <button class="button-primary" type="button" data-claim-directory="${escapeHtml(item.id)}">${escapeHtml(tr("card.claimRegister", "Claim & Register →"))}</button>
+          <a class="button-quiet" href="${escapeHtml(dirUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(tr("card.directions", "Directions ↗"))}</a>
           ${callBtn}
-          <button class="dir-report-btn" type="button" data-report-dir="${escapeHtml(item.id)}" title="Report duplicate, closed, or spam listing">⚑ Report</button>
+          <button class="dir-report-btn" type="button" data-report-dir="${escapeHtml(item.id)}" title="Report duplicate, closed, or spam listing">${escapeHtml(tr("card.report", "⚑ Report"))}</button>
         </div>
       </div>
     </article>`;
@@ -2118,13 +2139,13 @@
           <img src="/assets/images/salon-lounge-cover.jpg" alt="" />
         </div>
         <div class="market-hero-copy">
-          <div class="eyebrow">India's Grooming &amp; Salon Marketplace</div>
-          <h1>Discover Salons &amp; Beauty Parlours Around You.</h1>
-          <p>Tap Use GPS or search any 6-digit Indian pincode to browse nearby Men's Salons &amp; Women's Beauty Parlours, sorted nearest-first with instant booking for registered studios.</p>
+          <div class="eyebrow">${escapeHtml(tr("hero.eyebrow", "India's Grooming & Salon Marketplace"))}</div>
+          <h1>${escapeHtml(tr("hero.title", "Discover Salons & Beauty Parlours Around You."))}</h1>
+          <p>${escapeHtml(tr("hero.subtitle", "Tap Use GPS or search any 6-digit Indian pincode to browse nearby Men's Salons & Women's Beauty Parlours, sorted nearest-first with instant booking for registered studios."))}</p>
           <div class="hero-segment-pills">
-            <button class="hero-pill ${activeSegment === "all" ? "active" : ""}" type="button" data-segment="all">All Studios</button>
-            <button class="hero-pill ${activeSegment === "male" ? "active" : ""}" type="button" data-segment="male">Men's Wing</button>
-            <button class="hero-pill ${activeSegment === "female" ? "active" : ""}" type="button" data-segment="female">Women's Wing</button>
+            <button class="hero-pill ${activeSegment === "all" ? "active" : ""}" type="button" data-segment="all">${escapeHtml(tr("seg.all", "All Studios"))}</button>
+            <button class="hero-pill ${activeSegment === "male" ? "active" : ""}" type="button" data-segment="male">${escapeHtml(tr("seg.male", "Men's Wing"))}</button>
+            <button class="hero-pill ${activeSegment === "female" ? "active" : ""}" type="button" data-segment="female">${escapeHtml(tr("seg.female", "Women's Wing"))}</button>
           </div>
         </div>
         <div class="hero-highlights">
@@ -2137,22 +2158,22 @@
 
       <section class="discover-toolbar">
         <div class="field">
-          <label for="state-filter">Location / State</label>
+          <label for="state-filter">${escapeHtml(tr("search.state", "Location / State"))}</label>
           <select id="state-filter">${regionOptions}</select>
         </div>
         <div class="field">
-          <label for="pincode-input">6-digit Pincode / Town</label>
+          <label for="pincode-input">${escapeHtml(tr("search.pincode", "6-digit Pincode / Town"))}</label>
           <div class="pincode-row">
             <input id="pincode-input" type="text" inputmode="search" value="${escapeHtml(pincodeQuery)}" placeholder="e.g. 721101, 560038, Bardhaman" />
-            <button class="button-quiet" id="pincode-lookup-btn" type="button">Locate PIN</button>
+            <button class="button-quiet" id="pincode-lookup-btn" type="button">${escapeHtml(tr("search.locatePin", "Locate PIN"))}</button>
           </div>
         </div>
         <div class="field">
-          <label for="shop-search">Search salons, parlours, areas</label>
+          <label for="shop-search">${escapeHtml(tr("search.query", "Search salons, parlours, areas"))}</label>
           <input id="shop-search" type="search" value="${escapeHtml(shopSearch)}" placeholder="e.g. beauty parlour, fade, bridal, Keranitola..." />
         </div>
-        <button class="button-secondary" data-locate type="button">◎ Use GPS</button>
-        <button class="button-primary" data-search-shops type="button">Find salons</button>
+        <button class="button-secondary" data-locate type="button">${escapeHtml(tr("search.useGps", "◎ Use GPS"))}</button>
+        <button class="button-primary" data-search-shops type="button">${escapeHtml(tr("search.findSalons", "Find salons"))}</button>
         <div class="location-helper" id="location-helper">${locationLabel}</div>
       </section>
 
@@ -2310,6 +2331,7 @@
           <p>${escapeHtml(shop.address)}${shop.phone ? ` · ${escapeHtml(shop.phone)}` : ""} · ★ ${escapeHtml(shop.rating || "New")} (${shop.reviews || 0} verified reviews)</p>
           <div class="hero-actions">
             <button class="button-primary" data-book-shop="${escapeHtml(shop.id)}" ${availableBarbers.length && servicesAtShop.length ? "" : "disabled"}>Checkout &amp; book</button>
+            <button class="button-secondary" type="button" data-book-shop="${escapeHtml(shop.id)}" data-book-group="3" ${availableBarbers.length && servicesAtShop.length ? "" : "disabled"}>${escapeHtml(tr("card.groupBook", "Wedding / Group booking"))}</button>
             <button class="button-secondary" type="button" data-toggle-fav="${escapeHtml(shop.id)}">${fav ? "♥ Saved" : "♡ Save salon"}</button>
             <a class="maps-link" href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="color:#f5e1a4">Google Maps ↗</a>
           </div>
@@ -2958,36 +2980,44 @@
     return `<div class="section-heading"><div><h2>Membership requests</h2></div></div><section class="panel"><div class="membership-requests">${rows}</div></section>`;
   }
 
+  function selectedGuestCount() {
+    const raw = Number(document.getElementById("booking-guest-count")?.value || 1);
+    return Number.isFinite(raw) ? Math.min(5, Math.max(1, Math.trunc(raw))) : 1;
+  }
+
   function renderCheckoutCart() {
     const shopId = document.getElementById("booking-shop").value || selectedShopId;
     const listEl = document.getElementById("checkout-cart-list");
     const billEl = document.getElementById("checkout-bill");
     const durEl = document.getElementById("cart-total-duration");
+    const guestCount = selectedGuestCount();
     const items = bookingCart.serviceIds.map((id) => serviceFor(id, shopId));
-    const totalDuration = items.reduce((s, i) => s + (Number(i.duration) || 30), 0);
-    durEl.textContent = `${totalDuration} min`;
+    const perGuestDuration = items.reduce((s, i) => s + (Number(i.duration) || 30), 0);
+    const totalDuration = Math.min(480, Math.max(15, perGuestDuration * guestCount));
+    durEl.textContent = guestCount > 1 ? `${totalDuration} min · ${guestCount} guests` : `${totalDuration} min`;
 
     listEl.innerHTML = items.length
       ? items
           .map(
             (item) => `<div class="checkout-cart-item">
-              <span><strong>${escapeHtml(item.name)}</strong> <small>(${item.duration} min)</small></span>
-              <div><strong>${money(item.price)}</strong> <button class="cart-remove-btn" type="button" data-remove-cart-item="${escapeHtml(item.id)}" aria-label="Remove ${escapeHtml(item.name)}">×</button></div>
+              <span><strong>${escapeHtml(item.name)}</strong> <small>(${item.duration} min${guestCount > 1 ? ` × ${guestCount}` : ""})</small></span>
+              <div><strong>${money(item.price * guestCount)}</strong> <button class="cart-remove-btn" type="button" data-remove-cart-item="${escapeHtml(item.id)}" aria-label="Remove ${escapeHtml(item.name)}">×</button></div>
             </div>`,
           )
           .join("")
       : `<div class="empty-state" style="padding:10px">Add at least one service below.</div>`;
 
-    const subtotal = items.reduce((s, i) => s + i.price, 0);
-    let discount = 0;
-    const useBenefit = document.getElementById("booking-benefit").value === "use";
+    const subtotal = items.reduce((s, i) => s + i.price, 0) * guestCount;
+    const useBenefit = guestCount === 1 && document.getElementById("booking-benefit").value === "use";
+    const groupDiscount = !useBenefit && guestCount >= 3 ? Math.round(subtotal * 0.1) : 0;
+    let promoDiscount = 0;
     const feedback = document.getElementById("promo-feedback");
     if (!useBenefit && bookingCart.promoCode) {
       const promo = activePromotionsForShop(shopId).find(
         (p) => (p.code || "").toUpperCase() === bookingCart.promoCode.toUpperCase(),
       );
       if (promo && subtotal >= (promo.minSpend || 0)) {
-        discount = Math.round((subtotal * promo.discount) / 100);
+        promoDiscount = Math.round(((subtotal - groupDiscount) * promo.discount) / 100);
         feedback.textContent = `Applied ${promo.code} (${promo.discount}% off)`;
         feedback.dataset.state = "success";
       } else if (promo) {
@@ -3001,10 +3031,11 @@
       feedback.textContent = "";
     }
 
-    const total = useBenefit ? 0 : Math.max(0, subtotal - discount);
+    const total = useBenefit ? 0 : Math.max(0, subtotal - groupDiscount - promoDiscount);
     billEl.innerHTML = `
-      <div><span>Subtotal (${items.length} services)</span><span>${money(subtotal)}</span></div>
-      ${discount ? `<div class="discount-row"><span>Promo discount (${escapeHtml(bookingCart.promoCode)})</span><span>-${money(discount)}</span></div>` : ""}
+      <div><span>Subtotal (${items.length} services${guestCount > 1 ? ` × ${guestCount} guests` : ""})</span><span>${money(subtotal)}</span></div>
+      ${groupDiscount ? `<div class="discount-row"><span>${escapeHtml(tr("squad.discountRow", "Wedding Squad / Group discount (10% off 3+)"))}</span><span>-${money(groupDiscount)}</span></div>` : ""}
+      ${promoDiscount ? `<div class="discount-row"><span>Promo discount (${escapeHtml(bookingCart.promoCode)})</span><span>-${money(promoDiscount)}</span></div>` : ""}
       ${useBenefit ? `<div class="discount-row"><span>Fresh Monthly benefit</span><span>-${money(subtotal)}</span></div>` : ""}
       <div class="bill-total"><span>Total payable</span><strong>${money(total)}</strong></div>
     `;
@@ -3074,9 +3105,11 @@
     const shopId = document.getElementById("booking-shop").value;
     const barberId = document.getElementById("booking-barber").value;
     const date = document.getElementById("booking-date").value;
-    const duration = bookingCart.serviceIds
+    const guestCount = selectedGuestCount();
+    const singleDur = bookingCart.serviceIds
       .map((id) => serviceFor(id, shopId))
       .reduce((s, i) => s + (Number(i.duration) || 30), 0);
+    const duration = Math.min(480, Math.max(30, singleDur * guestCount));
     const chipsEl = document.getElementById("booking-slot-chips");
     const selectEl = document.getElementById("booking-time");
     if (!shopId || !barberId || !date) {
@@ -3114,8 +3147,14 @@
       .join("");
   }
 
-  function populateBooking(serviceId, barberId) {
+  function populateBooking(serviceId, barberId, preferredGuests = 1) {
     bookingForm.reset();
+    const guestSel = document.getElementById("booking-guest-count");
+    const groupSel = document.getElementById("booking-group-label");
+    if (guestSel) guestSel.value = String(Math.min(5, Math.max(1, Number(preferredGuests) || 1)));
+    if (groupSel && Number(preferredGuests) >= 3) {
+      groupSel.value = "Dulha / Groom Squad";
+    }
     if (!["male", "female", "nonbinary"].includes(state.customer.gender)) {
       showToast("Choose a gender in your profile before booking.");
       return;
@@ -3173,6 +3212,7 @@
     refreshCheckoutSlots("");
     modal.hidden = false;
     updateCartBar();
+    window.FM_I18N?.applyDomTranslations();
   }
 
   function updateBookingOptions(preferredServiceId, preferredBarberId) {
@@ -3231,9 +3271,10 @@
   function updateMembershipBenefit() {
     const date = document.getElementById("booking-date").value;
     const serviceId = bookingCart.serviceIds[0] || "";
+    const guestCount = selectedGuestCount();
     const field = document.getElementById("membership-use-field");
     const select = document.getElementById("booking-benefit");
-    const avail = Boolean(date && serviceId && memberBenefitAvailable(serviceId, date));
+    const avail = Boolean(guestCount === 1 && date && serviceId && memberBenefitAvailable(serviceId, date));
     field.hidden = !avail;
     if (!avail) select.value = "";
     renderCheckoutCart();
@@ -3255,6 +3296,7 @@
     if (pf) pf.remove();
     bookingForm.hidden = false;
     updateCartBar();
+    window.FM_I18N?.applyDomTranslations();
   }
 
   function closeSecondaryModal() {
@@ -3961,12 +4003,21 @@
     } else if (event.target.id === "discovery-sort" && (!currentUser || currentUser === "customer")) {
       discoveryFilters.sort = event.target.value;
       renderShops();
+    } else if (event.target.matches("select[data-lang-switcher]")) {
+      window.FM_I18N?.setLanguage(event.target.value);
+      render();
     } else if (event.target.id === "booking-shop") {
       bookingCart = { shopId: event.target.value, serviceIds: [], promoCode: "" };
       updateBookingOptions("", "");
-    } else if (event.target.id === "booking-barber" || event.target.id === "booking-date") {
+    } else if (
+      event.target.id === "booking-barber" ||
+      event.target.id === "booking-date" ||
+      event.target.id === "booking-guest-count"
+    ) {
       updateMembershipBenefit();
       refreshCheckoutSlots(document.getElementById("booking-time").value);
+    } else if (event.target.id === "booking-group-label") {
+      renderCheckoutCart();
     } else if (event.target.id === "booking-benefit") {
       renderCheckoutCart();
     } else if (event.target.id === "booking-payment-method") {
@@ -4427,7 +4478,7 @@
       }
       const reqShopId = bookBtn.dataset.bookShop || selectedShopId;
       bookingForm.dataset.requestedShop = reqShopId;
-      populateBooking(bookBtn.dataset.book || "", bookBtn.dataset.bookBarber || "");
+      populateBooking(bookBtn.dataset.book || "", bookBtn.dataset.bookBarber || "", Number(bookBtn.dataset.bookGroup) || 1);
       return;
     }
 
@@ -5240,6 +5291,8 @@
       shopId: String(data.get("shop")),
       barberId: String(data.get("barber")),
       serviceIds: bookingCart.serviceIds,
+      guestCount: Number(data.get("guestCount") || 1),
+      groupLabel: String(data.get("groupLabel") || "").trim(),
       date: String(data.get("date")),
       time,
       promoCode: String(data.get("promoCode") || "").trim(),
@@ -5336,11 +5389,13 @@
     renderCmdk("");
     cmdkInput.focus();
     updateCartBar();
+    window.FM_I18N?.applyDomTranslations();
   }
 
   function closeCmdk() {
     cmdkModal.hidden = true;
     updateCartBar();
+    window.FM_I18N?.applyDomTranslations();
   }
 
   function renderCmdk(query) {
@@ -5464,5 +5519,6 @@
     backendReady = false;
     backendError = error.message || "Fade Masters server is unavailable.";
   }
+  initLanguageSwitchers();
   render();
 })();

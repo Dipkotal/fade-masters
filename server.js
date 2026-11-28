@@ -912,6 +912,8 @@ ensureColumn("razorpay_orders", "booking_payload", "TEXT NOT NULL DEFAULT '{}'")
     ensureColumn("appointments", "checkin_code", "TEXT NOT NULL DEFAULT ''");
     ensureColumn("appointments", "checked_in_at", "TEXT");
   }
+  ensureColumn("appointments", "guest_count", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn("appointments", "group_label", "TEXT NOT NULL DEFAULT ''");
 })();
 
 const insertCatalog = db.prepare(`
@@ -1547,7 +1549,7 @@ function computeAvailableSlots(shopRow, barberRow, date, durationMinutes = 30) {
   const shiftEnd = profile.shiftEnd ? timeToMinutes(profile.shiftEnd) : shopClose;
   const startMin = Math.max(shopOpen, shiftStart, 8 * 60);
   const endMin = Math.min(shopClose, shiftEnd, 22 * 60);
-  const duration = Math.max(15, Math.min(240, Number(durationMinutes) || 30));
+  const duration = Math.max(15, Math.min(480, Number(durationMinutes) || 30));
 
   const hasBreak =
     /^\d{2}:\d{2}$/.test(String(profile.breakStart || "")) &&
@@ -2312,6 +2314,8 @@ function appointmentRows(user) {
       serviceId: row.service_id,
       serviceIds: serviceIds.length ? serviceIds : [row.service_id],
       durationMinutes: Number(row.duration_minutes) || 30,
+      guestCount: Number(row.guest_count) || 1,
+      groupLabel: row.group_label || "",
       barberId: row.barber_id,
       customer: row.customer_name,
       email: row.customer_email,
@@ -3035,13 +3039,18 @@ function calculateBookingCheckout(customer, body) {
     );
   }
 
-  const totalDuration = Math.min(
-    240,
-    Math.max(
-      15,
-      selectedServices.reduce((sum, s) => sum + (Number(s.duration) || 30), 0),
-    ),
+  const rawGuestCount = Number(body.guestCount);
+  const guestCount =
+    Number.isFinite(rawGuestCount) && rawGuestCount >= 1
+      ? Math.min(5, Math.max(1, Math.trunc(rawGuestCount)))
+      : 1;
+  const groupLabel = optionalText(body.groupLabel, "Group occasion", 60);
+
+  const perGuestDuration = Math.max(
+    15,
+    selectedServices.reduce((sum, s) => sum + (Number(s.duration) || 30), 0),
   );
+  const totalDuration = Math.min(480, Math.max(15, perGuestDuration * guestCount));
   const freeSlots = computeAvailableSlots(shop, barber, date, totalDuration);
   if (!freeSlots.includes(time)) {
     throw new HttpError(
@@ -3054,6 +3063,11 @@ function calculateBookingCheckout(customer, body) {
     ? String(body.membershipBenefit)
     : null;
   if (membershipBenefit) {
+    if (guestCount > 1)
+      throw new HttpError(
+        400,
+        "Monthly membership benefits apply to 1 guest. Switch to paid checkout for Wedding Squad or group bookings.",
+      );
     if (selectedServices.length > 1)
       throw new HttpError(
         400,
@@ -3095,9 +3109,12 @@ function calculateBookingCheckout(customer, body) {
       );
   }
 
-  const subtotal = selectedServices.reduce((sum, s) => sum + s.price, 0);
-  let promoCode = "";
-  let discountAmount = 0;
+  const perGuestSubtotal = selectedServices.reduce((sum, s) => sum + s.price, 0);
+  const subtotal = perGuestSubtotal * guestCount;
+  const groupDiscount = !membershipBenefit && guestCount >= 3 ? Math.round(subtotal * 0.1) : 0;
+  let requestedPromoCode = "";
+  let promoCode = groupDiscount ? `SQUAD${guestCount}` : "";
+  let promoDiscount = 0;
   if (!membershipBenefit && body.promoCode) {
     const requestedCode = String(body.promoCode).trim().toUpperCase();
     const promo = db
@@ -3115,9 +3132,11 @@ function calculateBookingCheckout(customer, body) {
         `Minimum spend of ₹${promo.min_spend} required for ${promo.code}.`,
       );
     }
-    promoCode = promo.code;
-    discountAmount = Math.round((subtotal * promo.discount) / 100);
+    requestedPromoCode = promo.code;
+    promoCode = groupDiscount ? `${promo.code}+SQUAD` : promo.code;
+    promoDiscount = Math.round(((subtotal - groupDiscount) * promo.discount) / 100);
   }
+  const discountAmount = groupDiscount + promoDiscount;
 
   const finalPrice = membershipBenefit
     ? 0
@@ -3130,9 +3149,12 @@ function calculateBookingCheckout(customer, body) {
     primaryService,
     date,
     time,
+    guestCount,
+    groupLabel,
     totalDuration,
     membershipBenefit,
     subtotal,
+    requestedPromoCode,
     promoCode,
     discountAmount,
     finalPrice,
@@ -3147,6 +3169,8 @@ function createAppointment(customer, body, paymentOverride = null) {
     primaryService,
     date,
     time,
+    guestCount,
+    groupLabel,
     totalDuration,
     membershipBenefit,
     subtotal,
@@ -3179,8 +3203,8 @@ function createAppointment(customer, body, paymentOverride = null) {
 
   db.prepare(
     `
-    INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?)
+    INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,guest_count,group_label,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?)
   `,
   ).run(
     id,
@@ -3190,6 +3214,8 @@ function createAppointment(customer, body, paymentOverride = null) {
     primaryService.id,
     JSON.stringify(selectedServices.map((s) => s.id)),
     totalDuration,
+    guestCount,
+    groupLabel,
     date,
     time,
     paymentStatus,
@@ -3206,15 +3232,19 @@ function createAppointment(customer, body, paymentOverride = null) {
   );
 
   const summaryNames = selectedServices.map((s) => s.name).join(" + ");
+  const groupCopy =
+    guestCount > 1
+      ? ` (${guestCount} guests${groupLabel ? ` · ${groupLabel}` : ""})`
+      : "";
   pushNotification(barber.id, {
-    title: "New booking request",
-    body: `${customer.name} requested ${summaryNames} on ${date} at ${time}.`,
+    title: guestCount > 1 ? `New ${guestCount}-guest group request` : "New booking request",
+    body: `${customer.name} requested ${summaryNames}${groupCopy} on ${date} at ${time}.`,
     kind: "booking",
     bookingId: id,
   });
   pushNotification(shop.owner_id, {
     title: `New request at ${shop.name}`,
-    body: `${customer.name} booked ${summaryNames} with ${barber.name} (${date} · ${time}).`,
+    body: `${customer.name} booked ${summaryNames}${groupCopy} with ${barber.name} (${date} · ${time}).`,
     kind: "booking",
     bookingId: id,
   });
@@ -5518,9 +5548,11 @@ async function apiRoute(req, res, url) {
         shopId: checkout.shop.id,
         barberId: checkout.barber.id,
         serviceIds: checkout.selectedServices.map((s) => s.id),
+        guestCount: checkout.guestCount,
+        groupLabel: checkout.groupLabel,
         date: checkout.date,
         time: checkout.time,
-        promoCode: checkout.promoCode,
+        promoCode: checkout.requestedPromoCode,
         membershipBenefit: checkout.membershipBenefit,
         note: optionalText(body.note, "Appointment note", 500),
       }),
@@ -5981,12 +6013,18 @@ async function apiRoute(req, res, url) {
     if (req.method === "GET" && action === "receipt") {
       const cust = sqlUser.get(appointment.customer_id);
       const barb = sqlUser.get(appointment.barber_id);
+      const guestCount = Math.max(1, Number(appointment.guest_count) || 1);
       const serviceIds = parseJsonArray(appointment.services_json);
       const ids = serviceIds.length ? serviceIds : [appointment.service_id];
       const items = ids.map((sid) => {
         const svc = serviceRecord(sid, appointment.shop_id) ||
           catalogById.get(sid) || { id: sid, name: sid, price: appointment.price, duration: 30 };
-        return { id: svc.id, name: svc.name, price: svc.price, duration: svc.duration };
+        return {
+          id: svc.id,
+          name: guestCount > 1 ? `${svc.name} × ${guestCount} guests` : svc.name,
+          price: svc.price * guestCount,
+          duration: svc.duration * guestCount,
+        };
       });
       const total = Number(appointment.price) || 0;
       const subtotal = Number(appointment.subtotal) || total;
@@ -6006,6 +6044,8 @@ async function apiRoute(req, res, url) {
           date: appointment.date,
           time: appointment.time,
           durationMinutes: Number(appointment.duration_minutes) || 30,
+          guestCount,
+          groupLabel: appointment.group_label || "",
           items,
           subtotal,
           discountAmount: discount,
@@ -6522,6 +6562,11 @@ async function staticFile(req, res, url) {
     },
     "/js/app.js": {
       file: "js/app.js",
+      contentType: "application/javascript; charset=utf-8",
+      cacheControl: "no-cache",
+    },
+    "/js/i18n.js": {
+      file: "js/i18n.js",
       contentType: "application/javascript; charset=utf-8",
       cacheControl: "no-cache",
     },
