@@ -1,4 +1,4 @@
-const CACHE_NAME = "fade-masters-shell-v20";
+const CACHE_NAME = "fade-masters-shell-v22";
 const SHELL_URLS = ["/", "/index.html", "/css/style.css", "/js/i18n.js", "/js/app.js", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {

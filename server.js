@@ -914,6 +914,16 @@ ensureColumn("razorpay_orders", "booking_payload", "TEXT NOT NULL DEFAULT '{}'")
   }
   ensureColumn("appointments", "guest_count", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn("appointments", "group_label", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("shops", "checkin_secret", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "arrived_at", "TEXT");
+  ensureColumn("appointments", "arrival_method", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "eta_delay_minutes", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "on_my_way_at", "TEXT");
+  ensureColumn("appointments", "hold_until", "TEXT");
+  ensureColumn("appointments", "hold_minutes", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "completed_at", "TEXT");
+  ensureColumn("appointments", "actual_minutes", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "no_show", "INTEGER NOT NULL DEFAULT 0");
 })();
 
 const insertCatalog = db.prepare(`
@@ -2336,10 +2346,165 @@ function appointmentRows(user) {
         user.role === "customer" ? row.checkin_code || "" : "",
       hasCheckinCode: Boolean(row.checkin_code),
       checkedInAt: row.checked_in_at || "",
+      arrivedAt: row.arrived_at || "",
+      arrivalMethod: row.arrival_method || "",
+      etaDelayMinutes: Number(row.eta_delay_minutes) || 0,
+      onMyWayAt: row.on_my_way_at || "",
+      holdUntil: row.hold_until || "",
+      holdMinutes: Number(row.hold_minutes) || 0,
+      completedAt: row.completed_at || "",
+      actualMinutes: Number(row.actual_minutes) || 0,
+      noShow: Boolean(row.no_show),
+      queueInfo:
+        user.role === "customer" && row.status === "confirmed"
+          ? computeLiveQueueForAppointment(row)
+          : null,
       reviewed: Boolean(row.review_id),
       reviewRating: row.review_rating || null,
     };
   });
+}
+
+function localTodayIso() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+function ensureShopCheckinSecret(shopRow) {
+  if (!shopRow?.id) return "";
+  if (shopRow.checkin_secret) return shopRow.checkin_secret;
+  const secret = crypto.randomBytes(12).toString("hex");
+  db.prepare("UPDATE shops SET checkin_secret=? WHERE id=?").run(secret, shopRow.id);
+  shopRow.checkin_secret = secret;
+  return secret;
+}
+
+function dailyShopDeskCode(shopRow, dateStr = localTodayIso()) {
+  const secret = ensureShopCheckinSecret(shopRow);
+  const hex = crypto.createHmac("sha256", secret).update(`desk:${dateStr}`).digest("hex");
+  return String((parseInt(hex.slice(0, 8), 16) % 9000) + 1000);
+}
+
+function shopQrToken(shopRow) {
+  const secret = ensureShopCheckinSecret(shopRow);
+  return crypto.createHmac("sha256", secret).update(`qr-v1:${shopRow.id}`).digest("hex").slice(0, 16);
+}
+
+function computeBarberServiceStats() {
+  const rows = db
+    .prepare(
+      `
+      SELECT a.barber_id, a.service_id, a.shop_id, a.actual_minutes, a.guest_count, a.duration_minutes
+      FROM appointments a
+      WHERE a.status='completed' AND a.actual_minutes >= 3 AND a.actual_minutes <= 240
+    `,
+    )
+    .all();
+
+  const grouped = new Map();
+  const byBarberOverall = new Map();
+  for (const r of rows) {
+    const perGuest = Math.max(
+      3,
+      Math.round(Number(r.actual_minutes) / Math.max(1, Number(r.guest_count) || 1)),
+    );
+    const key = `${r.barber_id}::${r.service_id}`;
+    if (!grouped.has(key)) grouped.set(key, { barberId: r.barber_id, serviceId: r.service_id, samples: [] });
+    grouped.get(key).samples.push(perGuest);
+
+    if (!byBarberOverall.has(r.barber_id)) byBarberOverall.set(r.barber_id, { deltas: [], samples: [] });
+    const listedPerGuest = Math.max(
+      10,
+      Math.round((Number(r.duration_minutes) || 30) / Math.max(1, Number(r.guest_count) || 1)),
+    );
+    byBarberOverall.get(r.barber_id).deltas.push(perGuest - listedPerGuest);
+    byBarberOverall.get(r.barber_id).samples.push(perGuest);
+  }
+
+  const byBarberService = {};
+  for (const [key, entry] of grouped.entries()) {
+    if (entry.samples.length < 3) continue;
+    const avgMinutes = Math.round(
+      entry.samples.reduce((sum, n) => sum + n, 0) / entry.samples.length,
+    );
+    const catSvc = catalogById.get(entry.serviceId);
+    const listed = Number(catSvc?.duration) || 30;
+    const speedTag =
+      avgMinutes <= Math.round(listed * 0.8)
+        ? "express"
+        : avgMinutes >= Math.round(listed * 1.15)
+          ? "detail"
+          : "ontime";
+    byBarberService[key] = {
+      barberId: entry.barberId,
+      serviceId: entry.serviceId,
+      avgMinutes,
+      listedMinutes: listed,
+      sampleCount: entry.samples.length,
+      speedTag,
+    };
+  }
+
+  const barberSummary = {};
+  for (const [barberId, info] of byBarberOverall.entries()) {
+    if (info.samples.length < 3) continue;
+    const avgDelta = Math.round(
+      info.deltas.reduce((s, d) => s + d, 0) / info.deltas.length,
+    );
+    const avgMinutes = Math.round(
+      info.samples.reduce((s, m) => s + m, 0) / info.samples.length,
+    );
+    barberSummary[barberId] = {
+      avgMinutes,
+      avgDelta,
+      sampleCount: info.samples.length,
+      speedTag: avgDelta <= -4 ? "express" : avgDelta >= 4 ? "detail" : "ontime",
+    };
+  }
+  return { byBarberService, barberSummary };
+}
+
+function computeLiveQueueForAppointment(row) {
+  const sameDayRows = db
+    .prepare(
+      `
+      SELECT id, time, duration_minutes, status, checked_in_at, service_id, guest_count
+      FROM appointments
+      WHERE barber_id=? AND date=? AND id<>? AND status IN ('pending','confirmed','in_progress')
+      ORDER BY time ASC
+    `,
+    )
+    .all(row.barber_id, row.date, row.id);
+
+  const ahead = sameDayRows.filter(
+    (other) => other.status === "in_progress" || String(other.time) < String(row.time),
+  );
+  const inChair = sameDayRows.find((other) => other.status === "in_progress") || null;
+  let estimatedWaitMinutes = 0;
+  let deltaMinutes = 0;
+
+  if (inChair && inChair.checked_in_at) {
+    const startMs = Date.parse(inChair.checked_in_at);
+    const durMins = Math.max(15, Number(inChair.duration_minutes) || 30);
+    const elapsedMins = Math.max(0, Math.round((Date.now() - startMs) / 60000));
+    const remaining = Math.max(2, durMins - elapsedMins);
+    estimatedWaitMinutes = remaining;
+    const scheduledEndMin = timeToMinutes(inChair.time) + durMins;
+    const estFinishMin =
+      new Date(startMs + durMins * 60000).getHours() * 60 +
+      new Date(startMs + durMins * 60000).getMinutes();
+    if (Number.isFinite(scheduledEndMin) && Number.isFinite(estFinishMin)) {
+      deltaMinutes = estFinishMin - scheduledEndMin;
+    }
+  }
+  return {
+    aheadCount: ahead.length,
+    inChair: Boolean(inChair),
+    estimatedWaitMinutes,
+    deltaMinutes,
+  };
 }
 
 function stateFor(user) {
@@ -2568,6 +2733,24 @@ function stateFor(user) {
           createdAt: n.created_at,
         }))
     : [];
+  const { byBarberService, barberSummary } = computeBarberServiceStats();
+  const shopCheckinCodes = {};
+  if (user && (user.role === "owner" || user.role === "barber")) {
+    const rawShops =
+      user.role === "owner"
+        ? db.prepare("SELECT id, checkin_secret FROM shops WHERE owner_id=?").all(user.id)
+        : db
+            .prepare(
+              "SELECT s.id, s.checkin_secret FROM shops s JOIN barber_shops bs ON bs.shop_id=s.id WHERE bs.barber_id=?",
+            )
+            .all(user.id);
+    for (const s of rawShops) {
+      shopCheckinCodes[s.id] = {
+        deskCode: dailyShopDeskCode(s),
+        qrToken: shopQrToken(s),
+      };
+    }
+  }
   return {
     state: {
       appointments: appointmentRows(user),
@@ -2592,6 +2775,9 @@ function stateFor(user) {
       incentivePlan: 2500,
       incentiveTarget: 20,
       commissionSummary,
+      barberServiceStats: byBarberService,
+      barberSpeedSummary: barberSummary,
+      shopCheckinCodes,
     },
     catalog: allCatalog.map((row) => ({
       id: row.id,
@@ -6031,8 +6217,70 @@ async function apiRoute(req, res, url) {
     return sendJson(res, 200, bootstrap(user));
   }
 
+  if (route === "POST /api/bookings/arrive-by-shop") {
+    requireRole(user, ["customer"]);
+    const body = await readJson(req);
+    const shopId = requireText(String(body.shopId || ""), "Shop ID", 100);
+    const shopRow = db.prepare("SELECT * FROM shops WHERE id=?").get(shopId);
+    if (!shopRow) throw new HttpError(404, "Shop not found.");
+    const token = String(body.token || "").trim();
+    const deskCode = String(body.deskCode || "").trim();
+    const validToken = token && token === shopQrToken(shopRow);
+    const validDeskCode = deskCode && deskCode === dailyShopDeskCode(shopRow);
+    if (!validToken && !validDeskCode) {
+      throw new HttpError(400, "Invalid Shop QR or counter check-in code.");
+    }
+    const today = localTodayIso();
+    const candidate =
+      db
+        .prepare(
+          "SELECT * FROM appointments WHERE customer_id=? AND shop_id=? AND status='confirmed' AND date=? ORDER BY time ASC LIMIT 1",
+        )
+        .get(user.id, shopId, today) ||
+      db
+        .prepare(
+          "SELECT * FROM appointments WHERE customer_id=? AND shop_id=? AND status='confirmed' AND date>=? ORDER BY date ASC, time ASC LIMIT 1",
+        )
+        .get(user.id, shopId, today);
+    if (!candidate) {
+      throw new HttpError(
+        404,
+        `You have no confirmed upcoming booking at ${shopRow.name} to check in right now.`,
+      );
+    }
+    const arrivedAt = nowIso();
+    const method = validToken ? "qr" : "desk_code";
+    db.prepare(
+      "UPDATE appointments SET arrived_at=?, arrival_method=?, hold_until=NULL, hold_minutes=0 WHERE id=?",
+    ).run(arrivedAt, method, candidate.id);
+    pushNotification(candidate.barber_id, {
+      title: "Customer arrived at shop ✓",
+      body: `${user.name} scanned in at ${shopRow.name} for their ${candidate.time} appointment!`,
+      kind: "arrival",
+      bookingId: candidate.id,
+    });
+    pushNotification(shopRow.owner_id, {
+      title: `Arrival at ${shopRow.name}`,
+      body: `${user.name} checked into the waiting lounge (${candidate.time}).`,
+      kind: "arrival",
+      bookingId: candidate.id,
+    });
+    emitEvent(
+      [candidate.customer_id, candidate.barber_id, shopRow.owner_id],
+      "booking.updated",
+      { id: candidate.id, arrivedAt },
+    );
+    return sendJson(res, 200, {
+      ok: true,
+      appointmentId: candidate.id,
+      shopName: shopRow.name,
+      arrivedAt,
+      ...bootstrap(user),
+    });
+  }
+
   const bookingSubMatch = url.pathname.match(
-    /^\/api\/bookings\/([^/]+)\/(checkin|reschedule|receipt)$/,
+    /^\/api\/bookings\/([^/]+)\/(checkin|reschedule|receipt|arrive|on-my-way|hold|no-show)$/,
   );
   if (bookingSubMatch) {
     requireRole(user, ["customer", "barber", "owner"]);
@@ -6109,6 +6357,119 @@ async function apiRoute(req, res, url) {
       });
     }
 
+    if (req.method === "POST" && action === "arrive") {
+      if (!isBookingCustomer)
+        throw new HttpError(403, "Only the booked customer can verify shop arrival.");
+      if (appointment.status !== "confirmed")
+        throw new HttpError(400, "Only confirmed appointments can verify shop arrival.");
+      if (!shop) throw new HttpError(404, "Shop not found.");
+      const body = await readJson(req);
+      const token = String(body.token || "").trim();
+      const deskCode = String(body.deskCode || "").trim();
+      const validToken = token && token === shopQrToken(shop);
+      const validDeskCode = deskCode && deskCode === dailyShopDeskCode(shop);
+      if (!validToken && !validDeskCode) {
+        throw new HttpError(400, "Incorrect 4-digit shop counter code or QR token.");
+      }
+      const arrivedAt = nowIso();
+      const method = validToken ? "qr" : "desk_code";
+      db.prepare(
+        "UPDATE appointments SET arrived_at=?, arrival_method=?, hold_until=NULL, hold_minutes=0 WHERE id=?",
+      ).run(arrivedAt, method, id);
+      pushNotification(appointment.barber_id, {
+        title: "Customer arrived at shop ✓",
+        body: `${user.name} verified arrival at ${shop.name} (${appointment.time}). Ready for chair!`,
+        kind: "arrival",
+        bookingId: id,
+      });
+      pushNotification(shop.owner_id, {
+        title: `Arrival at ${shop.name}`,
+        body: `${user.name} is at the salon for their ${appointment.time} visit.`,
+        kind: "arrival",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop.owner_id],
+        "booking.updated",
+        { id, arrivedAt },
+      );
+      return sendJson(res, 200, { ok: true, arrivedAt, ...bootstrap(user) });
+    }
+
+    if (req.method === "POST" && action === "on-my-way") {
+      if (!isBookingCustomer)
+        throw new HttpError(403, "Only the booked customer can update arrival ETA.");
+      if (appointment.status !== "confirmed")
+        throw new HttpError(400, "Only confirmed bookings accept On My Way updates.");
+      const body = await readJson(req);
+      const delayMins = Number(body.minutes) === 10 ? 10 : 5;
+      const stamped = nowIso();
+      db.prepare(
+        "UPDATE appointments SET eta_delay_minutes=?, on_my_way_at=? WHERE id=?",
+      ).run(delayMins, stamped, id);
+      pushNotification(appointment.barber_id, {
+        title: `Customer on the way (+${delayMins} min)`,
+        body: `${user.name} tapped On My Way for ${appointment.time} (~${delayMins} min away).`,
+        kind: "status",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, etaDelayMinutes: delayMins },
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+
+    if (req.method === "POST" && action === "hold") {
+      if (!isBookingBarber && !isBookingOwner)
+        throw new HttpError(403, "Only the barber or shop owner can hold a slot.");
+      if (appointment.status !== "confirmed")
+        throw new HttpError(400, "Only confirmed appointments can be placed on hold.");
+      const body = await readJson(req);
+      const mins = Number(body.minutes) === 5 ? 5 : 10;
+      const holdUntil = new Date(Date.now() + mins * 60000).toISOString();
+      db.prepare("UPDATE appointments SET hold_until=?, hold_minutes=? WHERE id=?").run(
+        holdUntil,
+        mins,
+        id,
+      );
+      pushNotification(appointment.customer_id, {
+        title: `Barber holding chair (${mins} min)`,
+        body: `${shop?.name || "Your barber"} is holding your ${appointment.time} chair for ${mins} minutes — scan the shop QR when you walk in!`,
+        kind: "status",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, holdUntil, holdMinutes: mins },
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+
+    if (req.method === "POST" && action === "no-show") {
+      if (!isBookingBarber && !isBookingOwner)
+        throw new HttpError(403, "Only the barber or shop owner can release a no-show slot.");
+      if (appointment.status !== "confirmed")
+        throw new HttpError(400, "Only confirmed appointments can be marked no-show.");
+      db.prepare(
+        "UPDATE appointments SET status='cancelled', no_show=1 WHERE id=?",
+      ).run(id);
+      pushNotification(appointment.customer_id, {
+        title: "Appointment marked No-Show",
+        body: `Your ${appointment.date} (${appointment.time}) slot at ${shop?.name || "the salon"} was released so the next customer could be served.`,
+        kind: "status",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, status: "cancelled", noShow: true },
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+
     if (req.method === "POST" && action === "checkin") {
       if (!isBookingBarber && !isBookingOwner)
         throw new HttpError(403, "Only the assigned barber or shop owner can check in.");
@@ -6116,12 +6477,14 @@ async function apiRoute(req, res, url) {
         throw new HttpError(400, "Only confirmed appointments can be checked in.");
       const body = await readJson(req);
       const code = String(body.code || "").trim();
+      const arrivalVerified = Boolean(appointment.arrived_at);
       if (
+        !arrivalVerified &&
         appointment.checkin_code &&
         code !== appointment.checkin_code &&
         !(isBookingOwner && body.force === true)
       ) {
-        throw new HttpError(400, "Check-in PIN does not match customer booking PIN.");
+        throw new HttpError(400, "Enter the customer's 4-digit PIN (or ask them to scan Shop QR first).");
       }
       const checkedInAt = nowIso();
       db.prepare(
@@ -6261,9 +6624,17 @@ async function apiRoute(req, res, url) {
           bookingId: id,
         });
       } else if (body.status === "completed" && allowed) {
-        db.prepare("UPDATE appointments SET status='completed' WHERE id=?").run(
-          id,
-        );
+        const completedAt = nowIso();
+        let actualMinutes = 0;
+        if (appointment.checked_in_at) {
+          const rawMins = Math.round(
+            (Date.parse(completedAt) - Date.parse(appointment.checked_in_at)) / 60000,
+          );
+          if (rawMins >= 3 && rawMins <= 240) actualMinutes = rawMins;
+        }
+        db.prepare(
+          "UPDATE appointments SET status='completed', completed_at=?, actual_minutes=? WHERE id=?",
+        ).run(completedAt, actualMinutes, id);
         pushNotification(appointment.customer_id, {
           title: "Visit completed — rate your cut!",
           body: `How was your visit at ${shop?.name || "the salon"}? Share a verified review.`,

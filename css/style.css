@@ -604,7 +604,10 @@ h1 {
 }
 .appointment-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
+  max-width: 100%;
 }
 .empty-state {
   padding: 34px 14px;
@@ -2673,8 +2676,11 @@ button:active {
   .barber-appointment .appointment-side {
     grid-column: 2;
     display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     justify-items: start;
     justify-content: space-between;
+    max-width: 100%;
   }
   .salary-table th,
   .salary-table td {
@@ -2789,12 +2795,17 @@ button:active {
   .appointment-side {
     grid-column: 2;
     display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     justify-items: start;
     justify-content: space-between;
     width: 100%;
+    max-width: 100%;
   }
   .appointment-actions {
-    margin-left: auto;
+    margin-left: 0;
+    justify-content: flex-start;
+    width: 100%;
   }
   .management-toolbar {
     align-items: flex-start;
@@ -5125,6 +5136,191 @@ html[data-theme="dark"] .launch-strip {
   background: #1d1d22;
   border-color: #303039;
 }
+.appointment.is-arrived,
+.barber-appointment.is-arrived {
+  border-left: 4px solid #16a34a;
+  background: linear-gradient(90deg, rgba(22, 163, 74, 0.08), transparent 48%);
+}
+html[data-theme="dark"] .appointment.is-arrived,
+html[data-theme="dark"] .barber-appointment.is-arrived {
+  border-left-color: #22c55e;
+  background: linear-gradient(90deg, rgba(34, 197, 94, 0.14), transparent 52%);
+}
+.arrival-badge,
+.onway-badge,
+.hold-badge,
+.queue-pill,
+.speed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.arrival-badge {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+.onway-badge {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+.hold-badge {
+  background: rgba(234, 88, 12, 0.15);
+  color: #c2410c;
+}
+.queue-pill {
+  background: rgba(59, 130, 246, 0.12);
+  color: #1d4ed8;
+}
+.queue-pill.is-early {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+.queue-pill.is-late {
+  background: rgba(234, 88, 12, 0.14);
+  color: #c2410c;
+}
+.speed-badge {
+  background: rgba(201, 162, 39, 0.14);
+  color: #8a640e;
+}
+.speed-badge.is-express {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+.speed-badge.is-detail {
+  background: rgba(139, 92, 246, 0.14);
+  color: #6d28d9;
+}
+html[data-theme="dark"] .arrival-badge {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+html[data-theme="dark"] .onway-badge {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fde68a;
+}
+html[data-theme="dark"] .hold-badge,
+html[data-theme="dark"] .queue-pill.is-late {
+  background: rgba(251, 146, 60, 0.18);
+  color: #fdba74;
+}
+html[data-theme="dark"] .queue-pill {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+}
+html[data-theme="dark"] .queue-pill.is-early,
+html[data-theme="dark"] .speed-badge.is-express {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+}
+html[data-theme="dark"] .speed-badge {
+  background: rgba(232, 198, 104, 0.16);
+  color: #e8c668;
+}
+html[data-theme="dark"] .speed-badge.is-detail {
+  background: rgba(167, 139, 250, 0.18);
+  color: #ddd6fe;
+}
+.duration-compare {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.desk-checkin-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(201, 162, 39, 0.35);
+  background: linear-gradient(135deg, rgba(201, 162, 39, 0.09), rgba(201, 162, 39, 0.02));
+}
+.desk-checkin-info {
+  display: grid;
+  gap: 4px;
+}
+.desk-checkin-info strong {
+  font-size: 15px;
+}
+.desk-checkin-info p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.desk-checkin-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.desk-code-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px dashed var(--accent, #c9a227);
+}
+.desk-code-pill small {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.desk-code-digits {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  font-variant-numeric: tabular-nums;
+}
+.hold-actions-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.qr-poster-card {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+}
+.qr-poster-svg svg {
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 8px;
+  border: 1px solid #e5e7eb;
+}
+.qr-poster-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: rgba(201, 162, 39, 0.14);
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.18em;
+}
+.arrival-eta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
 @media (max-width: 720px) {
   .topbar {
     flex-wrap: wrap;
@@ -5148,7 +5344,9 @@ html[data-theme="dark"] .launch-strip {
     visibility: hidden !important;
   }
   .receipt-print-sheet,
-  .receipt-print-sheet * {
+  .receipt-print-sheet *,
+  .qr-poster-sheet,
+  .qr-poster-sheet * {
     visibility: visible !important;
   }
   #secondary-modal {
@@ -5157,7 +5355,8 @@ html[data-theme="dark"] .launch-strip {
     padding: 0 !important;
     background: #fff !important;
   }
-  .receipt-print-sheet {
+  .receipt-print-sheet,
+  .qr-poster-sheet {
     position: fixed !important;
     inset: 0 !important;
     width: 100% !important;
@@ -5169,7 +5368,9 @@ html[data-theme="dark"] .launch-strip {
     color: #111 !important;
   }
   .receipt-print-sheet .close-button,
-  .receipt-print-sheet .modal-actions {
+  .receipt-print-sheet .modal-actions,
+  .qr-poster-sheet .close-button,
+  .qr-poster-sheet .modal-actions {
     display: none !important;
   }
 }

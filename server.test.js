@@ -1716,6 +1716,244 @@ test("barber ID login handles wrong-role hints without lockouts and owner passwo
   assert.equal((await json(unlockedLogin)).user.name, "Dev Master Barber");
 });
 
+test("Shop QR & daily Counter Code arrival, On-My-Way, Barber Hold/No-Show controls & 1-tap Start Chair", async () => {
+  const ownerRes = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "owner", identifier: "owner@test.example", password: "OwnerPass123!" },
+  });
+  assert.equal(ownerRes.status, 200);
+  const oBoot = await json(ownerRes);
+
+  const shopCodeInfo = oBoot.state.shopCheckinCodes?.["shop-rz-studio"];
+  assert.ok(shopCodeInfo && /^\d{4}$/.test(shopCodeInfo.deskCode) && shopCodeInfo.qrToken);
+
+  const barberLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "barber", identifier: "FM-DEV-8899", password: "NewBarberResetPass123!" },
+  });
+  assert.equal(barberLogin.status, 200);
+  const bCookie = sessionCookie(barberLogin);
+  const bBoot = await json(barberLogin);
+  assert.ok(bBoot.state.shopCheckinCodes?.["shop-rz-studio"]);
+
+  const custRes = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "customer", identifier: "rohan@test.example", password: "CustomerPass123!" },
+  });
+  assert.equal(custRes.status, 200);
+  const cCookie = sessionCookie(custRes);
+  const cBoot = await json(custRes);
+  // Customer must never see shop secrets/codes in bootstrap
+  assert.equal(Object.keys(cBoot.state.shopCheckinCodes || {}).length, 0);
+
+  const barberId = bBoot.user.id;
+  let openDate = "";
+  let openSlots = [];
+  for (let offset = 1; offset <= 7; offset += 1) {
+    const candidateDate = new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const slotRes = await json(
+      await request(`/api/shops/shop-rz-studio/slots?barberId=${barberId}&date=${candidateDate}&duration=30`, {
+        cookie: cCookie,
+      }),
+    );
+    if ((slotRes.slots || []).length >= 8) {
+      openDate = candidateDate;
+      openSlots = slotRes.slots;
+      break;
+    }
+  }
+  assert.ok(openDate && openSlots.length >= 8);
+
+  const bookARes = await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[0], paymentMethod: "at_salon" },
+  });
+  assert.equal(bookARes.status, 201);
+  const bookA = await json(bookARes);
+
+  const bookBRes = await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[4], paymentMethod: "at_salon" },
+  });
+  assert.equal(bookBRes.status, 201);
+  const bookB = await json(bookBRes);
+
+  // Confirm both appointments as barber
+  assert.equal((await request(`/api/bookings/${bookA.id}`, { method: "PATCH", cookie: bCookie, body: { status: "confirmed" } })).status, 200);
+  assert.equal((await request(`/api/bookings/${bookB.id}`, { method: "PATCH", cookie: bCookie, body: { status: "confirmed" } })).status, 200);
+
+  // Wrong code & wrong QR token rejected with 400
+  const badCode = await request(`/api/bookings/${bookA.id}/arrive`, {
+    method: "POST",
+    cookie: cCookie,
+    body: { deskCode: shopCodeInfo.deskCode === "0000" ? "1111" : "0000" },
+  });
+  assert.equal(badCode.status, 400);
+
+  const badQr = await request("/api/bookings/arrive-by-shop", {
+    method: "POST",
+    cookie: cCookie,
+    body: { shopId: "shop-rz-studio", token: "wrong-qr-token" },
+  });
+  assert.equal(badQr.status, 400);
+
+  // Customer sends On My Way (+5m) for bookB while Barber places bookB on 10m hold
+  const onWay = await json(
+    await request(`/api/bookings/${bookB.id}/on-my-way`, {
+      method: "POST",
+      cookie: cCookie,
+      body: { minutes: 5 },
+    }),
+  );
+  assert.equal(onWay.state.appointments.find((a) => a.id === bookB.id).etaDelayMinutes, 5);
+
+  const held = await json(
+    await request(`/api/bookings/${bookB.id}/hold`, {
+      method: "POST",
+      cookie: bCookie,
+      body: { minutes: 10 },
+    }),
+  );
+  assert.equal(held.state.appointments.find((a) => a.id === bookB.id).holdMinutes, 10);
+  assert.ok(held.state.appointments.find((a) => a.id === bookB.id).holdUntil);
+
+  // Customer arrives at shop via rotating Shop QR URL -> clears hold, marks arrivedAt, allows 1-tap Start Chair without PIN
+  const qrArrived = await json(
+    await request("/api/bookings/arrive-by-shop", {
+      method: "POST",
+      cookie: cCookie,
+      body: { shopId: "shop-rz-studio", token: shopCodeInfo.qrToken },
+    }),
+  );
+  const arrivedRow = qrArrived.state.appointments.find((a) => a.id === bookA.id);
+  assert.ok(arrivedRow.arrivedAt);
+  assert.equal(arrivedRow.arrivalMethod, "qr");
+
+  // Queue info shows bookB is 1 ahead behind bookA
+  const bookBRow = qrArrived.state.appointments.find((a) => a.id === bookB.id);
+  assert.ok(bookBRow.queueInfo && bookBRow.queueInfo.aheadCount >= 1);
+
+  // Barber starts chair in 1 tap without passing 4-digit PIN
+  const startChair = await request(`/api/bookings/${bookA.id}/checkin`, {
+    method: "POST",
+    cookie: bCookie,
+    body: {},
+  });
+  assert.equal(startChair.status, 200);
+  const startedData = await json(startChair);
+  assert.equal(startedData.state.appointments.find((a) => a.id === bookA.id).status, "in_progress");
+
+  // Barber marks unarrived bookB as No-Show -> cancels & frees openSlots[4]
+  const noShowRes = await json(
+    await request(`/api/bookings/${bookB.id}/no-show`, {
+      method: "POST",
+      cookie: bCookie,
+      body: {},
+    }),
+  );
+  const freedRow = noShowRes.state.appointments.find((a) => a.id === bookB.id);
+  assert.equal(freedRow.status, "cancelled");
+  assert.equal(freedRow.noShow, true);
+
+  // Verify daily deskCode works via /arrive endpoint on a booking at the freed slot
+  const bookCRes = await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[4], paymentMethod: "at_salon" },
+  });
+  assert.equal(bookCRes.status, 201);
+  const bookC = await json(bookCRes);
+  await request(`/api/bookings/${bookC.id}`, { method: "PATCH", cookie: bCookie, body: { status: "confirmed" } });
+  const deskRes = await json(
+    await request(`/api/bookings/${bookC.id}/arrive`, {
+      method: "POST",
+      cookie: cCookie,
+      body: { deskCode: shopCodeInfo.deskCode },
+    }),
+  );
+  assert.equal(deskRes.state.appointments.find((a) => a.id === bookC.id).arrivalMethod, "desk_code");
+});
+
+test("Historical barber service averages compute after 3+ completions and expose Express/Detail tags", async () => {
+  const barberLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "barber", identifier: "FM-DEV-8899", password: "NewBarberResetPass123!" },
+  });
+  const bCookie = sessionCookie(barberLogin);
+  const bBoot = await json(barberLogin);
+  const barberId = bBoot.user.id;
+
+  const custRes = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "customer", identifier: "rohan@test.example", password: "CustomerPass123!" },
+  });
+  const cCookie = sessionCookie(custRes);
+  const svc = bBoot.catalog.find((s) => s.id === "haircut") || bBoot.catalog[0];
+
+  let openDate = "";
+  let openSlots = [];
+  for (let offset = 3; offset <= 10; offset += 1) {
+    const candidateDate = new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const slotRes = await json(
+      await request(`/api/shops/shop-rz-studio/slots?barberId=${barberId}&date=${candidateDate}&duration=${svc.duration}`, {
+        cookie: cCookie,
+      }),
+    );
+    if ((slotRes.slots || []).length >= 10) {
+      openDate = candidateDate;
+      openSlots = slotRes.slots;
+      break;
+    }
+  }
+  assert.ok(openDate && openSlots.length >= 10);
+
+  const times = [openSlots[0], openSlots[4], openSlots[8]];
+  let latestBoot = null;
+  for (let i = 0; i < times.length; i += 1) {
+    const bookedRes = await request("/api/bookings", {
+      method: "POST",
+      cookie: cCookie,
+      body: { shopId: "shop-rz-studio", barberId, serviceIds: [svc.id], date: openDate, time: times[i], paymentMethod: "at_salon" },
+    });
+    assert.equal(bookedRes.status, 201);
+    const booked = await json(bookedRes);
+    await request(`/api/bookings/${booked.id}`, { method: "PATCH", cookie: bCookie, body: { status: "confirmed" } });
+    const row = db.prepare("SELECT checkin_code FROM appointments WHERE id = ?").get(booked.id);
+    assert.ok(row && row.checkin_code);
+    await request(`/api/bookings/${booked.id}/checkin`, {
+      method: "POST",
+      cookie: bCookie,
+      body: { code: row.checkin_code },
+    });
+    // Backdate checked_in_at by 12 minutes so actual duration computes ~12 min vs listed >=20 min
+    const twelveMinsAgo = new Date(Date.now() - 12 * 60000).toISOString();
+    db.prepare("UPDATE appointments SET checked_in_at = ? WHERE id = ?").run(twelveMinsAgo, booked.id);
+
+    const compRes = await json(
+      await request(`/api/bookings/${booked.id}`, {
+        method: "PATCH",
+        cookie: bCookie,
+        body: { status: "completed" },
+      }),
+    );
+    latestBoot = compRes;
+    if (i < 2) {
+      assert.equal(compRes.state.barberServiceStats[`${barberId}::${svc.id}`], undefined);
+    }
+  }
+
+  const stat = latestBoot.state.barberServiceStats[`${barberId}::${svc.id}`];
+  assert.ok(stat, "Expected barberServiceStats after 3 completed visits");
+  assert.equal(stat.sampleCount, 3);
+  assert.ok(stat.avgMinutes >= 11 && stat.avgMinutes <= 14, `Expected ~12 min avg, got ${stat.avgMinutes}`);
+  assert.equal(stat.speedTag, "express");
+
+  const summary = latestBoot.state.barberSpeedSummary[barberId];
+  assert.ok(summary && summary.sampleCount === 3 && summary.speedTag === "express");
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);
