@@ -5273,6 +5273,10 @@ async function apiRoute(req, res, url) {
       );
       db.prepare("DELETE FROM sessions WHERE user_id=?").run(account.id);
     });
+    authFailures.delete(authAttemptKey(req, account.email_lc));
+    if (account.employee_id) {
+      authFailures.delete(authAttemptKey(req, String(account.employee_id).toLowerCase()));
+    }
     await sendPasswordChangedEmail(account);
     return sendJson(res, 200, {
       ok: true,
@@ -5312,6 +5316,12 @@ async function apiRoute(req, res, url) {
       "Email or employee ID",
       254,
     ).toLowerCase();
+    if (role !== "barber" && /^fm-[a-z0-9-]+$/i.test(identifier)) {
+      throw new HttpError(
+        400,
+        "Choose 'Barber team login' in the ⋯ menu to sign in with an Employee ID (FM-...).",
+      );
+    }
     const attemptKey = authAttemptKey(req, identifier);
     checkAuthRateLimit(attemptKey);
     const account = db
@@ -5720,11 +5730,44 @@ async function apiRoute(req, res, url) {
     ) {
       throw new HttpError(400, "Break start must be before break end.");
     }
-    db.prepare("UPDATE users SET profile_json=? WHERE id=? AND owner_id=?").run(
-      JSON.stringify(update),
-      barber.id,
-      user.id,
-    );
+    const nextName = body.name ? requireText(body.name, "Barber name", 120, 2) : barber.name;
+    const nextGender =
+      body.gender !== undefined ? validateGender(body.gender, true) : barber.gender;
+    if (nextName !== barber.name) {
+      update.initials = nextName
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p[0])
+        .join("")
+        .toUpperCase();
+    }
+    if (body.newPassword) {
+      const nextPwd = passwordRecord(validPassword(String(body.newPassword).trim()));
+      db.prepare(
+        "UPDATE users SET name=?, gender=?, password_salt=?, password_hash=?, profile_json=? WHERE id=? AND owner_id=?",
+      ).run(
+        nextName,
+        nextGender,
+        nextPwd.salt,
+        nextPwd.hash,
+        JSON.stringify(update),
+        barber.id,
+        user.id,
+      );
+      if (barber.email_lc) authFailures.delete(authAttemptKey(req, barber.email_lc));
+      if (barber.employee_id) {
+        authFailures.delete(authAttemptKey(req, String(barber.employee_id).toLowerCase()));
+      }
+    } else {
+      db.prepare("UPDATE users SET name=?, gender=?, profile_json=? WHERE id=? AND owner_id=?").run(
+        nextName,
+        nextGender,
+        JSON.stringify(update),
+        barber.id,
+        user.id,
+      );
+    }
     return sendJson(res, 200, bootstrap(user));
   }
 
@@ -6697,12 +6740,16 @@ async function pushCloudBackup() {
   }
 }
 
-function scheduleCloudBackup() {
+function scheduleCloudBackup(immediate = false) {
   if (!String(process.env.CLOUD_BACKUP_URL || "").trim()) return;
   clearTimeout(backupTimer);
+  if (immediate) {
+    pushCloudBackup().catch(() => {});
+    return;
+  }
   backupTimer = setTimeout(() => {
     pushCloudBackup().catch(() => {});
-  }, 8000);
+  }, 3000);
   if (typeof backupTimer.unref === "function") backupTimer.unref();
 }
 
@@ -6718,7 +6765,15 @@ function createServer() {
       if (url.pathname.startsWith("/api/")) {
         await apiRoute(req, res, url);
         if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && res.statusCode < 400) {
-          scheduleCloudBackup();
+          const isCritical =
+            url.pathname === "/api/auth/signup" ||
+            url.pathname === "/api/auth/reset-password" ||
+            url.pathname === "/api/auth/change-password" ||
+            url.pathname === "/api/shops" ||
+            url.pathname.includes("/barbers") ||
+            url.pathname === "/api/bookings" ||
+            url.pathname === "/api/payments/razorpay/verify";
+          scheduleCloudBackup(isCritical);
         }
       } else {
         await staticFile(req, res, url);

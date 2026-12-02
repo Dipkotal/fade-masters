@@ -205,6 +205,7 @@
   let nearbyShopIds = null;
   let placesResults = [];
   const invitePasswords = new Map();
+  let lastCreatedBarberInvite = null;
 
   const content = document.getElementById("app-content");
   const modal = document.getElementById("booking-modal");
@@ -2459,11 +2460,25 @@
   }
 
   function generatedEmployeeId() {
-    return `FM-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Date.now().toString().slice(-4)}`;
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "";
+    const bytes = new Uint8Array(4);
+    (window.crypto || globalThis.crypto)?.getRandomValues?.(bytes);
+    for (let i = 0; i < 4; i += 1) {
+      code += alphabet[(bytes[i] || Math.floor(Math.random() * 256)) % alphabet.length];
+    }
+    return `FM-${code}-${Date.now().toString().slice(-4)}`;
   }
 
   function generatedTemporaryPassword() {
-    return `Fm${Math.random().toString(36).slice(2, 7)}${Math.floor(10 + Math.random() * 90)}!`;
+    const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const bytes = new Uint8Array(9);
+    (window.crypto || globalThis.crypto)?.getRandomValues?.(bytes);
+    let body = "";
+    for (let i = 0; i < 9; i += 1) {
+      body += chars[(bytes[i] || Math.floor(Math.random() * 256)) % chars.length];
+    }
+    return `Fm${body}!`;
   }
 
   function selectedOwnerShop() {
@@ -2718,13 +2733,23 @@
         ${renderShopRegistrationForm()}
       `;
     } else if (ownerTab === "team") {
+      const credsBanner = lastCreatedBarberInvite
+        ? `<div class="salon-note" style="margin-bottom:14px">
+            <div>
+              <strong>Barber login ready for ${escapeHtml(lastCreatedBarberInvite.name)}</strong><br>
+              <span>Employee ID: <code>${escapeHtml(lastCreatedBarberInvite.employeeId)}</code> · Email: <code>${escapeHtml(lastCreatedBarberInvite.email)}</code> · Password: <code>${escapeHtml(lastCreatedBarberInvite.temporaryPassword)}</code></span>
+            </div>
+            <button class="button-primary" type="button" data-copy-barber-creds>Copy login</button>
+          </div>`
+        : "";
       tabHtml = `
+        ${credsBanner}
         <div class="section-heading"><div><h2>Add barber to ${shop ? escapeHtml(shop.name) : "your shop"}</h2><p>Generates an employee ID &amp; temporary password and emails them to the barber's personal Gmail.</p></div><span class="tier-chip">${emailConfigured ? "Gmail SMTP: Connected" : "Gmail SMTP: Preview (.env needed)"}</span></div>
         <form class="panel management-form" id="staff-form">
           <div class="field"><label>Barber name</label><input name="name" required minlength="2" /></div>
           <div class="field"><label>Personal email</label><input name="email" type="email" required /></div>
           <div class="field"><label>Employee ID</label><div class="password-control"><input name="employeeId" value="${escapeHtml(generatedEmployeeId())}" readonly required /><button class="password-toggle" data-generate-staff type="button">Regenerate</button></div></div>
-          <div class="field"><label>Temporary password</label><input name="password" value="${escapeHtml(generatedTemporaryPassword())}" readonly required /></div>
+          <div class="field"><label>Temporary password (10+ chars)</label><input name="password" minlength="10" maxlength="100" value="${escapeHtml(generatedTemporaryPassword())}" required /></div>
           <div class="field"><label>Specialization</label><input name="specialty" required placeholder="Skin fades, beard design" /></div>
           <div class="field"><label>Tier</label><select name="tier"><option value="intern">Intern</option><option value="regular">Regular</option><option value="specialist">Specialist</option></select></div>
           <div class="field"><label>Gender (optional)</label><select name="gender"><option value="">Prefer not to say</option><option value="female">Woman</option><option value="male">Man</option><option value="nonbinary">Non-binary</option></select></div>
@@ -2756,7 +2781,8 @@
                       <div class="field"><label>Commission ₹</label><input name="commission" type="number" min="0" value="${Number(barber.commission)}" required /></div>
                       <div class="field"><label>Break start</label><input name="breakStart" type="time" value="${escapeHtml(barber.breakStart || "")}" /></div>
                       <div class="field"><label>Break end</label><input name="breakEnd" type="time" value="${escapeHtml(barber.breakEnd || "")}" /></div>
-                      <div class="field full"><label>Photo URL</label><input name="photo" type="text" value="${escapeHtml(barber.photo || "")}" /></div>
+                      <div class="field"><label>Reset password (optional, 10+ chars)</label><input name="newPassword" type="text" minlength="10" maxlength="100" placeholder="Leave blank to keep current" /></div>
+                      <div class="field"><label>Photo URL</label><input name="photo" type="text" value="${escapeHtml(barber.photo || "")}" /></div>
                       <button class="button-primary full" type="submit">Save barber</button>
                     </form>
                   </details>
@@ -3788,13 +3814,15 @@
       error.classList.add("show");
       return;
     }
-    if (loginRole !== "barber" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
-      error.textContent = "Enter a valid email address.";
+    const isOwnerSignup = loginRole === "owner" && authMode === "owner-signup";
+    const isCustomerSignup = loginRole === "customer" && authMode === "signup";
+    const looksLikeBarberId = !isOwnerSignup && !isCustomerSignup && /^FM-[A-Z0-9-]+$/i.test(identifier);
+    const effectiveLoginRole = looksLikeBarberId ? "barber" : loginRole;
+    if (effectiveLoginRole !== "barber" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+      error.textContent = "Enter a valid email address (or select Barber team login in ⋯ for Employee ID).";
       error.classList.add("show");
       return;
     }
-    const isOwnerSignup = loginRole === "owner" && authMode === "owner-signup";
-    const isCustomerSignup = loginRole === "customer" && authMode === "signup";
     const body = isOwnerSignup
       ? {
           role: "owner",
@@ -3814,7 +3842,7 @@
             location: document.getElementById("signup-location").value,
             state: document.getElementById("signup-state").value,
           }
-        : { role: loginRole, identifier, password };
+        : { role: effectiveLoginRole, identifier, password };
     try {
       const result = await apiRequest(
         isOwnerSignup || isCustomerSignup ? "/api/auth/signup" : "/api/auth/login",
@@ -4072,6 +4100,13 @@
       const pin = copyPinBtn.dataset.copyPin;
       navigator.clipboard?.writeText(pin).catch(() => {});
       showToast(`Check-in PIN ${pin} copied!`);
+      return;
+    }
+
+    if (event.target.closest("[data-copy-barber-creds]") && lastCreatedBarberInvite) {
+      const text = `Fade Masters Barber Login\nEmployee ID: ${lastCreatedBarberInvite.employeeId}\nEmail: ${lastCreatedBarberInvite.email}\nPassword: ${lastCreatedBarberInvite.temporaryPassword}`;
+      navigator.clipboard?.writeText(text).catch(() => {});
+      showToast(`Copied login for ${lastCreatedBarberInvite.employeeId}!`);
       return;
     }
 
@@ -5179,6 +5214,12 @@
         });
         applyBootstrap(result);
         invitePasswords.set(result.barber.id, result.invite.temporaryPassword);
+        lastCreatedBarberInvite = {
+          name: result.barber.name,
+          employeeId: result.barber.employeeId,
+          email: result.barber.email,
+          temporaryPassword: result.invite.temporaryPassword,
+        };
         render();
         showToast(
           result.invite?.delivery === "sent"
@@ -5196,23 +5237,38 @@
       event.preventDefault();
       const barberId = editBarber.dataset.editBarberForm;
       const data = new FormData(form);
+      const newPassword = String(data.get("newPassword") || "").trim();
       try {
-        applyBootstrap(
-          await apiRequest(`/api/barbers/${encodeURIComponent(barberId)}`, {
-            method: "PATCH",
-            body: {
-              specialty: String(data.get("specialty")).trim(),
-              tier: String(data.get("tier")),
-              base: Number(data.get("base")),
-              commission: Number(data.get("commission")),
-              breakStart: String(data.get("breakStart") || ""),
-              breakEnd: String(data.get("breakEnd") || ""),
-              photo: safeImageUrl(data.get("photo")),
-            },
-          }),
-        );
+        const res = await apiRequest(`/api/barbers/${encodeURIComponent(barberId)}`, {
+          method: "PATCH",
+          body: {
+            name: String(data.get("name") || "").trim(),
+            specialty: String(data.get("specialty")).trim(),
+            tier: String(data.get("tier")),
+            gender: String(data.get("gender") || ""),
+            base: Number(data.get("base")),
+            commission: Number(data.get("commission")),
+            breakStart: String(data.get("breakStart") || ""),
+            breakEnd: String(data.get("breakEnd") || ""),
+            photo: safeImageUrl(data.get("photo")),
+            ...(newPassword ? { newPassword } : {}),
+          },
+        });
+        applyBootstrap(res);
+        if (newPassword) {
+          const updated = (res.state?.barbers || []).find((b) => b.id === barberId);
+          if (updated) {
+            invitePasswords.set(updated.id, newPassword);
+            lastCreatedBarberInvite = {
+              name: updated.name,
+              employeeId: updated.employeeId,
+              email: updated.email,
+              temporaryPassword: newPassword,
+            };
+          }
+        }
         render();
-        showToast("Barber details updated.");
+        showToast(newPassword ? "Barber details & password updated." : "Barber details updated.");
       } catch (err) {
         showToast(err.message);
       }

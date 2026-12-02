@@ -1617,6 +1617,105 @@ test("Pan-India 12-language pack serves cleanly and Wedding Squad group booking 
   assert.equal(receiptRes.receipt.groupLabel, "Dulha / Groom Squad");
 });
 
+test("barber ID login handles wrong-role hints without lockouts and owner password reset unlocks & updates login", async () => {
+  const ownerRes = await request("/api/auth/login", {
+    method: "POST",
+    body: {
+      role: "owner",
+      identifier: "owner@test.example",
+      password: "OwnerPass123!",
+    },
+  });
+  assert.equal(ownerRes.status, 200);
+  const oCookie = sessionCookie(ownerRes);
+
+  const created = await json(
+    await request("/api/shops/shop-rz-studio/barbers", {
+      method: "POST",
+      cookie: oCookie,
+      body: {
+        name: "Dev Barber",
+        email: "devbarber@example.in",
+        employeeId: "FM-DEV-8899",
+        password: "BarberInitialPass12!",
+        gender: "male",
+        specialty: "Precision Fades",
+        tier: "regular",
+      },
+    }),
+  );
+  assert.equal(created.barber.employeeId, "FM-DEV-8899");
+
+  // Typing FM-... on Owner role gives 400 hint and never triggers 429 lockout even after 9 tries
+  for (let i = 0; i < 9; i += 1) {
+    const wrongRole = await request("/api/auth/login", {
+      method: "POST",
+      body: {
+        role: "owner",
+        identifier: "FM-DEV-8899",
+        password: "BarberInitialPass12!",
+      },
+    });
+    assert.equal(wrongRole.status, 400);
+  }
+
+  // Case-insensitive Employee ID sign-in succeeds cleanly on Barber role
+  const okLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: {
+      role: "barber",
+      identifier: "fm-dev-8899",
+      password: "BarberInitialPass12!",
+    },
+  });
+  assert.equal(okLogin.status, 200);
+  assert.equal((await json(okLogin)).user.role, "barber");
+
+  // Trigger lockout (8 wrong passwords) then verify owner reset unlocks & rotates password cleanly
+  for (let i = 0; i < 8; i += 1) {
+    await request("/api/auth/login", {
+      method: "POST",
+      body: {
+        role: "barber",
+        identifier: "FM-DEV-8899",
+        password: "WrongBarberPassword!",
+      },
+    });
+  }
+  const lockedRes = await request("/api/auth/login", {
+    method: "POST",
+    body: {
+      role: "barber",
+      identifier: "FM-DEV-8899",
+      password: "BarberInitialPass12!",
+    },
+  });
+  assert.equal(lockedRes.status, 429);
+
+  const patchRes = await request(`/api/barbers/${encodeURIComponent(created.barber.id)}`, {
+    method: "PATCH",
+    cookie: oCookie,
+    body: {
+      name: "Dev Master Barber",
+      specialty: "Skin Fades",
+      tier: "specialist",
+      newPassword: "NewBarberResetPass123!",
+    },
+  });
+  assert.equal(patchRes.status, 200);
+
+  const unlockedLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: {
+      role: "barber",
+      identifier: "FM-DEV-8899",
+      password: "NewBarberResetPass123!",
+    },
+  });
+  assert.equal(unlockedLogin.status, 200);
+  assert.equal((await json(unlockedLogin)).user.name, "Dev Master Barber");
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);
