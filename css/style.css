@@ -250,18 +250,26 @@ textarea:focus-visible {
 }
 .main {
   min-width: 0;
+  overflow-x: clip;
   padding: 0 38px 48px;
+}
+body.modal-open {
+  overflow: hidden;
 }
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  min-height: 75px;
+  gap: 8px 12px;
+  min-height: 70px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
 .breadcrumbs {
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 .breadcrumbs strong {
   color: var(--ink);
@@ -269,8 +277,22 @@ textarea:focus-visible {
 }
 .top-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 11px;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.top-actions button,
+.top-actions .session-chip,
+.top-actions .live-dot-pill,
+.top-actions .cmdk-trigger {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@media (max-width: 1180px) {
+  .cmdk-trigger span {
+    display: none;
+  }
 }
 .role-switch {
   display: flex;
@@ -308,6 +330,7 @@ textarea:focus-visible {
   height: 16px;
 }
 .content {
+  min-width: 0;
   width: min(100%, 1170px);
   margin: 0 auto;
 }
@@ -415,10 +438,16 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   color: #81847b;
   font-size: 11px;
 }
+.stat-top span {
+  min-width: 0;
+  line-height: 1.3;
+}
 .stat-icon {
+  flex: 0 0 29px;
   display: grid;
   width: 29px;
   height: 29px;
@@ -478,6 +507,8 @@ h1 {
   align-items: start;
 }
 .panel {
+  min-width: 0;
+  max-width: 100%;
   border: 1px solid var(--line);
   border-radius: 15px;
   background: var(--paper);
@@ -487,8 +518,9 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 16px 19px;
-  border-bottom: 1px solid #efeee8;
+  border-bottom: 1px solid var(--line);
 }
 .panel-heading strong {
   font-size: 12px;
@@ -502,9 +534,10 @@ h1 {
 }
 .appointment {
   display: grid;
-  grid-template-columns: 54px minmax(0, 1fr) auto;
-  gap: 13px;
-  align-items: center;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  column-gap: 14px;
+  row-gap: 10px;
+  align-items: start;
   padding: 16px 0;
   border-bottom: 1px solid #f0efe9;
 }
@@ -594,20 +627,36 @@ h1 {
   font-size: 9px;
 }
 .appointment-side {
-  display: grid;
-  justify-items: end;
-  gap: 9px;
+  display: contents;
 }
 .appointment-price {
-  font-size: 12px;
-  font-weight: 650;
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .appointment-actions {
+  grid-column: 2 / -1;
+  grid-row: 2;
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
   max-width: 100%;
+}
+.appointment-actions .button-primary,
+.appointment-actions .button-secondary,
+.appointment-actions .button-quiet,
+.appointment-actions .button-danger {
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 .empty-state {
   padding: 34px 14px;
@@ -1030,9 +1079,10 @@ h1 {
 }
 .barber-appointment {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) minmax(110px, auto);
-  gap: 14px;
-  align-items: center;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  column-gap: 14px;
+  row-gap: 10px;
+  align-items: start;
   padding: 15px 0;
   border-bottom: 1px solid #efeee8;
 }
@@ -1347,11 +1397,14 @@ h1 {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 12px;
+  gap: 8px 10px;
 }
 .login-card .brand-row .login-brand {
-  flex: 1 1 auto;
-  min-width: 170px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.login-brand-name {
+  white-space: nowrap;
 }
 .role-menu {
   position: relative;
@@ -2012,11 +2065,34 @@ h1 {
   color: #8d9189;
   font-size: 9px;
 }
-.auth-mode-switch {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+.auth-mode-switch,
+.login-owner-switch.visible {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
   margin: 12px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.auth-mode-switch .text-button,
+.login-owner-switch .text-button {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.auth-mode-switch .text-button.active,
+.login-owner-switch .text-button.active {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
 }
 .text-button {
   padding: 4px 0;
@@ -2127,6 +2203,8 @@ h1 {
 .service-art {
   position: relative;
   isolation: isolate;
+  overflow: hidden;
+  border-radius: 10px;
   background:
     radial-gradient(
       circle at 50% 30%,
@@ -2152,10 +2230,15 @@ h1 {
 .service-art .eyebrow {
   position: absolute;
   z-index: 1;
-  right: 9px;
+  right: 8px;
   bottom: 8px;
-  color: rgba(255, 255, 255, 0.82);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(11, 13, 17, 0.72);
+  color: rgba(255, 255, 255, 0.94);
   font-size: 8px;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 .service-art[data-category="Beard"] {
   background:
@@ -2411,12 +2494,9 @@ h1 {
 }
 .login-owner-switch {
   display: none;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 12px 0 0;
 }
 .login-owner-switch.visible {
-  display: flex;
+  display: grid;
 }
 .barber-row {
   flex-wrap: wrap;
@@ -2674,13 +2754,7 @@ button:active {
     gap: 10px;
   }
   .barber-appointment .appointment-side {
-    grid-column: 2;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    justify-items: start;
-    justify-content: space-between;
-    max-width: 100%;
+    display: contents;
   }
   .salary-table th,
   .salary-table td {
@@ -2785,24 +2859,18 @@ button:active {
     font-size: 23px;
   }
   .appointment {
-    grid-template-columns: 44px minmax(0, 1fr);
-    gap: 10px;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    column-gap: 10px;
   }
   .date-tile {
     width: 43px;
     height: 48px;
   }
   .appointment-side {
-    grid-column: 2;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    justify-items: start;
-    justify-content: space-between;
-    width: 100%;
-    max-width: 100%;
+    display: contents;
   }
   .appointment-actions {
+    grid-column: 1 / -1;
     margin-left: 0;
     justify-content: flex-start;
     width: 100%;
@@ -2908,7 +2976,11 @@ button:active {
   gap: 8px;
   overflow-x: auto;
   padding: 14px 2px 6px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.cat-pills::-webkit-scrollbar,
+.cat-story-rail::-webkit-scrollbar {
+  display: none;
 }
 .cat-pill {
   flex: 0 0 auto;
@@ -3300,7 +3372,7 @@ button:active {
 }
 .pin-input {
   width: 58px;
-  min-height: 32px;
+  min-height: 34px;
   padding: 4px 6px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -3766,7 +3838,7 @@ button:active {
   gap: 10px;
   overflow-x: auto;
   padding: 16px 2px 8px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 .cat-story {
   flex: 0 0 auto;
@@ -4139,10 +4211,22 @@ button:active {
     font-size: 10px;
   }
   .main {
-    padding-bottom: 92px;
+    padding-bottom: 96px;
+  }
+  .breadcrumbs {
+    display: none;
+  }
+  .toast {
+    right: 12px;
+    bottom: 82px;
+    left: 12px;
+    max-width: none;
+    text-align: center;
   }
   .cart-bar {
-    bottom: 76px;
+    bottom: 78px;
+    right: 12px;
+    left: 12px;
   }
   .mobile-bottom-nav {
     position: fixed;
@@ -4150,14 +4234,16 @@ button:active {
     bottom: 0;
     left: 0;
     z-index: 25;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: flex;
+    justify-content: space-around;
+    gap: 4px;
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(16px);
   }
   .mobile-nav-btn {
+    flex: 1 1 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -4201,7 +4287,8 @@ html[data-theme="dark"] {
   --card-shadow: 0 12px 34px -10px rgba(0, 0, 0, 0.65);
   --card-glow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
-html[data-theme="dark"] body {
+html[data-theme="dark"] body,
+html[data-theme="dark"] .login-shell {
   background:
     radial-gradient(ellipse at 15% 0%, rgba(232, 198, 104, 0.08), transparent 45%),
     #0b0d11;
@@ -4287,14 +4374,124 @@ html[data-theme="dark"] .checkout-bill {
   border-color: var(--line);
 }
 html[data-theme="dark"] .cat-story.active,
-html[data-theme="dark"] .segment-pill.active {
+html[data-theme="dark"] .segment-pill.active,
+html[data-theme="dark"] .cat-pill.active,
+html[data-theme="dark"] .filter-chip.active,
+html[data-theme="dark"] .filter-button.active,
+html[data-theme="dark"] .role-button.active {
   background: #e8c668;
   color: #111827;
+  border-color: #e8c668;
+  font-weight: 700;
+}
+html[data-theme="dark"] .filter-tabs {
+  background: var(--surface-soft);
+  border-color: var(--line);
+}
+html[data-theme="dark"] .button-secondary:hover {
+  background: #272d3d;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.24);
 }
 html[data-theme="dark"] .button-quiet {
-  background: rgba(232, 198, 104, 0.15);
+  background: rgba(232, 198, 104, 0.16);
   color: #f4d67c;
-  border-color: rgba(232, 198, 104, 0.3);
+  border-color: rgba(232, 198, 104, 0.34);
+}
+html[data-theme="dark"] .button-quiet:hover {
+  background: rgba(232, 198, 104, 0.28);
+  color: #ffe89e;
+}
+html[data-theme="dark"] .button-danger {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.36);
+}
+html[data-theme="dark"] .button-danger:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fecaca;
+}
+html[data-theme="dark"] .pin-input {
+  background: var(--surface-soft);
+  color: var(--ink);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+html[data-theme="dark"] .pin-copy-btn {
+  background: #252b3b;
+  color: #f4d67c;
+  border-color: rgba(232, 198, 104, 0.38);
+}
+html[data-theme="dark"] .stat-icon,
+html[data-theme="dark"] .customer-initial {
+  background: rgba(232, 198, 104, 0.14);
+  color: #f4d67c;
+  border: 1px solid rgba(232, 198, 104, 0.28);
+}
+html[data-theme="dark"] .gender-chip,
+html[data-theme="dark"] .audience-badge {
+  background: rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+}
+html[data-theme="dark"] .stepper-step {
+  color: #64748b;
+}
+html[data-theme="dark"] .stepper-step.done {
+  color: #86efac;
+}
+html[data-theme="dark"] .stepper-step.done i {
+  background: #22c55e;
+}
+html[data-theme="dark"] .stepper-step.active {
+  color: #f8fafc;
+}
+html[data-theme="dark"] .status-pending {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+html[data-theme="dark"] .status-confirmed {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+html[data-theme="dark"] .status-cancelled {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+html[data-theme="dark"] .status-in_progress {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+}
+html[data-theme="dark"] .status-completed {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .auth-mode-switch,
+html[data-theme="dark"] .login-owner-switch.visible {
+  background: #0f1219;
+  border-color: var(--line);
+}
+html[data-theme="dark"] .auth-mode-switch .text-button,
+html[data-theme="dark"] .login-owner-switch .text-button {
+  color: var(--muted);
+}
+html[data-theme="dark"] .auth-mode-switch .text-button.active,
+html[data-theme="dark"] .login-owner-switch .text-button.active {
+  background: #232836;
+  color: #f4d67c;
+}
+html[data-theme="dark"] .qr-poster-card {
+  background: #14171f;
+  border-color: rgba(232, 198, 104, 0.28);
+}
+html[data-theme="dark"] .qr-poster-code {
+  background: rgba(232, 198, 104, 0.18);
+  color: #f4d67c;
+  border: 1px solid rgba(232, 198, 104, 0.4);
+}
+html[data-theme="dark"] .appointment,
+html[data-theme="dark"] .barber-appointment,
+html[data-theme="dark"] .review-row {
+  border-bottom-color: var(--line);
 }
 html[data-theme="dark"] .session-chip {
   color: #f4d67c;
@@ -4758,6 +4955,10 @@ html[data-theme="dark"] .claim-note {
   font-size: 11px;
   font-weight: 700;
   backdrop-filter: blur(6px);
+}
+.shop-card-media:has(.offer-ribbon) .dir-distance-pill {
+  left: auto;
+  right: 10px;
 }
 .topbar-location-pill {
   display: inline-flex;
@@ -5307,19 +5508,31 @@ html[data-theme="dark"] .speed-badge.is-detail {
 .qr-poster-code {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   padding: 8px 16px;
   border-radius: 12px;
   background: rgba(201, 162, 39, 0.14);
   font-weight: 800;
-  font-size: 18px;
-  letter-spacing: 0.18em;
+  font-size: 17px;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
 }
 .arrival-eta-row {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 6px;
+  margin-top: 0;
+}
+@media (max-width: 480px) {
+  .qr-poster-code {
+    font-size: 14px;
+    letter-spacing: 0.1em;
+    padding: 8px 12px;
+  }
+  .qr-poster-sheet .modal-actions {
+    flex-wrap: wrap;
+  }
 }
 @media (max-width: 720px) {
   .topbar {

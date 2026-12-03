@@ -687,6 +687,9 @@
       "Delhi NCR": "Delhi", Mumbai: "Maharashtra", Bengaluru: "Karnataka",
       Chennai: "Tamil Nadu", Hyderabad: "Telangana", Pune: "Maharashtra",
     }[city] || "Delhi");
+  document.getElementById("signup-state").value = regionForCity(
+    document.getElementById("signup-location").value,
+  );
 
   const isOwner = () => currentUser === "owner" || currentUser === "admin";
   const currentRoleLabel = () =>
@@ -889,7 +892,7 @@
       cmdkModal.hidden &&
       bookingCart.shopId &&
       bookingCart.serviceIds.length > 0 &&
-      (currentView === "shops" || currentView === "services");
+      (currentView === "services" || (currentView === "shops" && selectedShopDetailId));
     bar.hidden = !active;
     if (!active) return;
     const shop = shopFor(bookingCart.shopId);
@@ -977,6 +980,7 @@
     if (showAuth) {
       updateCartBar();
       window.FM_I18N?.applyDomTranslations();
+      syncAuthCopyForRole(loginRole);
       return;
     }
     const browseMode = !signedIn || currentUser === "customer";
@@ -3680,6 +3684,39 @@
     }
   }
 
+  function syncAuthCopyForRole(role = loginRole) {
+    const roleCopy = {
+      customer: ["Find your next great salon.", "Sign in or create a customer account to book salons across India."],
+      barber: ["Welcome back to the chair.", "Sign in with the employee ID or email assigned by your shop owner."],
+      owner: ["Bring your shop to Fade Masters.", "Create an owner account or sign in to manage shops, orders & staff."],
+    }[role] || ["Find your next great salon.", "Sign in or create a customer account to book salons across India."];
+    const ownerCreating = authMode === "owner-signup" && role === "owner";
+    const creating = authMode === "signup" || ownerCreating;
+    if (role !== "customer") {
+      document.getElementById("login-title").textContent = roleCopy[0];
+      document.getElementById("login-intro").textContent = roleCopy[1];
+    }
+    const authHint = document.getElementById("customer-auth-hint");
+    if (authHint) {
+      authHint.textContent =
+        role === "customer"
+          ? "Customer accounts only"
+          : role === "barber"
+            ? "Barber team sign in"
+            : "Shop owner sign in";
+    }
+    const submitBtn = document.querySelector("#login-form button[type=submit]");
+    if (submitBtn) {
+      submitBtn.textContent = ownerCreating
+        ? "Create owner account"
+        : creating
+          ? "Create customer account"
+          : role === "customer"
+            ? tr("auth.continueCustomer", "Continue as customer")
+            : `Sign in as ${role === "owner" ? "shop owner" : role}`;
+    }
+  }
+
   function selectLoginRole(role) {
     loginRole = role;
     const customer = role === "customer";
@@ -3693,21 +3730,13 @@
     document.querySelectorAll("[data-login-role]").forEach((btn) =>
       btn.classList.toggle("active", btn.dataset.loginRole === role),
     );
-    const roleCopy = {
-      customer: ["Find your next great salon.", "Sign in or create a customer account to book salons across India."],
-      barber: ["Welcome back to the chair.", "Sign in with the employee ID or email assigned by your shop owner."],
-      owner: ["Bring your shop to Fade Masters.", "Create an owner account or sign in to manage shops, orders & staff."],
-    }[role];
-    document.getElementById("login-title").textContent = roleCopy[0];
-    document.getElementById("login-intro").textContent = roleCopy[1];
     document.getElementById("auth-mode-switch").hidden = !customer;
     document.getElementById("login-owner-switch").classList.toggle("visible", role === "owner");
     document.getElementById("owner-name-field").hidden = true;
     setAuthMode("signin");
-    const authHint = document.getElementById("customer-auth-hint");
-    if (authHint) authHint.textContent = customer ? "Customer accounts only" : "";
+    syncAuthCopyForRole(role);
     document.getElementById("login-identity-label").textContent =
-      role === "barber" ? "Employee ID or personal email" : "Email";
+      role === "barber" ? "Employee ID or personal email" : tr("auth.email", "Email");
     document.getElementById("login-email").placeholder =
       role === "barber" ? "FM-AB12-3456 or barber@example.in" : "you@example.in";
   }
@@ -4136,6 +4165,7 @@
         } catch {}
       }
       render();
+      window.scrollTo({ top: 0, behavior: "auto" });
       if (currentUser === "customer") await processPendingArrivalScan();
     } catch (requestError) {
       error.textContent = requestError.message;
@@ -5901,6 +5931,14 @@
       render();
     }
   }
+
+  const syncModalBodyLock = () => {
+    document.body.classList.toggle("modal-open", !modal.hidden || !secondaryModal.hidden || !cmdkModal.hidden);
+  };
+  [modal, secondaryModal, cmdkModal].forEach((el) => {
+    if (!el || typeof MutationObserver === "undefined") return;
+    new MutationObserver(syncModalBodyLock).observe(el, { attributes: true, attributeFilter: ["hidden"] });
+  });
 
   document.getElementById("cmdk-button").addEventListener("click", openCmdk);
   cmdkInput.addEventListener("input", () => renderCmdk(cmdkInput.value));
