@@ -2275,7 +2275,7 @@ async function testCreateBarber(ownerCookie, shopId, name, email, password, opts
       employeeId,
       password,
       specialty: "Skin Fades",
-      gender: opts.gender || "male",
+      gender: opts.gender !== undefined ? opts.gender : "male",
       tier: opts.tier || "regular",
       base: 18000,
       commission: 3000,
@@ -2593,6 +2593,45 @@ test("25. Custom Cut uploaded photo -> Barber quotes price -> Customer accepts O
   assert.equal(declinedAppt.customPriceStatus, "declined");
   const freedSlots = (await json(await request(`/api/shops/shop-custom-cut/slots?barberId=${barber.id}&date=${bookDate}&duration=45`, { cookie: cCookie }))).slots;
   assert.ok(freedSlots.includes(slot2), "Slot must reopen after customer declines quote");
+});
+
+test("26. Random new customers with barber preference or 'unspecified' gender can book shops cleanly", async () => {
+  clearRateLimits();
+  const { cookie: oCookie, body: oBoot } = await testSignup("owner", "Ganesh Owner", "ganesh.owner@test.example", "StrongPass1!");
+  await testCreateShop(oCookie, oBoot, "shop-ganesh-fix", "ganesh sallon");
+  // Barber created without specifying gender (default in Owner Console)
+  const barber = await testCreateBarber(oCookie, "shop-ganesh-fix", "Suresh Hair", "suresh.ganesh@test.example", "BarberPass1!", { gender: "" });
+
+  // Random user 1: male with strict preferredBarberGender="male"
+  const { cookie: custPrefCookie } = await testSignup("customer", "Random One", "rand1@test.example", "CustomerPass1!", {
+    gender: "male",
+    preferredBarberGender: "male",
+    location: "West Bengal",
+  });
+  // Random user 2: gender="unspecified" ("Prefer not to say")
+  const { cookie: custUnspecCookie } = await testSignup("customer", "Random Two", "rand2@test.example", "CustomerPass1!", {
+    gender: "unspecified",
+    preferredBarberGender: "female",
+    location: "West Bengal",
+  });
+
+  const bookDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const slots = (await json(await request(`/api/shops/shop-ganesh-fix/slots?barberId=${barber.id}&date=${bookDate}&duration=45`, { cookie: custPrefCookie }))).slots;
+  assert.ok(slots.length >= 2);
+
+  const b1 = await request("/api/bookings", {
+    method: "POST",
+    cookie: custPrefCookie,
+    body: { shopId: "shop-ganesh-fix", barberId: barber.id, serviceIds: ["beardshape"], date: bookDate, time: slots[0], paymentMethod: "at_salon" },
+  });
+  assert.equal(b1.status, 201, "Customer with barber preference should NOT be blocked when shop barber gender is unshared");
+
+  const b2 = await request("/api/bookings", {
+    method: "POST",
+    cookie: custUnspecCookie,
+    body: { shopId: "shop-ganesh-fix", barberId: barber.id, serviceIds: ["haircut"], date: bookDate, time: slots[1], paymentMethod: "at_salon" },
+  });
+  assert.equal(b2.status, 201, "Customer with 'unspecified' gender should be able to book active salon services");
 });
 
 after(async () => {

@@ -638,20 +638,20 @@
   };
 
   const activeBrowseGender = () => {
-    if (currentUser === "customer" && ["male", "female", "nonbinary"].includes(state.customer.gender)) {
+    if (currentUser === "customer" && ["male", "female", "nonbinary", "unspecified"].includes(state.customer.gender)) {
       return state.customer.gender;
     }
     return activeSegment === "male" || activeSegment === "female" ? activeSegment : "all";
   };
 
   const servicesForGender = (list, gender = activeBrowseGender()) => {
-    if (gender === "all" || gender === "nonbinary") return list;
+    if (gender === "all" || gender === "nonbinary" || gender === "unspecified") return list;
     if (gender === "male" || gender === "female") {
       return list.filter(
         (service) => serviceAudience(service) === gender || serviceAudience(service) === "all",
       );
     }
-    return [];
+    return list;
   };
 
   const servicesForCustomer = (shop) => servicesForGender(servicesForShop(shop));
@@ -661,7 +661,7 @@
       ? "women's"
       : g === "male"
         ? "men's"
-        : g === "nonbinary" || g === "all"
+        : g === "nonbinary" || g === "unspecified" || g === "all"
           ? "men's & women's"
           : "";
   };
@@ -697,7 +697,10 @@
 
   const barbersForShop = (shop, gender = state.customer.preferredBarberGender || "any") => {
     const team = shopBarberIds(shop).map(barberFor);
-    return gender === "any" ? team : team.filter((barber) => barber.gender === gender);
+    if (gender === "any") return team;
+    const matched = team.filter((barber) => barber.gender === gender);
+    // Never lock customers out when shop barbers don't specify a gender or none match strictly
+    return matched.length ? matched : team;
   };
 
   const shopForAppointment = (appointment) =>
@@ -1591,7 +1594,7 @@
     const query = shopSearch.trim().toLowerCase();
     const favSet = new Set(state.favorites || []);
     let results = customerShopListings().filter((shop) => {
-      if (!locationCoordinates && stateFilter !== "All India" && shop.region !== stateFilter)
+      if (!query && !locationCoordinates && stateFilter !== "All India" && shop.region !== stateFilter)
         return false;
       if (locationCoordinates && nearbyShopIds && !nearbyShopIds.has(shop.id)) return false;
       const svcs = servicesForCustomer(shop).map((s) => serviceFor(s.id, shop.id));
@@ -1660,7 +1663,7 @@
   }
 
   function customerShopDescription(shop) {
-    if (currentUser === "customer" && !["male", "female", "nonbinary"].includes(state.customer.gender)) {
+    if (currentUser === "customer" && !["male", "female", "nonbinary", "unspecified"].includes(state.customer.gender)) {
       return "Independent Fade Masters listing. Set your gender in profile to personalize menus and prices.";
     }
     const serviceNames = servicesForCustomer(shop).slice(0, 3).map((s) => s.name);
@@ -2623,9 +2626,16 @@
       ["any", "Any gender"], ["female", "Women barbers"],
       ["male", "Men barbers"], ["nonbinary", "Non-binary barbers"],
     ];
-    const genderNotice = currentUser === "customer" && !["male", "female", "nonbinary"].includes(state.customer.gender)
+    const genderNotice = currentUser === "customer" && !["male", "female", "nonbinary", "unspecified"].includes(state.customer.gender)
       ? `<div class="salon-note">Set your gender in profile to view matching services. <button class="section-link" type="button" data-edit-profile>Edit profile</button></div>`
       : "";
+    const prefGender = state.customer.preferredBarberGender || "any";
+    const prefFallbackNotice =
+      prefGender !== "any" &&
+      shopTeam.length > 0 &&
+      !shopTeam.some((b) => b.gender === prefGender)
+        ? `<div class="salon-note" style="margin-bottom:10px">Showing all active barbers at ${escapeHtml(shop.name)} (none tagged strictly for your saved barber preference).</div>`
+        : "";
     const guestSegmentBar = !currentUser
       ? `<div class="segment-switcher" style="margin:0 0 12px" role="group" aria-label="Filter menu by section">
           <button class="segment-pill ${activeSegment === "all" ? "active" : ""}" type="button" data-segment="all">All Services</button>
@@ -2737,6 +2747,7 @@
             </div>
           </div>
           ${genderNotice}
+          ${prefFallbackNotice}
           ${guestSegmentBar}
           <div class="services-grid">${serviceMenu}</div>
 
@@ -3888,7 +3899,7 @@
     if (groupSel && Number(preferredGuests) >= 3) {
       groupSel.value = "Dulha / Groom Squad";
     }
-    if (!["male", "female", "nonbinary"].includes(state.customer.gender)) {
+    if (!["male", "female", "nonbinary", "unspecified"].includes(state.customer.gender)) {
       showToast("Choose a gender in your profile before booking.");
       return;
     }

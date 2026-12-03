@@ -2399,6 +2399,7 @@ function audienceAllows(customer, service) {
   return (
     audience === "all" ||
     customer.gender === "nonbinary" ||
+    customer.gender === "unspecified" ||
     customer.gender === audience
   );
 }
@@ -3773,9 +3774,6 @@ function calculateBookingCheckout(customer, body) {
   if (!barber)
     throw new HttpError(400, "Choose an active barber assigned to this shop.");
   const customerProfile = userView(customer);
-  const preference = customerProfile.preferredBarberGender || "any";
-  if (preference !== "any" && preference !== barber.gender)
-    throw new HttpError(403, "Choose a barber matching your saved preference.");
 
   const rawServiceIds =
     Array.isArray(body.serviceIds) && body.serviceIds.length
