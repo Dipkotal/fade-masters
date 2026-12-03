@@ -924,6 +924,43 @@ ensureColumn("razorpay_orders", "booking_payload", "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn("appointments", "completed_at", "TEXT");
   ensureColumn("appointments", "actual_minutes", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("appointments", "no_show", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "is_walkin", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "walkin_name", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "walkin_phone", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "style_note", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "bumped_from_time", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "late_recovery_status", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "loyalty_points_awarded", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "loyalty_discount_used", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "happy_hour_discount", "INTEGER NOT NULL DEFAULT 0");
+
+  ensureColumn("shops", "happy_hour_enabled", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("shops", "happy_hour_discount", "INTEGER NOT NULL DEFAULT 20");
+  ensureColumn("shops", "happy_hour_days", "TEXT NOT NULL DEFAULT '[\"tue\",\"wed\",\"thu\"]'");
+  ensureColumn("shops", "happy_hour_start", "TEXT NOT NULL DEFAULT '12:00'");
+  ensureColumn("shops", "happy_hour_end", "TEXT NOT NULL DEFAULT '16:00'");
+
+  ensureColumn("users", "delay_buffer_minutes", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("users", "delay_buffer_date", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("users", "loyalty_points", "INTEGER NOT NULL DEFAULT 0");
+
+  ensureColumn("owner_settings", "billing_plan", "TEXT NOT NULL DEFAULT 'per_booking'");
+  ensureColumn("owner_settings", "credit_limit", "INTEGER NOT NULL DEFAULT 500");
+  ensureColumn("owner_settings", "pro_paid_until", "TEXT NOT NULL DEFAULT ''");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS commission_ledger (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      shop_id TEXT NOT NULL DEFAULT '',
+      appointment_id TEXT NOT NULL DEFAULT '',
+      entry_type TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ledger_owner ON commission_ledger(owner_id, created_at DESC);
+  `);
 })();
 
 const insertCatalog = db.prepare(`
@@ -1807,6 +1844,9 @@ function userView(row) {
     employeeId: row.employee_id,
     ownerId: row.owner_id,
     active: Boolean(row.active),
+    loyaltyPoints: Number(row.loyalty_points) || 0,
+    delayBufferMinutes:
+      row.delay_buffer_date === localTodayIso() ? Number(row.delay_buffer_minutes) || 0 : 0,
     ...profile,
   };
 }
@@ -2233,6 +2273,13 @@ function shopView(row) {
     reviews: ratingStats.reviews,
     isDemo: row.tag === "Sample studio",
     availability: shopAvailabilitySummary(row),
+    happyHour: {
+      enabled: Boolean(row.happy_hour_enabled),
+      discount: Number(row.happy_hour_discount) || 20,
+      days: parseJsonArray(row.happy_hour_days),
+      start: row.happy_hour_start || "12:00",
+      end: row.happy_hour_end || "16:00",
+    },
     services: serviceRows.map((service) => service.id),
     servicePrices: priceMap,
     barberIds: staff,
@@ -2279,7 +2326,7 @@ function appointmentRows(user) {
     rows = db
       .prepare(
         `
-      SELECT a.*, u.name AS customer_name, u.email AS customer_email,
+      SELECT a.*, u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
              r.id AS review_id, r.rating AS review_rating
       FROM appointments a
       JOIN users u ON u.id=a.customer_id
@@ -2292,7 +2339,7 @@ function appointmentRows(user) {
     rows = db
       .prepare(
         `
-      SELECT a.*, u.name AS customer_name, u.email AS customer_email,
+      SELECT a.*, u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
              r.id AS review_id, r.rating AS review_rating
       FROM appointments a
       JOIN users u ON u.id=a.customer_id
@@ -2305,7 +2352,7 @@ function appointmentRows(user) {
     rows = db
       .prepare(
         `
-      SELECT a.*, u.name AS customer_name, u.email AS customer_email,
+      SELECT a.*, u.name AS customer_name, u.email AS customer_email, u.phone AS customer_phone,
              r.id AS review_id, r.rating AS review_rating
       FROM appointments a
       JOIN users u ON u.id=a.customer_id
@@ -2318,6 +2365,19 @@ function appointmentRows(user) {
   }
   return rows.map((row) => {
     const serviceIds = parseJsonArray(row.services_json);
+    const displayCustomer =
+      row.is_walkin && row.walkin_name ? row.walkin_name : row.customer_name;
+    const displayPhone =
+      row.is_walkin && row.walkin_phone ? row.walkin_phone : row.customer_phone || "";
+    const custProfile = (() => {
+      try {
+        const custUser = db.prepare("SELECT profile_json FROM users WHERE id=?").get(row.customer_id);
+        return JSON.parse(custUser?.profile_json || "{}");
+      } catch {
+        return {};
+      }
+    })();
+    const lastStyleForBarber = custProfile?.styleNotes?.[row.barber_id]?.note || "";
     return {
       id: row.id,
       shopId: row.shop_id,
@@ -2327,8 +2387,9 @@ function appointmentRows(user) {
       guestCount: Number(row.guest_count) || 1,
       groupLabel: row.group_label || "",
       barberId: row.barber_id,
-      customer: row.customer_name,
-      email: row.customer_email,
+      customer: displayCustomer,
+      customerPhone: user.role === "barber" || user.role === "owner" ? displayPhone : "",
+      email: row.is_walkin ? "walkin@salon.local" : row.customer_email,
       date: row.date,
       time: row.time,
       status: row.status,
@@ -2355,6 +2416,14 @@ function appointmentRows(user) {
       completedAt: row.completed_at || "",
       actualMinutes: Number(row.actual_minutes) || 0,
       noShow: Boolean(row.no_show),
+      isWalkin: Boolean(row.is_walkin),
+      styleNote: row.style_note || "",
+      lastStyleNote: lastStyleForBarber,
+      bumpedFromTime: row.bumped_from_time || "",
+      lateRecoveryStatus: row.late_recovery_status || "",
+      loyaltyPointsAwarded: Number(row.loyalty_points_awarded) || 0,
+      loyaltyDiscountUsed: Number(row.loyalty_discount_used) || 0,
+      happyHourDiscount: Number(row.happy_hour_discount) || 0,
       queueInfo:
         user.role === "customer" && row.status === "confirmed"
           ? computeLiveQueueForAppointment(row)
@@ -2485,26 +2554,240 @@ function computeLiveQueueForAppointment(row) {
   let estimatedWaitMinutes = 0;
   let deltaMinutes = 0;
 
+  const barberRow = sqlUser.get(row.barber_id);
+  const barberBuffer =
+    barberRow && barberRow.delay_buffer_date === row.date
+      ? Math.max(0, Number(barberRow.delay_buffer_minutes) || 0)
+      : 0;
+
   if (inChair && inChair.checked_in_at) {
     const startMs = Date.parse(inChair.checked_in_at);
     const durMins = Math.max(15, Number(inChair.duration_minutes) || 30);
     const elapsedMins = Math.max(0, Math.round((Date.now() - startMs) / 60000));
     const remaining = Math.max(2, durMins - elapsedMins);
-    estimatedWaitMinutes = remaining;
+    estimatedWaitMinutes = remaining + barberBuffer;
     const scheduledEndMin = timeToMinutes(inChair.time) + durMins;
     const estFinishMin =
       new Date(startMs + durMins * 60000).getHours() * 60 +
       new Date(startMs + durMins * 60000).getMinutes();
     if (Number.isFinite(scheduledEndMin) && Number.isFinite(estFinishMin)) {
-      deltaMinutes = estFinishMin - scheduledEndMin;
+      deltaMinutes = estFinishMin - scheduledEndMin + barberBuffer;
     }
+  } else if (barberBuffer > 0) {
+    estimatedWaitMinutes = barberBuffer;
+    deltaMinutes = barberBuffer;
   }
   return {
     aheadCount: ahead.length,
     inChair: Boolean(inChair),
     estimatedWaitMinutes,
     deltaMinutes,
+    barberBufferMinutes: barberBuffer,
   };
+}
+
+function happyHourMatch(shopRow, date, time) {
+  if (!shopRow || !shopRow.happy_hour_enabled) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return null;
+  const days = parseJsonArray(shopRow.happy_hour_days).map((d) => String(d).toLowerCase().slice(0, 3));
+  const dayName = new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
+  if (days.length && !days.includes(dayName)) return null;
+  const start = shopRow.happy_hour_start || "12:00";
+  const end = shopRow.happy_hour_end || "16:00";
+  if (String(time) < start || String(time) >= end) return null;
+  const discount = Math.min(80, Math.max(5, Number(shopRow.happy_hour_discount) || 20));
+  return { discount, start, end };
+}
+
+function findNextQueueSlot(shopId, barberId, date, minStartMin = 540) {
+  const taken = new Set(
+    db
+      .prepare(
+        "SELECT time FROM appointments WHERE shop_id=? AND barber_id=? AND date=? AND status<>'cancelled'",
+      )
+      .all(shopId, barberId, date)
+      .map((r) => String(r.time)),
+  );
+  const start = Math.max(8 * 60, Math.ceil(minStartMin / 5) * 5);
+  for (let m = start; m <= 23 * 60 + 45; m += 5) {
+    const candidate = minutesToTime(m);
+    if (!taken.has(candidate)) return candidate;
+  }
+  return minutesToTime(Math.min(23 * 60 + 55, start));
+}
+
+function computeOwnerBilling(ownerId) {
+  if (!ownerId) return null;
+  const settings = db.prepare("SELECT * FROM owner_settings WHERE owner_id=?").get(ownerId) || {};
+  const today = localTodayIso();
+  const proPaidUntil = settings.pro_paid_until || "";
+  const billingPlan =
+    settings.billing_plan === "monthly_pro" && proPaidUntil >= today
+      ? "monthly_pro"
+      : "per_booking";
+  const rate = billingPlan === "monthly_pro" ? 0 : Math.min(5, Math.max(1, Number(settings.commission_rate) || 3));
+  const creditLimit = Math.max(100, Math.min(10000, Number(settings.credit_limit) || 500));
+  const ledger = db
+    .prepare("SELECT * FROM commission_ledger WHERE owner_id=? ORDER BY created_at DESC LIMIT 60")
+    .all(ownerId)
+    .map((entry) => ({
+      id: entry.id,
+      shopId: entry.shop_id,
+      appointmentId: entry.appointment_id,
+      entryType: entry.entry_type,
+      amount: Number(entry.amount) || 0,
+      note: entry.note,
+      createdAt: entry.created_at,
+    }));
+  let cashCommissionOwed = 0;
+  let onlinePayoutCredit = 0;
+  let settledAmount = 0;
+  let netBalanceDue = 0;
+  for (const row of ledger) {
+    if (row.entryType === "cash_fee") cashCommissionOwed += row.amount;
+    else if (row.entryType === "online_credit") onlinePayoutCredit += Math.abs(row.amount);
+    else if (row.entryType === "settlement") settledAmount += Math.abs(row.amount);
+    if (row.entryType !== "pro_subscription") netBalanceDue += row.amount;
+  }
+  const integrityRow = db
+    .prepare(
+      `
+      SELECT
+        SUM(CASE WHEN a.arrived_at IS NOT NULL OR a.checked_in_at IS NOT NULL THEN 1 ELSE 0 END) AS total_arrived,
+        SUM(CASE WHEN (a.arrived_at IS NOT NULL OR a.checked_in_at IS NOT NULL) AND a.status='cancelled' THEN 1 ELSE 0 END) AS post_arrival_cancelled
+      FROM appointments a JOIN shops s ON s.id=a.shop_id
+      WHERE s.owner_id=?
+    `,
+    )
+    .get(ownerId);
+  const totalArrived = Number(integrityRow?.total_arrived) || 0;
+  const postArrivalCancelled = Number(integrityRow?.post_arrival_cancelled) || 0;
+  const integrityRate = totalArrived
+    ? Math.max(0, Math.round(((totalArrived - postArrivalCancelled) / totalArrived) * 100))
+    : 100;
+  return {
+    billingPlan,
+    rate,
+    creditLimit,
+    proPaidUntil,
+    cashCommissionOwed,
+    onlinePayoutCredit,
+    settledAmount,
+    netBalanceDue,
+    payAtSalonPaused: billingPlan === "per_booking" && netBalanceDue > creditLimit,
+    integrityStats: {
+      totalArrived,
+      postArrivalCancelled,
+      integrityRate,
+      alert: postArrivalCancelled >= 2 && postArrivalCancelled / Math.max(1, totalArrived) >= 0.25,
+    },
+    ledger,
+  };
+}
+
+function recordCompletionEffects(appointment, shop) {
+  if (!appointment || !shop) return;
+  const billing = computeOwnerBilling(shop.owner_id);
+  if (billing && billing.billingPlan === "per_booking" && !appointment.membership_benefit) {
+    const existingLedger = db
+      .prepare(
+        "SELECT id FROM commission_ledger WHERE appointment_id=? AND entry_type IN ('cash_fee','online_credit')",
+      )
+      .get(appointment.id);
+    if (!existingLedger && Number(appointment.price) > 0) {
+      const fee = Math.max(1, Math.round((Number(appointment.price) * billing.rate) / 100));
+      if (appointment.payment_method === "razorpay" && appointment.payment_status === "recorded") {
+        const netCredit = Math.max(0, Number(appointment.price) - fee);
+        db.prepare(
+          "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
+        ).run(
+          randomId("led"),
+          shop.owner_id,
+          shop.id,
+          appointment.id,
+          "online_credit",
+          -netCredit,
+          `Online payout credit (₹${appointment.price} - ₹${fee} fee)`,
+          nowIso(),
+        );
+      } else {
+        db.prepare(
+          "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
+        ).run(
+          randomId("led"),
+          shop.owner_id,
+          shop.id,
+          appointment.id,
+          "cash_fee",
+          fee,
+          `Pay-at-shop ${billing.rate}% commission on ₹${appointment.price}`,
+          nowIso(),
+        );
+      }
+    }
+  }
+  if (
+    !appointment.is_walkin &&
+    !appointment.loyalty_points_awarded &&
+    (appointment.arrived_at || appointment.checked_in_at)
+  ) {
+    const pts = 20;
+    db.prepare("UPDATE users SET loyalty_points = COALESCE(loyalty_points, 0) + ? WHERE id=?").run(
+      pts,
+      appointment.customer_id,
+    );
+    db.prepare("UPDATE appointments SET loyalty_points_awarded=? WHERE id=?").run(
+      pts,
+      appointment.id,
+    );
+    pushNotification(appointment.customer_id, {
+      title: `Earned +${pts} Loyalty Points!`,
+      body: `Verified visit at ${shop.name} completed. Reach 100 points to save ₹50 on any booking.`,
+      kind: "loyalty",
+      bookingId: appointment.id,
+    });
+  }
+}
+
+function computeShopQueueInsights(shops) {
+  const today = localTodayIso();
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const dayName = now.toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
+  const activeToday = db
+    .prepare(
+      "SELECT shop_id, barber_id, time, duration_minutes, status, checked_in_at FROM appointments WHERE date=? AND status IN ('confirmed','in_progress') ORDER BY time ASC",
+    )
+    .all(today);
+  const insights = {};
+  for (const shop of shops) {
+    const closedDays = (shop.closedDays || []).map((d) => String(d).toLowerCase());
+    const openMin = timeToMinutes(shop.openTime || "09:00");
+    const closeMin = timeToMinutes(shop.closeTime || "20:30");
+    const openNow = !closedDays.includes(dayName) && nowMin >= openMin && nowMin < closeMin;
+    if (!openNow) {
+      insights[shop.id] = { status: "closed", waitMinutes: null, label: "Closed now" };
+      continue;
+    }
+    const shopAppts = activeToday.filter((a) => a.shop_id === shop.id);
+    const busyBarberIds = new Set(shopAppts.filter((a) => a.status === "in_progress").map((a) => a.barber_id));
+    const totalBarbers = (shop.barberIds || []).length;
+    if (totalBarbers > 0 && busyBarberIds.size < totalBarbers) {
+      const nextUpcoming = shopAppts.find((a) => a.status === "confirmed" && Math.abs(timeToMinutes(a.time) - nowMin) <= 10);
+      if (!nextUpcoming) {
+        insights[shop.id] = { status: "free_now", waitMinutes: 0, label: "Chair free now" };
+        continue;
+      }
+    }
+    const inChair = shopAppts.find((a) => a.status === "in_progress");
+    let waitMins = 15;
+    if (inChair?.checked_in_at) {
+      const elapsed = Math.max(0, Math.round((Date.now() - Date.parse(inChair.checked_in_at)) / 60000));
+      waitMins = Math.max(4, (Number(inChair.duration_minutes) || 25) - elapsed);
+    }
+    insights[shop.id] = { status: "wait", waitMinutes: waitMins, label: `Next chair ~${waitMins}m` };
+  }
+  return insights;
 }
 
 function stateFor(user) {
@@ -2734,6 +3017,16 @@ function stateFor(user) {
         }))
     : [];
   const { byBarberService, barberSummary } = computeBarberServiceStats();
+  const shopQueueInsights = computeShopQueueInsights(shops);
+  const ownerBilling = user?.role === "owner" ? computeOwnerBilling(user.id) : null;
+  const shopBillingStatus = {};
+  for (const s of shops) {
+    const b = computeOwnerBilling(s.ownerId);
+    shopBillingStatus[s.id] = {
+      payAtSalonPaused: Boolean(b?.payAtSalonPaused),
+      billingPlan: b?.billingPlan || "per_booking",
+    };
+  }
   const shopCheckinCodes = {};
   if (user && (user.role === "owner" || user.role === "barber")) {
     const rawShops =
@@ -2775,6 +3068,9 @@ function stateFor(user) {
       incentivePlan: 2500,
       incentiveTarget: 20,
       commissionSummary,
+      ownerBilling,
+      shopBillingStatus,
+      shopQueueInsights,
       barberServiceStats: byBarberService,
       barberSpeedSummary: barberSummary,
       shopCheckinCodes,
@@ -3301,7 +3597,11 @@ function calculateBookingCheckout(customer, body) {
   let requestedPromoCode = "";
   let promoCode = groupDiscount ? `SQUAD${guestCount}` : "";
   let promoDiscount = 0;
-  if (!membershipBenefit && body.promoCode) {
+  const hh = !membershipBenefit ? happyHourMatch(shop, date, time) : null;
+  const happyHourDiscount = hh
+    ? Math.round(((subtotal - groupDiscount) * hh.discount) / 100)
+    : 0;
+  if (!membershipBenefit && !happyHourDiscount && body.promoCode) {
     const requestedCode = String(body.promoCode).trim().toUpperCase();
     const promo = db
       .prepare(
@@ -3321,8 +3621,16 @@ function calculateBookingCheckout(customer, body) {
     requestedPromoCode = promo.code;
     promoCode = groupDiscount ? `${promo.code}+SQUAD` : promo.code;
     promoDiscount = Math.round(((subtotal - groupDiscount) * promo.discount) / 100);
+  } else if (hh) {
+    promoCode = groupDiscount ? `HAPPYHOUR${hh.discount}+SQUAD` : `HAPPYHOUR${hh.discount}`;
   }
-  const discountAmount = groupDiscount + promoDiscount;
+  const availablePoints = Number(customer.loyalty_points) || 0;
+  const priceBeforeLoyalty = Math.max(0, subtotal - groupDiscount - promoDiscount - happyHourDiscount);
+  const loyaltyDiscountUsed =
+    !membershipBenefit && body.useLoyaltyReward && availablePoints >= 100 && priceBeforeLoyalty > 0
+      ? Math.min(50, priceBeforeLoyalty)
+      : 0;
+  const discountAmount = groupDiscount + promoDiscount + happyHourDiscount + loyaltyDiscountUsed;
 
   const finalPrice = membershipBenefit
     ? 0
@@ -3343,6 +3651,8 @@ function calculateBookingCheckout(customer, body) {
     requestedPromoCode,
     promoCode,
     discountAmount,
+    happyHourDiscount,
+    loyaltyDiscountUsed,
     finalPrice,
   };
 }
@@ -3362,6 +3672,8 @@ function createAppointment(customer, body, paymentOverride = null) {
     subtotal,
     promoCode,
     discountAmount,
+    happyHourDiscount,
+    loyaltyDiscountUsed,
     finalPrice,
   } = calculateBookingCheckout(customer, body);
 
@@ -3373,6 +3685,15 @@ function createAppointment(customer, body, paymentOverride = null) {
       : ["at_salon", "upi_intent"].includes(body.paymentMethod)
         ? body.paymentMethod
         : "at_salon";
+  if (!paymentOverride && !membershipBenefit && paymentMethod === "at_salon") {
+    const ownerBilling = computeOwnerBilling(shop.owner_id);
+    if (ownerBilling?.payAtSalonPaused) {
+      throw new HttpError(
+        400,
+        "Pay at salon is paused for this studio while platform commission exceeds credit limit. Please pay online.",
+      );
+    }
+  }
   const paymentStatus = paymentOverride?.status
     ? paymentOverride.status
     : membershipBenefit
@@ -3389,8 +3710,8 @@ function createAppointment(customer, body, paymentOverride = null) {
 
   db.prepare(
     `
-    INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,guest_count,group_label,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?)
+    INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,guest_count,group_label,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,happy_hour_discount,loyalty_discount_used,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?)
   `,
   ).run(
     id,
@@ -3414,8 +3735,15 @@ function createAppointment(customer, body, paymentOverride = null) {
     membershipBenefit,
     note,
     checkinCode,
+    happyHourDiscount,
+    loyaltyDiscountUsed,
     nowIso(),
   );
+  if (loyaltyDiscountUsed > 0) {
+    db.prepare(
+      "UPDATE users SET loyalty_points = MAX(0, COALESCE(loyalty_points, 0) - 100) WHERE id=?",
+    ).run(customer.id);
+  }
 
   const summaryNames = selectedServices.map((s) => s.name).join(" + ");
   const groupCopy =
@@ -5824,6 +6152,111 @@ async function apiRoute(req, res, url) {
     requireRole(user, ["owner"]);
     return sendJson(res, 200, bootstrap(user).state.commissionSummary);
   }
+  if (route === "GET /api/owner/billing") {
+    requireRole(user, ["owner"]);
+    return sendJson(res, 200, { ownerBilling: computeOwnerBilling(user.id) });
+  }
+  if (route === "POST /api/owner/commission/settle") {
+    requireRole(user, ["owner"]);
+    const body = await readJson(req);
+    const billing = computeOwnerBilling(user.id);
+    const due = Math.max(0, Number(billing?.netBalanceDue) || 0);
+    const amount = body.amount !== undefined
+      ? Math.max(1, Math.min(100000, Math.round(Number(body.amount) || 0)))
+      : due;
+    if (amount > 0) {
+      db.prepare(
+        "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
+      ).run(
+        randomId("led"),
+        user.id,
+        "",
+        "",
+        "settlement",
+        -amount,
+        `Platform commission settlement (${optionalText(body.method, "Method", 40) || "UPI / Razorpay"})`,
+        nowIso(),
+      );
+    }
+    return sendJson(res, 200, bootstrap(user));
+  }
+  if (route === "POST /api/owner/billing-plan") {
+    requireRole(user, ["owner"]);
+    const body = await readJson(req);
+    const plan = body.billingPlan === "monthly_pro" ? "monthly_pro" : "per_booking";
+    const rate = Math.min(5, Math.max(1, Math.round(Number(body.rate) || 3)));
+    const creditLimit = Math.max(100, Math.min(10000, Math.round(Number(body.creditLimit) || 500)));
+    const proPaidUntil =
+      plan === "monthly_pro"
+        ? new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+        : "";
+    db.prepare(
+      `
+      INSERT INTO owner_settings (owner_id,commission_rate,billing_plan,credit_limit,pro_paid_until)
+      VALUES (?,?,?,?,?)
+      ON CONFLICT(owner_id) DO UPDATE SET
+        commission_rate=excluded.commission_rate,
+        billing_plan=excluded.billing_plan,
+        credit_limit=excluded.credit_limit,
+        pro_paid_until=CASE WHEN excluded.billing_plan='monthly_pro' THEN excluded.pro_paid_until ELSE owner_settings.pro_paid_until END
+    `,
+    ).run(user.id, rate, plan, creditLimit, proPaidUntil);
+    if (plan === "monthly_pro") {
+      db.prepare(
+        "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
+      ).run(
+        randomId("led"),
+        user.id,
+        "",
+        "",
+        "pro_subscription",
+        299,
+        `Pro Monthly Pass activated (0% commission till ${proPaidUntil})`,
+        nowIso(),
+      );
+    }
+    return sendJson(res, 200, bootstrap(user));
+  }
+  if (req.method === "GET" && url.pathname === "/api/kiosk") {
+    const shopId = String(url.searchParams.get("shopId") || "");
+    const token = String(url.searchParams.get("token") || "");
+    const shopRow = db.prepare("SELECT * FROM shops WHERE id=?").get(shopId);
+    if (!shopRow || !token || token !== shopQrToken(shopRow)) {
+      throw new HttpError(403, "Invalid kiosk token.");
+    }
+    const today = localTodayIso();
+    const queue = db
+      .prepare(
+        `
+      SELECT a.id, a.time, a.status, a.arrived_at, a.checked_in_at, a.is_walkin, a.walkin_name,
+             a.duration_minutes, u.name AS customer_name, b.name AS barber_name
+      FROM appointments a
+      JOIN users u ON u.id=a.customer_id
+      JOIN users b ON b.id=a.barber_id
+      WHERE a.shop_id=? AND a.date=? AND a.status IN ('in_progress','confirmed')
+      ORDER BY CASE WHEN a.status='in_progress' THEN 0 ELSE 1 END, a.time ASC LIMIT 12
+    `,
+      )
+      .all(shopId, today)
+      .map((r) => ({
+        id: r.id,
+        time: r.time,
+        status: r.status,
+        arrived: Boolean(r.arrived_at),
+        isWalkin: Boolean(r.is_walkin),
+        customerFirst: (r.is_walkin && r.walkin_name ? r.walkin_name : r.customer_name || "Guest").split(" ")[0],
+        barberName: (r.barber_name || "").split(" ")[0],
+        durationMinutes: Number(r.duration_minutes) || 30,
+      }));
+    return sendJson(res, 200, {
+      shopId: shopRow.id,
+      shopName: shopRow.name,
+      deskCode: dailyShopDeskCode(shopRow),
+      qrToken: shopQrToken(shopRow),
+      today,
+      queue,
+    });
+  }
 
   const favMatch = url.pathname.match(/^\/api\/favorites\/([^/]+)$/);
   if (favMatch && (req.method === "POST" || req.method === "DELETE")) {
@@ -6012,8 +6445,52 @@ async function apiRoute(req, res, url) {
     return sendJson(res, 200, bootstrap(sqlUser.get(user.id)));
   }
 
+  const barberBufferMatch = url.pathname.match(
+    /^\/api\/barbers\/([^/]+)\/delay-buffer$/,
+  );
+  if (req.method === "POST" && barberBufferMatch) {
+    requireRole(user, ["barber", "owner"]);
+    const barberId = decodeURIComponent(barberBufferMatch[1]);
+    const barber =
+      user.role === "barber"
+        ? barberId === user.id
+          ? user
+          : null
+        : db
+            .prepare("SELECT * FROM users WHERE id=? AND role='barber' AND owner_id=?")
+            .get(barberId, user.id);
+    if (!barber) throw new HttpError(404, "Barber not found.");
+    const body = await readJson(req);
+    const minutes = Math.max(0, Math.min(60, Math.round(Number(body.minutes) || 0)));
+    const today = localTodayIso();
+    db.prepare("UPDATE users SET delay_buffer_minutes=?, delay_buffer_date=? WHERE id=?").run(
+      minutes,
+      today,
+      barber.id,
+    );
+    const waiting = db
+      .prepare(
+        "SELECT id, customer_id, shop_id FROM appointments WHERE barber_id=? AND date=? AND status='confirmed'",
+      )
+      .all(barber.id, today);
+    const recipientIds = [barber.id];
+    for (const appt of waiting) {
+      recipientIds.push(appt.customer_id);
+      if (minutes > 0) {
+        pushNotification(appt.customer_id, {
+          title: `Barber running ~${minutes} min behind`,
+          body: `${barber.name} added a +${minutes} min chair buffer for today's queue.`,
+          kind: "eta",
+          bookingId: appt.id,
+        });
+      }
+    }
+    emitEvent(recipientIds, "booking.updated", { barberId: barber.id, delayBufferMinutes: minutes });
+    return sendJson(res, 200, bootstrap(sqlUser.get(user.id)));
+  }
+
   const shopMatch = url.pathname.match(
-    /^\/api\/shops\/([^/]+)(?:\/(services|barbers|slots|promotions|schedule))?$/,
+    /^\/api\/shops\/([^/]+)(?:\/(services|barbers|slots|promotions|schedule|reset-qr|happy-hour|walkin))?$/,
   );
   if (shopMatch) {
     const shopId = decodeURIComponent(shopMatch[1]);
@@ -6166,6 +6643,128 @@ async function apiRoute(req, res, url) {
       });
       return sendJson(res, 200, bootstrap(user));
     }
+    if (req.method === "POST" && shopMatch[2] === "reset-qr") {
+      requireRole(user, ["owner"]);
+      const shopRow = db.prepare("SELECT * FROM shops WHERE id=? AND owner_id=?").get(shopId, user.id);
+      if (!shopRow) throw new HttpError(404, "Shop not found in your account.");
+      const nextSecret = crypto.randomBytes(12).toString("hex");
+      db.prepare("UPDATE shops SET checkin_secret=? WHERE id=?").run(nextSecret, shopId);
+      return sendJson(res, 200, bootstrap(user));
+    }
+    if (req.method === "PUT" && shopMatch[2] === "happy-hour") {
+      requireRole(user, ["owner"]);
+      const shopRow = db.prepare("SELECT * FROM shops WHERE id=? AND owner_id=?").get(shopId, user.id);
+      if (!shopRow) throw new HttpError(404, "Shop not found in your account.");
+      const body = await readJson(req);
+      const enabled = body.enabled ? 1 : 0;
+      const discount = Math.min(70, Math.max(5, Math.round(Number(body.discount) || 20)));
+      const validDays = new Set(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+      const days = Array.isArray(body.days)
+        ? body.days.map((d) => String(d).trim().toLowerCase().slice(0, 3)).filter((d) => validDays.has(d))
+        : ["tue", "wed", "thu"];
+      const start = /^\d{2}:\d{2}$/.test(String(body.start || "")) ? String(body.start) : "12:00";
+      const end = /^\d{2}:\d{2}$/.test(String(body.end || "")) ? String(body.end) : "16:00";
+      if (timeToMinutes(start) >= timeToMinutes(end)) {
+        throw new HttpError(400, "Happy hour start must be before end time.");
+      }
+      db.prepare(
+        "UPDATE shops SET happy_hour_enabled=?, happy_hour_discount=?, happy_hour_days=?, happy_hour_start=?, happy_hour_end=? WHERE id=?",
+      ).run(enabled, discount, JSON.stringify(days.length ? days : ["tue", "wed", "thu"]), start, end, shopId);
+      return sendJson(res, 200, bootstrap(user));
+    }
+    if (req.method === "POST" && shopMatch[2] === "walkin") {
+      requireRole(user, ["customer", "barber", "owner"]);
+      const shopRow = db.prepare("SELECT * FROM shops WHERE id=?").get(shopId);
+      if (!shopRow) throw new HttpError(404, "Shop not found.");
+      const body = await readJson(req);
+      const isStaff =
+        user.role === "owner"
+          ? shopRow.owner_id === user.id
+          : user.role === "barber" &&
+            Boolean(db.prepare("SELECT 1 FROM barber_shops WHERE shop_id=? AND barber_id=?").get(shopId, user.id));
+      if (!isStaff) {
+        const token = String(body.token || "").trim();
+        if (!token || token !== shopQrToken(shopRow)) {
+          throw new HttpError(403, "Scan the Shop QR or ask the barber to join the walk-in queue.");
+        }
+      }
+      const barberId = String(body.barberId || "");
+      const barberRow =
+        db
+          .prepare(
+            "SELECT u.* FROM users u JOIN barber_shops bs ON bs.barber_id=u.id WHERE u.id=? AND bs.shop_id=? AND u.role='barber' AND u.active=1",
+          )
+          .get(barberId, shopId) ||
+        db
+          .prepare(
+            "SELECT u.* FROM users u JOIN barber_shops bs ON bs.barber_id=u.id WHERE bs.shop_id=? AND u.role='barber' AND u.active=1 ORDER BY u.name LIMIT 1",
+          )
+          .get(shopId);
+      if (!barberRow) throw new HttpError(400, "No active barber available at this studio.");
+      const requestedServices = Array.isArray(body.serviceIds) && body.serviceIds.length
+        ? body.serviceIds
+        : body.serviceId
+          ? [body.serviceId]
+          : ["haircut"];
+      const resolvedSvcs = requestedServices
+        .map((sid) => serviceRecord(sid, shopId) || catalogById.get(sid))
+        .filter(Boolean);
+      if (!resolvedSvcs.length) throw new HttpError(400, "Choose at least one valid service.");
+      const totalDuration = Math.max(15, resolvedSvcs.reduce((s, i) => s + (Number(i.duration) || 30), 0));
+      const price = resolvedSvcs.reduce((s, i) => s + (Number(i.price) || 0), 0);
+      const today = localTodayIso();
+      const now = new Date();
+      const walkinTime = findNextQueueSlot(shopId, barberRow.id, today, now.getHours() * 60 + now.getMinutes());
+      const walkinId = randomId("walk");
+      const customerId = user.role === "customer" ? user.id : barberRow.id;
+      const walkinName = user.role === "customer"
+        ? user.name
+        : requireText(body.guestName || "Walk-in Guest", "Guest name", 80, 2);
+      const walkinPhone = user.role === "customer"
+        ? user.phone || ""
+        : optionalText(body.guestPhone, "Guest phone", 30);
+      const pin = String(Math.floor(1000 + Math.random() * 9000));
+      const arrivedAt = nowIso();
+      db.prepare(
+        `
+        INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,guest_count,group_label,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,arrived_at,arrival_method,is_walkin,walkin_name,walkin_phone,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,'confirmed','unpaid','at_salon','',?,0,'',?,NULL,?,?,?,'qr',1,?,?,?)
+      `,
+      ).run(
+        walkinId,
+        shopId,
+        customerId,
+        barberRow.id,
+        resolvedSvcs[0].id,
+        JSON.stringify(resolvedSvcs.map((s) => s.id)),
+        totalDuration,
+        1,
+        "",
+        today,
+        walkinTime,
+        price,
+        price,
+        `Walk-in token (${walkinTime})`,
+        pin,
+        arrivedAt,
+        walkinName,
+        walkinPhone,
+        arrivedAt,
+      );
+      pushNotification(barberRow.id, {
+        title: "New walk-in added to queue",
+        body: `${walkinName} joined ${shopRow.name} walk-in queue (${walkinTime}).`,
+        kind: "arrival",
+        bookingId: walkinId,
+      });
+      emitEvent([customerId, barberRow.id, shopRow.owner_id], "booking.created", { id: walkinId });
+      return sendJson(res, 201, {
+        id: walkinId,
+        time: walkinTime,
+        shopName: shopRow.name,
+        ...bootstrap(user),
+      });
+    }
     if (req.method === "POST" && shopMatch[2] === "barbers") {
       requireRole(user, ["owner"]);
       const body = await readJson(req);
@@ -6203,7 +6802,7 @@ async function apiRoute(req, res, url) {
     return sendJson(res, 201, {
       id,
       emailDelivery: mailResult.status,
-      ...bootstrap(user),
+      ...bootstrap(sqlUser.get(user.id)),
     });
   }
   const promoDeleteMatch = url.pathname.match(/^\/api\/promotions\/([^/]+)$/);
@@ -6231,12 +6830,38 @@ async function apiRoute(req, res, url) {
       throw new HttpError(400, "Invalid Shop QR or counter check-in code.");
     }
     const today = localTodayIso();
+    const todayConfirmed = db
+      .prepare(
+        "SELECT * FROM appointments WHERE customer_id=? AND shop_id=? AND status='confirmed' AND date=? ORDER BY time ASC LIMIT 1",
+      )
+      .get(user.id, shopId, today);
+    const todayNoShow = !todayConfirmed
+      ? db
+          .prepare(
+            "SELECT * FROM appointments WHERE customer_id=? AND shop_id=? AND status='cancelled' AND no_show=1 AND date=? ORDER BY time DESC LIMIT 1",
+          )
+          .get(user.id, shopId, today)
+      : null;
+    if (todayNoShow) {
+      const now = new Date();
+      const estimatedNextTime = findNextQueueSlot(
+        shopId,
+        todayNoShow.barber_id,
+        today,
+        now.getHours() * 60 + now.getMinutes() + 10,
+      );
+      return sendJson(res, 409, {
+        error: `Your ${todayNoShow.time} slot was missed, but you can request the next chair (${estimatedNextTime})!`,
+        recoveryEligible: true,
+        appointmentId: todayNoShow.id,
+        shopId,
+        shopName: shopRow.name,
+        originalTime: todayNoShow.time,
+        estimatedNextTime,
+      });
+    }
     const candidate =
-      db
-        .prepare(
-          "SELECT * FROM appointments WHERE customer_id=? AND shop_id=? AND status='confirmed' AND date=? ORDER BY time ASC LIMIT 1",
-        )
-        .get(user.id, shopId, today) ||
+      todayConfirmed ||
       db
         .prepare(
           "SELECT * FROM appointments WHERE customer_id=? AND shop_id=? AND status='confirmed' AND date>=? ORDER BY date ASC, time ASC LIMIT 1",
@@ -6280,7 +6905,7 @@ async function apiRoute(req, res, url) {
   }
 
   const bookingSubMatch = url.pathname.match(
-    /^\/api\/bookings\/([^/]+)\/(checkin|reschedule|receipt|arrive|on-my-way|hold|no-show)$/,
+    /^\/api\/bookings\/([^/]+)\/(checkin|reschedule|receipt|arrive|on-my-way|hold|no-show|bump-next|recover-late|accept-recovery)$/,
   );
   if (bookingSubMatch) {
     requireRole(user, ["customer", "barber", "owner"]);
@@ -6470,6 +7095,118 @@ async function apiRoute(req, res, url) {
       return sendJson(res, 200, bootstrap(user));
     }
 
+    if (req.method === "POST" && action === "bump-next") {
+      if (!isBookingBarber && !isBookingOwner)
+        throw new HttpError(403, "Only the barber or shop owner can shift a customer in queue.");
+      if (appointment.status !== "confirmed")
+        throw new HttpError(400, "Only confirmed appointments can be shifted.");
+      const activeChair = db
+        .prepare(
+          "SELECT time, duration_minutes, checked_in_at FROM appointments WHERE shop_id=? AND barber_id=? AND date=? AND status='in_progress' LIMIT 1",
+        )
+        .get(appointment.shop_id, appointment.barber_id, appointment.date);
+      let minStartMin = timeToMinutes(appointment.time) + 15;
+      if (activeChair) {
+        const chairStart = activeChair.checked_in_at
+          ? new Date(activeChair.checked_in_at).getHours() * 60 + new Date(activeChair.checked_in_at).getMinutes()
+          : timeToMinutes(activeChair.time);
+        const estEnd = chairStart + Math.max(15, Number(activeChair.duration_minutes) || 25);
+        minStartMin = Math.max(minStartMin, estEnd);
+      } else {
+        const now = new Date();
+        minStartMin = Math.max(minStartMin, now.getHours() * 60 + now.getMinutes() + 10);
+      }
+      const nextTime = findNextQueueSlot(
+        appointment.shop_id,
+        appointment.barber_id,
+        appointment.date,
+        minStartMin,
+      );
+      const fromTime = appointment.bumped_from_time || appointment.time;
+      db.prepare(
+        "UPDATE appointments SET time=?, bumped_from_time=?, hold_until=NULL, hold_minutes=0 WHERE id=?",
+      ).run(nextTime, fromTime, id);
+      pushNotification(appointment.customer_id, {
+        title: "Slot shifted behind active chair ↪",
+        body: `Running a bit behind? ${shop?.name || "Your salon"} kept your booking and shifted you from ${fromTime} to ${nextTime}.`,
+        kind: "status",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, time: nextTime, bumpedFromTime: fromTime },
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+
+    if (req.method === "POST" && action === "recover-late") {
+      if (!isBookingCustomer)
+        throw new HttpError(403, "Only the booked customer can request late arrival recovery.");
+      if (!(appointment.status === "cancelled" && appointment.no_show))
+        throw new HttpError(400, "Late recovery applies only to missed No-Show appointments.");
+      const body = await readJson(req);
+      const token = String(body.token || "").trim();
+      const deskCode = String(body.deskCode || "").trim();
+      const validToken = shop && token && token === shopQrToken(shop);
+      const validCode = shop && deskCode && deskCode === dailyShopDeskCode(shop);
+      if (!validToken && !validCode) {
+        throw new HttpError(400, "Scan the Shop QR or enter today's counter code to request recovery.");
+      }
+      db.prepare(
+        "UPDATE appointments SET late_recovery_status='requested', arrived_at=?, arrival_method=? WHERE id=?",
+      ).run(nowIso(), validToken ? "qr" : "desk_code", id);
+      pushNotification(appointment.barber_id, {
+        title: "Missed-slot customer just arrived!",
+        body: `${user.name} (originally ${appointment.time}) arrived late and requested the next open chair.`,
+        kind: "arrival",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, lateRecoveryStatus: "requested" },
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+
+    if (req.method === "POST" && action === "accept-recovery") {
+      if (!isBookingBarber && !isBookingOwner)
+        throw new HttpError(403, "Only the barber or shop owner can approve queue recovery.");
+      if (!(appointment.status === "cancelled" && appointment.no_show))
+        throw new HttpError(400, "Only missed No-Show bookings can be re-queued.");
+      const today = localTodayIso();
+      const activeChair = db
+        .prepare(
+          "SELECT time, duration_minutes, checked_in_at FROM appointments WHERE shop_id=? AND barber_id=? AND date=? AND status='in_progress' LIMIT 1",
+        )
+        .get(appointment.shop_id, appointment.barber_id, today);
+      const now = new Date();
+      let minStart = now.getHours() * 60 + now.getMinutes() + 5;
+      if (activeChair) {
+        const startMin = activeChair.checked_in_at
+          ? new Date(activeChair.checked_in_at).getHours() * 60 + new Date(activeChair.checked_in_at).getMinutes()
+          : timeToMinutes(activeChair.time);
+        minStart = Math.max(minStart, startMin + Math.max(15, Number(activeChair.duration_minutes) || 25));
+      }
+      const nextTime = findNextQueueSlot(appointment.shop_id, appointment.barber_id, today, minStart);
+      db.prepare(
+        "UPDATE appointments SET status='confirmed', no_show=0, date=?, time=?, bumped_from_time=?, late_recovery_status='recovered', arrived_at=COALESCE(arrived_at, ?) WHERE id=?",
+      ).run(today, nextTime, appointment.time, nowIso(), id);
+      pushNotification(appointment.customer_id, {
+        title: "Next chair reserved ✓",
+        body: `${shop?.name || "The salon"} moved you right after the active chair at ${nextTime}!`,
+        kind: "status",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, status: "confirmed", time: nextTime, lateRecoveryStatus: "recovered" },
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+
     if (req.method === "POST" && action === "checkin") {
       if (!isBookingBarber && !isBookingOwner)
         throw new HttpError(403, "Only the assigned barber or shop owner can check in.");
@@ -6633,14 +7370,36 @@ async function apiRoute(req, res, url) {
           if (rawMins >= 3 && rawMins <= 240) actualMinutes = rawMins;
         }
         db.prepare(
-          "UPDATE appointments SET status='completed', completed_at=?, actual_minutes=? WHERE id=?",
-        ).run(completedAt, actualMinutes, id);
+          "UPDATE appointments SET status='completed', completed_at=?, actual_minutes=?, style_note=COALESCE(NULLIF(?, ''), style_note) WHERE id=?",
+        ).run(completedAt, actualMinutes, optionalText(body.styleNote, "Style note", 240), id);
+        const updatedAppt = db.prepare("SELECT * FROM appointments WHERE id=?").get(id);
+        recordCompletionEffects(updatedAppt, shop);
+        if (body.styleNote && updatedAppt && !updatedAppt.is_walkin) {
+          const cleanNote = optionalText(body.styleNote, "Style note", 240);
+          const cust = sqlUser.get(updatedAppt.customer_id);
+          if (cust && cleanNote) {
+            const prof = JSON.parse(cust.profile_json || "{}");
+            const styleNotes = { ...(prof.styleNotes || {}), [updatedAppt.barber_id]: { note: cleanNote, date: updatedAppt.date } };
+            db.prepare("UPDATE users SET profile_json=? WHERE id=?").run(JSON.stringify({ ...prof, styleNotes }), cust.id);
+          }
+        }
         pushNotification(appointment.customer_id, {
           title: "Visit completed — rate your cut!",
           body: `How was your visit at ${shop?.name || "the salon"}? Share a verified review.`,
           kind: "review",
           bookingId: id,
         });
+      } else if (body.styleNote !== undefined && ["in_progress", "completed"].includes(appointment.status)) {
+        const cleanNote = optionalText(body.styleNote, "Style note", 240);
+        db.prepare("UPDATE appointments SET style_note=? WHERE id=?").run(cleanNote, id);
+        if (!appointment.is_walkin && cleanNote) {
+          const cust = sqlUser.get(appointment.customer_id);
+          if (cust) {
+            const prof = JSON.parse(cust.profile_json || "{}");
+            const styleNotes = { ...(prof.styleNotes || {}), [appointment.barber_id]: { note: cleanNote, date: appointment.date } };
+            db.prepare("UPDATE users SET profile_json=? WHERE id=?").run(JSON.stringify({ ...prof, styleNotes }), cust.id);
+          }
+        }
       } else if (
         body.paymentStatus === "paid" &&
         appointment.status === "completed" &&
@@ -6664,7 +7423,7 @@ async function apiRoute(req, res, url) {
         );
       }
     }
-    return sendJson(res, 200, bootstrap(user));
+    return sendJson(res, 200, bootstrap(sqlUser.get(user.id)));
   }
 
   if (req.method === "POST" && url.pathname === "/api/reviews") {
@@ -7015,7 +7774,7 @@ function applyBaselineSecurityHeaders(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=(self)");
   if (isSecureRequest(req)) {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }

@@ -1954,6 +1954,266 @@ test("Historical barber service averages compute after 3+ completions and expose
   assert.ok(summary && summary.sampleCount === 3 && summary.speedTag === "express");
 });
 
+test("Bump-next late customer behind active chair, Walk-in queue, +15m delay buffer, late QR recovery, Style Note & Kiosk", async () => {
+  const ownerRes = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "owner", identifier: "owner@test.example", password: "OwnerPass123!" },
+  });
+  const oCookie = sessionCookie(ownerRes);
+  const oBoot = await json(ownerRes);
+  const initialQrToken = oBoot.state.shopCheckinCodes["shop-rz-studio"].qrToken;
+
+  const barberLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "barber", identifier: "FM-DEV-8899", password: "NewBarberResetPass123!" },
+  });
+  const bCookie = sessionCookie(barberLogin);
+  const bBoot = await json(barberLogin);
+  const barberId = bBoot.user.id;
+
+  const custRes = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "customer", identifier: "rohan@test.example", password: "CustomerPass123!" },
+  });
+  const cCookie = sessionCookie(custRes);
+
+  // Use a guaranteed today-compatible or future open day for bump-next + walkin + style note
+  let openDate = "";
+  let openSlots = [];
+  for (let offset = 1; offset <= 10; offset += 1) {
+    const candidateDate = new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const slotRes = await json(
+      await request(`/api/shops/shop-rz-studio/slots?barberId=${barberId}&date=${candidateDate}&duration=30`, {
+        cookie: cCookie,
+      }),
+    );
+    if ((slotRes.slots || []).length >= 8) {
+      openDate = candidateDate;
+      openSlots = slotRes.slots;
+      break;
+    }
+  }
+  assert.ok(openDate && openSlots.length >= 8);
+
+  const lateBook = await json(
+    await request("/api/bookings", {
+      method: "POST",
+      cookie: cCookie,
+      body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[0], paymentMethod: "at_salon" },
+    }),
+  );
+  const nextBook = await json(
+    await request("/api/bookings", {
+      method: "POST",
+      cookie: cCookie,
+      body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[4], paymentMethod: "at_salon" },
+    }),
+  );
+  await request(`/api/bookings/${lateBook.id}`, { method: "PATCH", cookie: bCookie, body: { status: "confirmed" } });
+  await request(`/api/bookings/${nextBook.id}`, { method: "PATCH", cookie: bCookie, body: { status: "confirmed" } });
+
+  // Barber checks in nextBook early because lateBook customer didn't arrive on time
+  const rowNext = db.prepare("SELECT checkin_code FROM appointments WHERE id = ?").get(nextBook.id);
+  await request(`/api/bookings/${nextBook.id}/checkin`, { method: "POST", cookie: bCookie, body: { code: rowNext.checkin_code } });
+
+  // Barber shifts lateBook immediately behind active chair
+  const bumped = await json(
+    await request(`/api/bookings/${lateBook.id}/bump-next`, { method: "POST", cookie: bCookie, body: {} }),
+  );
+  const bumpedAppt = bumped.state.appointments.find((a) => a.id === lateBook.id);
+  assert.equal(bumpedAppt.status, "confirmed");
+  assert.equal(bumpedAppt.bumpedFromTime, openSlots[0]);
+  assert.ok(bumpedAppt.time > openSlots[0]);
+
+  // Save style memory note on completed/in_progress session
+  const styleSaved = await json(
+    await request(`/api/bookings/${nextBook.id}`, {
+      method: "PATCH",
+      cookie: bCookie,
+      body: { status: "completed", styleNote: "#1.5 mid skin fade, sharp beard" },
+    }),
+  );
+  assert.equal(styleSaved.state.appointments.find((a) => a.id === nextBook.id).styleNote, "#1.5 mid skin fade, sharp beard");
+
+  // Barber adds +15m queue delay buffer & Walk-In Guest
+  const bufRes = await json(
+    await request(`/api/barbers/${barberId}/delay-buffer`, { method: "POST", cookie: bCookie, body: { minutes: 15 } }),
+  );
+  assert.equal(bufRes.user.delayBufferMinutes, 15);
+
+  const walkRes = await json(
+    await request("/api/shops/shop-rz-studio/walkin", {
+      method: "POST",
+      cookie: bCookie,
+      body: { guestName: "Suresh Walkin", guestPhone: "9876543210", barberId, serviceId: "haircut" },
+    }),
+  );
+  assert.equal(walkRes.state.appointments.find((a) => a.id === walkRes.id).isWalkin, true);
+
+  // Kiosk endpoint validates token and rejects wrong token
+  const badKiosk = await request(`/api/kiosk?shopId=shop-rz-studio&token=invalid-token`);
+  assert.equal(badKiosk.status, 403);
+  const okKiosk = await request(`/api/kiosk?shopId=shop-rz-studio&token=${encodeURIComponent(initialQrToken)}`);
+  assert.equal(okKiosk.status, 200);
+  const kioskData = await json(okKiosk);
+  assert.equal(kioskData.shopName, "Razorpay Gold Salon");
+  assert.ok(Array.isArray(kioskData.queue) && kioskData.queue.some((q) => q.isWalkin));
+
+  // Late Recovery flow: simulate a missed today no_show booking -> arrive-by-shop returns 409 recoveryEligible -> recover-late -> accept-recovery
+  const today = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`;
+  const recBookRes = await json(
+    await request("/api/shops/shop-rz-studio/walkin", {
+      method: "POST",
+      cookie: cCookie,
+      body: { token: initialQrToken, barberId, serviceId: "haircut" },
+    }),
+  );
+  db.prepare("UPDATE appointments SET date=?, time='09:05', status='cancelled', no_show=1, arrived_at=NULL WHERE id=?").run(today, recBookRes.id);
+  const tryArrive = await request("/api/bookings/arrive-by-shop", {
+    method: "POST",
+    cookie: cCookie,
+    body: { shopId: "shop-rz-studio", token: initialQrToken },
+  });
+  assert.equal(tryArrive.status, 409);
+  const recPrompt = await json(tryArrive);
+  assert.equal(recPrompt.recoveryEligible, true);
+  assert.equal(recPrompt.appointmentId, recBookRes.id);
+
+  await request(`/api/bookings/${recBookRes.id}/recover-late`, {
+    method: "POST",
+    cookie: cCookie,
+    body: { token: initialQrToken },
+  });
+  const accepted = await json(
+    await request(`/api/bookings/${recBookRes.id}/accept-recovery`, {
+      method: "POST",
+      cookie: bCookie,
+      body: {},
+    }),
+  );
+  const recoveredAppt = accepted.state.appointments.find((a) => a.id === recBookRes.id);
+  assert.equal(recoveredAppt.status, "confirmed");
+  assert.equal(recoveredAppt.lateRecoveryStatus, "recovered");
+
+  // Rotate Shop QR invalidates old QR token
+  const rotated = await json(
+    await request("/api/shops/shop-rz-studio/reset-qr", { method: "POST", cookie: oCookie, body: {} }),
+  );
+  assert.notEqual(rotated.state.shopCheckinCodes["shop-rz-studio"].qrToken, initialQrToken);
+});
+
+test("Partner Commission Ledger, Credit-Limit Auto-Pause, Settlement, Pro Pass, Happy Hour & Loyalty Rewards", async () => {
+  const ownerRes = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "owner", identifier: "owner@test.example", password: "OwnerPass123!" },
+  });
+  const oCookie = sessionCookie(ownerRes);
+  const oBoot = await json(ownerRes);
+
+  const custRes = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "customer", identifier: "rohan@test.example", password: "CustomerPass123!" },
+  });
+  const cCookie = sessionCookie(custRes);
+
+  const barberLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: { role: "barber", identifier: "FM-DEV-8899", password: "NewBarberResetPass123!" },
+  });
+  const bCookie = sessionCookie(barberLogin);
+  const bBoot = await json(barberLogin);
+  const barberId = bBoot.user.id;
+
+  // Set credit limit to ₹100 with 5% rate and test pause when Pay-at-Shop commission exceeds ₹100
+  await request("/api/owner/billing-plan", {
+    method: "POST",
+    cookie: oCookie,
+    body: { billingPlan: "per_booking", rate: 5, creditLimit: 100 },
+  });
+
+  // Insert an unpaid overdue cash_fee above ₹100 limit and check booking block for at_salon
+  db.prepare(
+    "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
+  ).run("led_test_overlimit", oBoot.user.id, "shop-rz-studio", "", "cash_fee", 150, "Test Pay-at-Shop dues", new Date().toISOString());
+
+  let openDate = "";
+  let openSlots = [];
+  for (let offset = 1; offset <= 10; offset += 1) {
+    const candidateDate = new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const dayName = new Date(`${candidateDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
+    const slotRes = await json(
+      await request(`/api/shops/shop-rz-studio/slots?barberId=${barberId}&date=${candidateDate}&duration=30`, { cookie: cCookie }),
+    );
+    if (["tue", "wed", "thu"].includes(dayName) && (slotRes.slots || []).includes("13:00")) {
+      openDate = candidateDate;
+      openSlots = slotRes.slots;
+      break;
+    }
+    if (!openDate && (slotRes.slots || []).length >= 2) {
+      openDate = candidateDate;
+      openSlots = slotRes.slots;
+    }
+  }
+  assert.ok(openDate && openSlots.length >= 2);
+
+  const blockedCash = await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[0], paymentMethod: "at_salon" },
+  });
+  assert.equal(blockedCash.status, 400);
+
+  // Customer can still book via online upi_intent preview even when Pay at Salon is paused
+  const onlineAllowed = await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[0], paymentMethod: "upi_intent" },
+  });
+  assert.equal(onlineAllowed.status, 201);
+
+  // Owner settles balance -> Pay at Salon re-enabled! Also test Happy Hour + 100 Loyalty Points (-₹50)
+  const billingBefore = await json(await request("/api/owner/billing", { cookie: oCookie }));
+  assert.equal(billingBefore.ownerBilling.payAtSalonPaused, true);
+
+  const settled = await json(
+    await request("/api/owner/commission/settle", { method: "POST", cookie: oCookie, body: {} }),
+  );
+  assert.equal(settled.state.ownerBilling.payAtSalonPaused, false);
+
+  const bookingDay = new Date(`${openDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
+  const hhTime = openSlots.includes("13:00") ? "13:00" : openSlots[1];
+  await request("/api/shops/shop-rz-studio/happy-hour", {
+    method: "PUT",
+    cookie: oCookie,
+    body: { enabled: true, discount: 20, days: [bookingDay], start: "09:00", end: "20:00" },
+  });
+
+  // Give customer 100 loyalty points cleanly and verify -₹50 deduction + Happy Hour stacking
+  db.prepare("UPDATE users SET loyalty_points = 100 WHERE email = ?").run("rohan@test.example");
+  const hhLoyaltyBook = await json(
+    await request("/api/bookings", {
+      method: "POST",
+      cookie: cCookie,
+      body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: hhTime, paymentMethod: "at_salon", useLoyaltyReward: true },
+    }),
+  );
+  const hhRow = hhLoyaltyBook.state.appointments.find((a) => a.id === hhLoyaltyBook.id);
+  assert.ok(hhRow.happyHourDiscount > 0, "Expected Happy Hour discount applied");
+  assert.equal(hhRow.loyaltyDiscountUsed, 50);
+  assert.equal(hhLoyaltyBook.user.loyaltyPoints, 0);
+
+  // Switch Owner to Pro Monthly Pass (₹299/mo -> 0% per-booking commission)
+  const proRes = await json(
+    await request("/api/owner/billing-plan", {
+      method: "POST",
+      cookie: oCookie,
+      body: { billingPlan: "monthly_pro", rate: 3, creditLimit: 500 },
+    }),
+  );
+  assert.equal(proRes.state.ownerBilling.billingPlan, "monthly_pro");
+  assert.equal(proRes.state.ownerBilling.rate, 0);
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);

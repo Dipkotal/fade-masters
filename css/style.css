@@ -5524,6 +5524,11 @@ html[data-theme="dark"] .speed-badge.is-detail {
   gap: 6px;
   margin-top: 0;
 }
+.style-memory-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
 @media (max-width: 480px) {
   .qr-poster-code {
     font-size: 14px;

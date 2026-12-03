@@ -209,6 +209,27 @@
   let pendingArrivalScan = null;
   let arrivalBaselineLoaded = false;
   const knownArrivedIds = new Set();
+  let activeQrStream = null;
+  let activeQrTimer = null;
+  let kioskPollTimer = null;
+
+  function stopQrScanner() {
+    if (activeQrTimer) {
+      clearTimeout(activeQrTimer);
+      activeQrTimer = null;
+    }
+    if (activeQrStream) {
+      activeQrStream.getTracks().forEach((t) => t.stop());
+      activeQrStream = null;
+    }
+  }
+
+  function stopKioskPolling() {
+    if (kioskPollTimer) {
+      clearInterval(kioskPollTimer);
+      kioskPollTimer = null;
+    }
+  }
 
   const content = document.getElementById("app-content");
   const modal = document.getElementById("booking-modal");
@@ -359,7 +380,10 @@
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.error || `Request failed (${response.status}).`);
+      const err = new Error(data.error || `Request failed (${response.status}).`);
+      err.status = response.status;
+      err.data = data;
+      throw err;
     }
     return data;
   }
@@ -1145,18 +1169,27 @@
     if (!shop) return "";
     const info = shopDeskCheckinInfo(shop.id);
     if (!info) return "";
+    const signedBarber = currentUser === "barber" ? barbers.find((b) => b.id === signedInBarberId) : null;
+    const bufferMins = Number(signedBarber?.delayBufferMinutes) || 0;
     return `
       <div class="desk-checkin-card">
         <div class="desk-checkin-info">
-          <strong>Shop Arrival QR &amp; Today's Counter Code · ${escapeHtml(shop.name)}</strong>
-          <p>Stick the printable QR poster at reception. Walk-in / booked customers scan or enter today's 4-digit code to mark themselves <em>In Shop</em>.</p>
+          <strong>Permanent Shop QR &amp; Digital Backup Code · ${escapeHtml(shop.name)}</strong>
+          <p>Print the permanent QR sticker once &amp; stick at your counter. Backup code stays digital here — share verbally only if a camera won't scan.</p>
         </div>
         <div class="desk-checkin-right">
           <div class="desk-code-pill">
-            <small>Today's Counter Code</small>
+            <small>Today's Backup Code</small>
             <span class="desk-code-digits">${escapeHtml(info.deskCode)}</span>
           </div>
-          <button class="button-primary" type="button" data-open-shop-qr="${escapeHtml(shop.id)}">View / Print Shop QR</button>
+          <button class="button-primary" type="button" data-open-shop-qr="${escapeHtml(shop.id)}">Print Permanent QR</button>
+          <button class="button-secondary" type="button" data-open-kiosk="${escapeHtml(shop.id)}">Counter Kiosk</button>
+          <button class="button-secondary" type="button" data-open-walkin="${escapeHtml(shop.id)}">+ Walk-In</button>
+          ${
+            currentUser === "barber"
+              ? `<button class="${bufferMins > 0 ? "button-quiet" : "button-secondary"}" type="button" data-barber-buffer="${bufferMins > 0 ? "0" : "15"}">${bufferMins > 0 ? `Buffer +${bufferMins}m (Reset)` : "+15m Delay Buffer"}</button>`
+              : ""
+          }
         </div>
       </div>
     `;
@@ -1191,6 +1224,12 @@
 
     let actions = "";
     const isArrivedConfirmed = Boolean(appointment.arrivedAt && appointment.status === "confirmed");
+    const digitsPhone = String(appointment.customerPhone || "").replace(/\D/g, "");
+    const waPhone = digitsPhone.length === 10 ? `91${digitsPhone}` : digitsPhone;
+    const waHref =
+      waPhone.length >= 10
+        ? `https://wa.me/${waPhone}?text=${encodeURIComponent(`Hi ${appointment.customer}, your chair at ${shop.name} (${appointment.time}) is nearly ready! Please scan the shop QR when you walk in.`)}`
+        : "";
     if (manager) {
       actions = `
         ${appointment.status === "pending" ? `<button class="button-quiet" data-action="approve" data-id="${escapeHtml(appointment.id)}" type="button">Approve</button>` : ""}
@@ -1205,10 +1244,14 @@
                 <div class="hold-actions-row">
                   <button class="button-secondary" data-hold-id="${escapeHtml(appointment.id)}" data-hold-minutes="5" type="button">Hold 5m</button>
                   <button class="button-secondary" data-hold-id="${escapeHtml(appointment.id)}" data-hold-minutes="10" type="button">Hold 10m</button>
+                  <button class="button-secondary" data-bump-id="${escapeHtml(appointment.id)}" type="button" title="Shift late customer right behind active chair">Shift Next</button>
                   <button class="button-danger" data-noshow-id="${escapeHtml(appointment.id)}" type="button">No-Show</button>
                 </div>`
             : ""
         }
+        ${appointment.status === "in_progress" || appointment.status === "completed" ? `<button class="button-secondary" data-style-note-id="${escapeHtml(appointment.id)}" type="button">${appointment.styleNote ? "Edit Cut Note" : "+ Cut Note"}</button>` : ""}
+        ${waHref && ["pending", "confirmed"].includes(appointment.status) ? `<a class="button-secondary" href="${waHref}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}
+        ${appointment.status === "cancelled" && appointment.noShow && appointment.lateRecoveryStatus === "requested" ? `<button class="button-primary" data-accept-recovery-id="${escapeHtml(appointment.id)}" type="button">Accept Late Return ✓</button>` : ""}
         ${appointment.status === "in_progress" || appointment.status === "confirmed" ? `<button class="button-secondary" data-action="complete" data-id="${escapeHtml(appointment.id)}" type="button">Complete</button>` : ""}
         ${appointment.status !== "cancelled" && appointment.status !== "completed" && appointment.status !== "in_progress" ? `<button class="button-danger" data-action="cancel" data-id="${escapeHtml(appointment.id)}" type="button">Cancel</button>` : ""}
         ${appointment.status === "completed" && appointment.paymentStatus !== "paid" && !appointment.membershipBenefit ? `<button class="button-quiet" data-action="paid" data-id="${escapeHtml(appointment.id)}" type="button">Record payment</button>` : ""}
@@ -1219,7 +1262,8 @@
         actions = `
           ${
             !appointment.arrivedAt
-              ? `<button class="button-primary" data-arrive-id="${escapeHtml(appointment.id)}" type="button">I'm at Shop (Code)</button>
+              ? `<button class="button-primary" data-open-qr-scanner="${escapeHtml(appointment.id)}" type="button">📷 Scan QR</button>
+                 <button class="button-secondary" data-arrive-id="${escapeHtml(appointment.id)}" type="button">I'm at Shop (Code)</button>
                  <div class="arrival-eta-row">
                    <button class="button-secondary" data-onway-id="${escapeHtml(appointment.id)}" data-eta-minutes="5" type="button">On my way +5m</button>
                    <button class="button-secondary" data-onway-id="${escapeHtml(appointment.id)}" data-eta-minutes="10" type="button">+10m</button>
@@ -1234,6 +1278,10 @@
           <button class="button-quiet" data-reschedule-id="${escapeHtml(appointment.id)}" type="button">Reschedule</button>
           <button class="button-danger" data-action="cancel" data-id="${escapeHtml(appointment.id)}" type="button">Cancel</button>
         `;
+      } else if (appointment.status === "cancelled" && appointment.noShow && appointment.date === dateOffset(0)) {
+        actions = appointment.lateRecoveryStatus === "requested"
+          ? `<span class="hold-badge">Requested Next Chair — Waiting Barber</span>`
+          : `<button class="button-primary" data-late-recover-id="${escapeHtml(appointment.id)}" type="button">Just Arrived? Request Next Chair</button>`;
       } else if (appointment.status === "completed") {
         actions = `
           ${!appointment.reviewed ? `<button class="button-quiet" data-review-id="${escapeHtml(appointment.id)}" type="button">Rate &amp; review ★</button>` : `<span class="tier-chip">★ ${escapeHtml(appointment.reviewRating)} reviewed</span>`}
@@ -1308,6 +1356,8 @@
         } · ${escapeHtml(shop.name)}${manager ? ` · ${escapeHtml(appointment.time)}` : ""} (${appointment.durationMinutes || 30} min)</p>
         <div class="appointment-meta">
           ${statusPill(appointment.status)}
+          ${appointment.isWalkin ? `<span class="queue-pill">🚶 Walk-In Queue</span>` : ""}
+          ${appointment.bumpedFromTime ? `<span class="onway-badge">↪ Shifted from ${escapeHtml(appointment.bumpedFromTime)}</span>` : ""}
           ${arrivalBadge}
           ${holdBadge}
           ${onWayBadge}
@@ -1318,6 +1368,7 @@
           ${pinChip}
           ${inChairBadge}
         </div>
+        ${appointment.styleNote ? `<p class="style-memory-note">✂ Style saved: <strong>${escapeHtml(appointment.styleNote)}</strong></p>` : manager && appointment.lastStyleNote ? `<p class="style-memory-note">✂ Usual cut: ${escapeHtml(appointment.lastStyleNote)}</p>` : ""}
         ${!manager ? liveBookingStepper(appointment) : ""}
       </div>
       <div class="appointment-side">
@@ -1357,8 +1408,11 @@
       <div class="columns">
         <section>
           <div class="section-heading">
-            <div><h2>Your appointments</h2><p>Live progress stepper &amp; check-in PINs.</p></div>
-            <button class="section-link" type="button" data-view="shops">Explore salons →</button>
+            <div><h2>Your appointments</h2><p>Live progress stepper, in-app QR arrival &amp; check-in PINs.</p></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <button class="button-primary" type="button" data-open-qr-scanner="" style="min-height:34px;padding:0 12px;font-size:11px">📷 Scan Shop QR</button>
+              <button class="section-link" type="button" data-view="shops">Explore salons →</button>
+            </div>
           </div>
           <div class="panel">
             <div class="panel-heading"><strong>Appointment history</strong><span>${mine.length} ${mine.length === 1 ? "visit" : "visits"}</span></div>
@@ -1379,11 +1433,11 @@
           <div class="loyalty-card">
             <div class="loyalty-icon">${icons.star}</div>
             <div class="loyalty-copy">
-              <strong>Fresh Monthly, matched to you.</strong>
-              <span>${
+              <strong>Verified-Visit Rewards · ${Number(state.customer?.loyaltyPoints) || 0} pts</strong>
+              <span>Complete QR-verified visits (+20 pts each). Reach 100 pts to save ₹50 at checkout! ${
                 membershipBenefitIds().length
-                  ? `${membershipBenefitIds().map((id) => serviceFor(id).name).join(", ")} · ${money(membershipPlan.price)}/month.`
-                  : "Set your gender in profile to unlock monthly plan benefits."
+                  ? `Fresh Monthly: ${membershipBenefitIds().map((id) => serviceFor(id).name).join(", ")} (${money(membershipPlan.price)}/mo).`
+                  : ""
               }</span>
             </div>
           </div>
@@ -1560,6 +1614,18 @@
             : `Opens ${escapeHtml(shop.openTime || "09:00")}`)
         : "No chairs active";
 
+    const qInsight = state?.shopQueueInsights?.[shop.id];
+    const qPill = qInsight
+      ? qInsight.status === "free_now"
+        ? `<span class="eta-badge">🟢 Chair free now</span>`
+        : qInsight.status === "wait"
+          ? `<span class="next-slot-badge">⏱ ${escapeHtml(qInsight.label)}</span>`
+          : ""
+      : "";
+    const hhPill = shop.happyHour?.enabled
+      ? `<span class="squad-badge">🌙 Happy Hour -${Number(shop.happyHour.discount || 20)}%</span>`
+      : "";
+
     return `<article class="shop-card is-registered" data-registered-shop="${escapeHtml(shop.id)}">
       <div class="shop-card-media">
         ${imageFrame(shopCoverPhoto(shop), "shop-photo", `${shop.name} studio`, shop.name)}
@@ -1575,6 +1641,8 @@
               ${shop.claimStatus === "pending_review" ? `<span class="badge-pending-review">Claim verification pending</span>` : ""}
               <span class="open-badge ${openNow ? "is-open" : "is-closed"}">${openNow ? "Open now" : "Closed now"}</span>
               <span class="${hasTodaySlot ? "eta-badge" : "next-slot-badge"}">${escapeHtml(nextHint)}</span>
+              ${qPill}
+              ${hhPill}
             </div>
             <h3>${escapeHtml(shop.name)}</h3>
             <p>${escapeHtml(shop.area)} · ${escapeHtml(shop.city)}, ${escapeHtml(shop.region)}${shop.pincode ? ` · PIN ${escapeHtml(shop.pincode)}` : ""}</p>
@@ -2878,7 +2946,25 @@
               <div class="field"><label>Duration (min)</label><input name="duration" type="number" min="5" max="240" step="5" value="30" required /></div>
               <div class="field full"><label>Description</label><input name="description" maxlength="160" /></div>
               <button class="button-primary full" type="submit">Add service</button>
-            </form>`
+            </form>
+            <div class="section-heading"><div><h2>Off-Peak Happy Hour &amp; Wall QR Security</h2><p>Fill quiet afternoon chairs automatically or reset a lost printed wall QR.</p></div></div>
+            <form class="panel management-form" id="shop-happyhour-form">
+              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+              <div class="field"><label>Auto Happy Hour</label><select name="enabled"><option value="1" ${shop.happyHour?.enabled ? "selected" : ""}>Enabled</option><option value="0" ${!shop.happyHour?.enabled ? "selected" : ""}>Off</option></select></div>
+              <div class="field"><label>Discount (%)</label><input name="discount" type="number" min="5" max="70" value="${Number(shop.happyHour?.discount || 20)}" required /></div>
+              <div class="field"><label>Starts at</label><input type="time" name="start" value="${escapeHtml(shop.happyHour?.start || "12:00")}" required /></div>
+              <div class="field"><label>Ends at</label><input type="time" name="end" value="${escapeHtml(shop.happyHour?.end || "16:00")}" required /></div>
+              <div class="field full"><label>Happy Hour Days</label><div class="facility-picker">${days
+                .map(
+                  (d) => `<label><input type="checkbox" name="days" value="${d}" ${(shop.happyHour?.days || ["tue", "wed", "thu"]).includes(d) ? "checked" : ""}>${d.toUpperCase()}</label>`,
+                )
+                .join("")}</div></div>
+              <button class="button-primary full" type="submit">Save Happy Hour rules</button>
+            </form>
+            <div class="panel" style="margin-top:12px;padding:14px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+              <div><strong>Lost or damaged Wall QR sticker?</strong><p style="margin:3px 0 0;font-size:12px;color:var(--muted)">Rotate your permanent QR token so an old stolen poster stops checking in.</p></div>
+              <button class="button-danger" type="button" data-reset-shop-qr="${escapeHtml(shop.id)}">Rotate Shop QR</button>
+            </div>`
             : `<div class="empty-state">Register your first shop below to configure hours and services.</div>`
         }
         <div class="section-heading"><div><h2>Register a new shop</h2></div></div>
@@ -2980,19 +3066,63 @@
           return `<tr><td><div class="customer-line"><span class="customer-initial">${escapeHtml(b.initials)}</span><strong>${escapeHtml(b.name)}</strong></div></td><td><span class="tier-chip">${escapeHtml(b.tier || "regular")}</span></td><td>${money(b.base)}</td><td>${money(b.commission)}</td><td class="salary-total">${money(b.base + b.commission + barberIncentive(b.id))}</td><td><span class="payroll-status ${paid ? "" : "unpaid"}">${paid ? "Paid" : "Ready"}</span></td><td><button class="${paid ? "button-secondary" : "button-quiet"}" type="button" data-payroll="${escapeHtml(b.id)}">${paid ? "Undo" : "Mark paid"}</button></td></tr>`;
         })
         .join("");
+      const billing = state.ownerBilling || {
+        billingPlan: "per_booking",
+        rate,
+        creditLimit: 500,
+        cashCommissionOwed: 0,
+        onlinePayoutCredit: 0,
+        netBalanceDue: 0,
+        payAtSalonPaused: false,
+        integrityStats: { totalArrived: 0, postArrivalCancelled: 0, integrityRate: 100, alert: false },
+        ledger: [],
+      };
+      const ledgerHtml = (billing.ledger || []).length
+        ? billing.ledger
+            .slice(0, 12)
+            .map(
+              (entry) => `<tr><td>${escapeHtml(entry.createdAt.slice(0, 10))}</td><td><span class="tier-chip">${escapeHtml(entry.entryType)}</span></td><td>${escapeHtml(entry.note)}</td><td style="font-weight:700;color:${entry.amount > 0 ? "#b45309" : "#15803d"}">${entry.amount > 0 ? `+${money(entry.amount)} owed` : `${money(Math.abs(entry.amount))} credit`}</td></tr>`,
+            )
+            .join("")
+        : `<tr><td colspan="4" style="text-align:center;color:var(--muted)">No completed commission entries yet.</td></tr>`;
+
       tabHtml = `
         <div class="section-heading"><div><h2>Barber payroll &amp; incentives</h2></div><button class="button-secondary" type="button" data-export-payroll>Export CSV</button></div>
         <div class="panel" style="overflow-x:auto"><table class="salary-table"><thead><tr><th>Barber</th><th>Tier</th><th>Base</th><th>Commission</th><th>Total incl. bonus</th><th>Status</th><th></th></tr></thead><tbody>${payrollRows}</tbody></table></div>
-        <div class="section-heading"><div><h2>Incentive &amp; platform fee</h2></div></div>
+
+        <div class="section-heading"><div><h2>Partner Commission Wallet &amp; Billing Plan</h2><p>Online payments auto-offset Pay-at-Shop commission. Switch anytime between 3% per cut or Flat ₹299/mo Pro Pass.</p></div></div>
+        ${billing.payAtSalonPaused ? `<div class="notice" style="margin-bottom:12px;border-color:#dc2626"><strong>⚠ Pay at Salon Paused:</strong> Net Pay-at-Shop commission (${money(billing.netBalanceDue)}) exceeded your ${money(billing.creditLimit)} credit limit. Online payments still work; settle dues below to re-enable Cash / Pay at Salon.</div>` : ""}
+        ${billing.integrityStats?.alert ? `<div class="notice" style="margin-bottom:12px"><strong>QR Check-in Integrity Watch:</strong> ${billing.integrityStats.postArrivalCancelled} bookings cancelled after customer QR arrival (${billing.integrityStats.integrityRate}% completion rate).</div>` : ""}
+        <div class="stats" style="margin-bottom:14px">
+          ${stat("ACTIVE BILLING PLAN", billing.billingPlan === "monthly_pro" ? "Pro ₹299/mo" : `${billing.rate}% / Cut`, billing.billingPlan === "monthly_pro" ? `0% fee till ${billing.proPaidUntil}` : "Per-booking model", icons.star)}
+          ${stat("PAY-AT-SHOP FEES", money(billing.cashCommissionOwed), "Accumulated cash commissions", icons.coin)}
+          ${stat("ONLINE CREDIT OFFSET", money(billing.onlinePayoutCredit), "Prepaid online offsets", icons.check)}
+          ${stat("NET PLATFORM BALANCE", billing.netBalanceDue > 0 ? `${money(billing.netBalanceDue)} Due` : `${money(Math.abs(billing.netBalanceDue))} Credit`, `Limit ${money(billing.creditLimit)} · QR Integrity ${billing.integrityStats?.integrityRate ?? 100}%`, icons.calendar)}
+        </div>
+        <div class="panel" style="padding:16px;margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+          <div>
+            <strong>${billing.netBalanceDue > 0 ? `Settle Outstanding Platform Fee (${money(billing.netBalanceDue)})` : "Your commission balance is clear ✓"}</strong>
+            <p style="margin:3px 0 0;font-size:12px;color:var(--muted)">Online customer checkouts automatically offset Pay-at-Shop fees. Settle remaining dues via UPI/Razorpay.</p>
+          </div>
+          ${billing.netBalanceDue > 0 ? `<button class="button-primary" type="button" data-settle-commission="${billing.netBalanceDue}">Settle ${money(billing.netBalanceDue)} Now ✓</button>` : `<span class="arrival-badge">✓ Up to Date</span>`}
+        </div>
+        <form class="panel management-form" id="billing-plan-form" style="margin-bottom:12px">
+          <div class="field"><label>Billing plan</label><select name="billingPlan"><option value="per_booking" ${billing.billingPlan === "per_booking" ? "selected" : ""}>Starter · Per Booking (${rate}% fee)</option><option value="monthly_pro" ${billing.billingPlan === "monthly_pro" ? "selected" : ""}>Pro Partner Pass · ₹299/mo (0% fee)</option></select></div>
+          <div class="field"><label>Starter fee rate (%)</label><select name="rate">${[1, 2, 3, 4, 5].map((v) => `<option value="${v}" ${rate === v ? "selected" : ""}>${v}%</option>`).join("")}</select></div>
+          <div class="field"><label>Pay-at-Shop Credit Limit (₹)</label><input name="creditLimit" type="number" min="100" max="10000" step="100" value="${Number(billing.creditLimit || 500)}" required /></div>
+          <div class="field"><label>Gross Sales Overview</label><input value="${escapeHtml(`${attributed.length} visits · ${money(gross)}`)}" readonly /></div>
+          <button class="button-primary full" type="submit">Update billing plan &amp; credit limit</button>
+        </form>
+        <div class="panel" style="overflow-x:auto;margin-bottom:12px">
+          <div class="panel-heading"><strong>Recent Commission Ledger</strong><span>${(billing.ledger || []).length} entries</span></div>
+          <table class="salary-table"><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Amount</th></tr></thead><tbody>${ledgerHtml}</tbody></table>
+        </div>
+
+        <div class="section-heading"><div><h2>Barber Incentive Target</h2></div></div>
         <form class="panel management-form" id="incentive-form">
           <div class="field"><label>Monthly bonus (₹)</label><input name="amount" type="number" min="0" step="500" value="${Number(currentOwnerSettings().amount)}" required /></div>
           <div class="field"><label>Completed visits target</label><input name="target" type="number" min="1" value="${Number(currentOwnerSettings().target)}" required /></div>
           <button class="button-primary full" type="submit">Save incentive plan</button>
-        </form>
-        <form class="panel management-form" id="commission-form" style="margin-top:12px">
-          <div class="field"><label>Platform fee rate</label><select name="rate">${[1, 2, 3, 4, 5].map((v) => `<option value="${v}" ${rate === v ? "selected" : ""}>${v}%</option>`).join("")}</select></div>
-          <div class="field"><label>Attributed sales</label><input value="${escapeHtml(`${attributed.length} visits · ${money(gross)} gross · ${money(fee)} fee`)}" readonly /></div>
-          <button class="button-primary full" type="submit">Save demo rate</button>
         </form>
       `;
     }
@@ -3203,9 +3333,23 @@
     const subtotal = items.reduce((s, i) => s + i.price, 0) * guestCount;
     const useBenefit = guestCount === 1 && document.getElementById("booking-benefit").value === "use";
     const groupDiscount = !useBenefit && guestCount >= 3 ? Math.round(subtotal * 0.1) : 0;
+    const shopObj = shopFor(shopId);
+    const bDate = document.getElementById("booking-date")?.value || "";
+    const bTime = document.getElementById("booking-time")?.value || "";
+    let happyHourDiscount = 0;
+    let happyHourPct = 0;
+    if (!useBenefit && shopObj.happyHour?.enabled && bDate && bTime) {
+      const dayName = new Date(`${bDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
+      const days = shopObj.happyHour.days || [];
+      if ((!days.length || days.includes(dayName)) && bTime >= (shopObj.happyHour.start || "12:00") && bTime < (shopObj.happyHour.end || "16:00")) {
+        happyHourPct = Number(shopObj.happyHour.discount || 20);
+        happyHourDiscount = Math.round(((subtotal - groupDiscount) * happyHourPct) / 100);
+      }
+    }
+
     let promoDiscount = 0;
     const feedback = document.getElementById("promo-feedback");
-    if (!useBenefit && bookingCart.promoCode) {
+    if (!useBenefit && !happyHourDiscount && bookingCart.promoCode) {
       const promo = activePromotionsForShop(shopId).find(
         (p) => (p.code || "").toUpperCase() === bookingCart.promoCode.toUpperCase(),
       );
@@ -3220,52 +3364,191 @@
         feedback.textContent = "Invalid promo code for this shop.";
         feedback.dataset.state = "error";
       }
+    } else if (happyHourDiscount) {
+      feedback.textContent = `🌙 Happy Hour ${happyHourPct}% off applied automatically!`;
+      feedback.dataset.state = "success";
     } else {
       feedback.textContent = "";
     }
 
-    const total = useBenefit ? 0 : Math.max(0, subtotal - groupDiscount - promoDiscount);
+    const useLoyalty = !useBenefit && document.getElementById("booking-loyalty")?.value === "1" && (Number(state.customer?.loyaltyPoints) || 0) >= 100;
+    const preLoyalty = Math.max(0, subtotal - groupDiscount - happyHourDiscount - promoDiscount);
+    const loyaltyDiscount = useLoyalty ? Math.min(50, preLoyalty) : 0;
+    const total = useBenefit ? 0 : Math.max(0, preLoyalty - loyaltyDiscount);
     billEl.innerHTML = `
       <div><span>Subtotal (${items.length} services${guestCount > 1 ? ` × ${guestCount} guests` : ""})</span><span>${money(subtotal)}</span></div>
       ${groupDiscount ? `<div class="discount-row"><span>${escapeHtml(tr("squad.discountRow", "Wedding Squad / Group discount (10% off 3+)"))}</span><span>-${money(groupDiscount)}</span></div>` : ""}
+      ${happyHourDiscount ? `<div class="discount-row"><span>🌙 Happy Hour (${happyHourPct}% off)</span><span>-${money(happyHourDiscount)}</span></div>` : ""}
       ${promoDiscount ? `<div class="discount-row"><span>Promo discount (${escapeHtml(bookingCart.promoCode)})</span><span>-${money(promoDiscount)}</span></div>` : ""}
+      ${loyaltyDiscount ? `<div class="discount-row"><span>Loyalty reward (100 pts)</span><span>-${money(loyaltyDiscount)}</span></div>` : ""}
       ${useBenefit ? `<div class="discount-row"><span>Fresh Monthly benefit</span><span>-${money(subtotal)}</span></div>` : ""}
       <div class="bill-total"><span>Total payable</span><strong>${money(total)}</strong></div>
     `;
     updateCheckoutPaymentPreview(total, shopId);
   }
 
-  function upiQrSvg(payloadText, size = 108) {
-    const n = 21;
-    let hash = 2166136261;
-    for (let i = 0; i < payloadText.length; i += 1) {
-      hash ^= payloadText.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
-    }
-    const isFinder = (r, c) =>
-      (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
-    const finderOn = (r, c) => {
-      const lr = r >= n - 7 ? r - (n - 7) : r;
-      const lc = c >= n - 7 ? c - (n - 7) : c;
-      if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
-      if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
-      return false;
+  function encodeQrMatrix(text) {
+    // Compact ISO-18004 Byte Mode QR encoder (Versions 1-6, EC Level L) for real phone camera & BarcodeDetector scanning
+    const bytes = new TextEncoder().encode(String(text || ""));
+    const specs = [
+      [1, 19, 7, []],
+      [2, 34, 10, [6, 18]],
+      [3, 55, 15, [6, 22]],
+      [4, 80, 20, [6, 26]],
+      [5, 108, 26, [6, 30]],
+      [6, 136, 36, [6, 34]],
+    ];
+    let ver = specs.find((s) => bytes.length + 2 <= s[1]);
+    if (!ver) ver = specs[specs.length - 1];
+    const [version, dataCap, ecCount, alignPos] = ver;
+    const maxPayload = Math.min(bytes.length, dataCap - 2);
+    const size = version * 4 + 17;
+
+    const bits = [];
+    const pushBits = (val, len) => {
+      for (let i = len - 1; i >= 0; i -= 1) bits.push((val >> i) & 1);
     };
+    pushBits(0b0100, 4);
+    pushBits(maxPayload, 8);
+    for (let i = 0; i < maxPayload; i += 1) pushBits(bytes[i], 8);
+    pushBits(0, Math.min(4, dataCap * 8 - bits.length));
+    while (bits.length % 8) bits.push(0);
+    const pads = [0xec, 0x11];
+    let pIdx = 0;
+    while (bits.length < dataCap * 8) {
+      pushBits(pads[pIdx % 2], 8);
+      pIdx += 1;
+    }
+    const dataCw = [];
+    for (let i = 0; i < dataCap; i += 1) {
+      let b = 0;
+      for (let k = 0; k < 8; k += 1) b = (b << 1) | bits[i * 8 + k];
+      dataCw.push(b);
+    }
+
+    const gfExp = new Uint8Array(512);
+    const gfLog = new Uint8Array(256);
+    for (let i = 0, x = 1; i < 255; i += 1) {
+      gfExp[i] = x;
+      gfExp[i + 255] = x;
+      gfLog[x] = i;
+      x = x & 0x80 ? (x << 1) ^ 0x11d : x << 1;
+    }
+    const gfMul = (a, b) => (a && b ? gfExp[gfLog[a] + gfLog[b]] : 0);
+    const rsDiv = (data, deg) => {
+      let gen = [1];
+      for (let i = 0; i < deg; i += 1) {
+        const next = new Array(gen.length + 1).fill(0);
+        for (let j = 0; j < gen.length; j += 1) {
+          next[j] ^= gen[j];
+          next[j + 1] ^= gfMul(gen[j], gfExp[i]);
+        }
+        gen = next;
+      }
+      const res = [...data, ...new Array(deg).fill(0)];
+      for (let i = 0; i < data.length; i += 1) {
+        const c = res[i];
+        if (!c) continue;
+        for (let j = 0; j < gen.length; j += 1) res[i + j] ^= gfMul(gen[j], c);
+      }
+      return res.slice(data.length);
+    };
+    const ecCw = rsDiv(dataCw, ecCount);
+    const fullBits = [];
+    [...dataCw, ...ecCw].forEach((b) => {
+      for (let i = 7; i >= 0; i -= 1) fullBits.push((b >> i) & 1);
+    });
+
+    const m = Array.from({ length: size }, () => new Array(size).fill(-1));
+    const fixed = Array.from({ length: size }, () => new Array(size).fill(false));
+    const setMod = (r, c, v) => {
+      if (r >= 0 && c >= 0 && r < size && c < size) {
+        m[r][c] = v ? 1 : 0;
+        fixed[r][c] = true;
+      }
+    };
+    const drawFinder = (r0, c0) => {
+      for (let dr = -1; dr <= 7; dr += 1) {
+        for (let dc = -1; dc <= 7; dc += 1) {
+          const on =
+            dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6 &&
+            (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+          setMod(r0 + dr, c0 + dc, on);
+        }
+      }
+    };
+    drawFinder(0, 0);
+    drawFinder(0, size - 7);
+    drawFinder(size - 7, 0);
+    for (let i = 8; i < size - 8; i += 1) {
+      setMod(6, i, i % 2 === 0);
+      setMod(i, 6, i % 2 === 0);
+    }
+    if (alignPos.length === 2) {
+      const p = alignPos[1];
+      for (let dr = -2; dr <= 2; dr += 1) {
+        for (let dc = -2; dc <= 2; dc += 1) {
+          setMod(p + dr, p + dc, Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0));
+        }
+      }
+    }
+    setMod(size - 8, 8, 1);
+    for (let i = 0; i < 9; i += 1) {
+      if (!fixed[8][i]) setMod(8, i, 0);
+      if (!fixed[i][8]) setMod(i, 8, 0);
+    }
+    for (let i = 0; i < 8; i += 1) {
+      if (!fixed[8][size - 1 - i]) setMod(8, size - 1 - i, 0);
+      if (!fixed[size - 1 - i][8]) setMod(size - 1 - i, 8, 0);
+    }
+
+    let bitIdx = 0;
+    let dir = -1;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let step = 0; step < size; step += 1) {
+        const r = dir === -1 ? size - 1 - step : step;
+        for (const c of [right, right - 1]) {
+          if (!fixed[r][c]) {
+            const bit = bitIdx < fullBits.length ? fullBits[bitIdx++] : 0;
+            // Mask 0: (r + c) % 2 === 0
+            m[r][c] = bit ^ ((r + c) % 2 === 0 ? 1 : 0);
+          }
+        }
+      }
+      dir = -dir;
+    }
+
+    // Format info for EC Level L (01) + Mask 0 (000) -> 0x77c4 (15 bits pre-XORed with 101010000010010)
+    const fmt = 0x77c4;
+    const fBits = [];
+    for (let i = 14; i >= 0; i -= 1) fBits.push((fmt >> i) & 1);
+    const coords1 = [
+      [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8],
+      [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8],
+    ];
+    const coords2 = [
+      [size - 1, 8], [size - 2, 8], [size - 3, 8], [size - 4, 8], [size - 5, 8], [size - 6, 8], [size - 7, 8],
+      [8, size - 8], [8, size - 7], [8, size - 6], [8, size - 5], [8, size - 4], [8, size - 3], [8, size - 2], [8, size - 1],
+    ];
+    for (let i = 0; i < 15; i += 1) {
+      m[coords1[i][0]][coords1[i][1]] = fBits[i];
+      m[coords2[i][0]][coords2[i][1]] = fBits[i];
+    }
+    return m;
+  }
+
+  function upiQrSvg(payloadText, size = 108) {
+    const matrix = encodeQrMatrix(payloadText);
+    const n = matrix.length;
     let rects = "";
     for (let r = 0; r < n; r += 1) {
       for (let c = 0; c < n; c += 1) {
-        let on = false;
-        if (isFinder(r, c)) {
-          on = finderOn(r, c);
-        } else {
-          hash ^= (r * 31 + c * 17) & 0xff;
-          hash = Math.imul(hash, 16777619);
-          on = (hash >>> 28) % 2 === 0;
-        }
-        if (on) rects += `<rect x="${c + 1}" y="${r + 1}" width="1" height="1" rx="0.15" />`;
+        if (matrix[r][c] === 1) rects += `<rect x="${c + 2}" y="${r + 2}" width="1" height="1" />`;
       }
     }
-    return `<svg viewBox="0 0 ${n + 2} ${n + 2}" width="${size}" height="${size}" class="qr-svg" role="img" aria-label="UPI preview QR code"><rect x="0" y="0" width="${n + 2}" height="${n + 2}" fill="#ffffff" rx="2"/><g fill="#111827">${rects}</g></svg>`;
+    const vb = n + 4;
+    return `<svg viewBox="0 0 ${vb} ${vb}" width="${size}" height="${size}" class="qr-svg" role="img" aria-label="Scannable QR code"><rect x="0" y="0" width="${vb}" height="${vb}" fill="#ffffff" rx="2"/><g fill="#111827">${rects}</g></svg>`;
   }
 
   function updateCheckoutPaymentPreview(computedTotal = null, shopIdOverride = null) {
@@ -3393,11 +3676,44 @@
       rzOption.hidden = !razorpayEnabled;
       rzOption.disabled = !razorpayEnabled;
     }
+    const paySalonOpt = document.getElementById("booking-pay-salon-option");
+    const payMethodSel = document.getElementById("booking-payment-method");
+    const billingStatus = state.shopBillingStatus?.[initialShopId];
+    const salonPaused = Boolean(billingStatus?.payAtSalonPaused);
+    if (paySalonOpt && payMethodSel) {
+      paySalonOpt.disabled = salonPaused;
+      paySalonOpt.textContent = salonPaused
+        ? "Pay at salon (Temporarily paused — choose online)"
+        : "Pay at salon (Cash / UPI in studio)";
+      if (salonPaused && payMethodSel.value === "at_salon") {
+        payMethodSel.value = razorpayEnabled ? "razorpay" : "upi_intent";
+      }
+    }
+    const loyaltyField = document.getElementById("loyalty-use-field");
+    const loyaltyPtsEl = document.getElementById("loyalty-pts-label");
+    const loyaltySel = document.getElementById("booking-loyalty");
+    const pts = Number(state.customer?.loyaltyPoints) || 0;
+    if (loyaltyField && loyaltyPtsEl && loyaltySel) {
+      loyaltyPtsEl.textContent = String(pts);
+      loyaltyField.hidden = pts < 100;
+      if (pts < 100) loyaltySel.value = "";
+    }
+    const usualStyleEl = document.getElementById("booking-usual-style");
+    const chosenBarberId = document.getElementById("booking-barber")?.value;
+    const savedStyle = chosenBarberId ? state.customer?.styleNotes?.[chosenBarberId]?.note : "";
+    if (usualStyleEl) {
+      usualStyleEl.hidden = !savedStyle;
+      if (savedStyle) {
+        usualStyleEl.innerHTML = `<div class="notice" style="padding:8px 11px">✂ <strong>Your usual style with ${escapeHtml(barberFor(chosenBarberId).name)}:</strong> ${escapeHtml(savedStyle)}</div>`;
+      }
+    }
     const payNoteEl = document.getElementById("checkout-payment-note");
     if (payNoteEl) {
-      payNoteEl.textContent = razorpayEnabled
-        ? "Your booking generates a 4-digit check-in PIN. Choose verified online checkout (Razorpay UPI / Card) or Pay at salon."
-        : "Your booking generates a 4-digit check-in PIN for the barber. Choose Pay at salon to settle at the studio.";
+      payNoteEl.textContent = salonPaused
+        ? "Pay at salon is paused for this studio until platform balance settles. Please complete online checkout."
+        : razorpayEnabled
+          ? "Your booking generates a 4-digit check-in PIN. Choose verified online checkout (Razorpay UPI / Card) or Pay at salon."
+          : "Your booking generates a 4-digit check-in PIN for the barber. Choose Pay at salon to settle at the studio.";
     }
 
     renderCheckoutCart();
@@ -3508,6 +3824,8 @@
   }
 
   function closeSecondaryModal() {
+    stopQrScanner();
+    stopKioskPolling();
     secondaryModal.hidden = true;
     secondaryModal.innerHTML = "";
   }
@@ -3611,25 +3929,215 @@
     secondaryModal.innerHTML = `<div class="modal qr-poster-sheet">
       <div class="modal-header">
         <div>
-          <div class="eyebrow">Reception Check-in Poster</div>
+          <div class="eyebrow">Permanent Shop Wall Sticker · Print Once Forever</div>
           <h2>${escapeHtml(shop.name)}</h2>
           <p>${escapeHtml(shop.address || `${shop.area}, ${shop.city}`)}</p>
         </div>
         <button class="close-button" data-close-secondary type="button">×</button>
       </div>
       <div class="qr-poster-card">
-        <div class="qr-poster-svg">${upiQrSvg(arrivalUrl, 184)}</div>
+        <div class="qr-poster-svg">${upiQrSvg(arrivalUrl, 192)}</div>
         <strong>Scan when you walk into ${escapeHtml(shop.name)}</strong>
-        <p style="margin:0;color:var(--muted);font-size:13px">Your barber sees your green <em>In Shop</em> badge right away and starts your chair in one tap.</p>
-        <div class="qr-poster-code"><span>TODAY'S CODE</span><strong>${escapeHtml(info.deskCode)}</strong></div>
+        <p style="margin:0;color:var(--muted);font-size:12px">Laminate &amp; stick this permanent QR on your mirror or counter once. Customers scan to check in OR join the walk-in queue.</p>
       </div>
       <div class="modal-actions">
-        <button class="button-secondary" data-copy-arrival-url="${escapeHtml(arrivalUrl)}" type="button">Copy Arrival Link</button>
-        <button class="button-secondary" id="print-receipt-btn" type="button">Print Poster</button>
+        <button class="button-secondary" data-copy-arrival-url="${escapeHtml(arrivalUrl)}" type="button">Copy QR Link</button>
+        <button class="button-secondary" data-open-kiosk="${escapeHtml(shop.id)}" type="button">Counter Kiosk</button>
+        <button class="button-secondary" id="print-receipt-btn" type="button">Print Permanent Poster</button>
         <button class="button-primary" data-close-secondary type="button">Done</button>
       </div>
     </div>`;
     secondaryModal.hidden = false;
+  }
+
+  function openCounterKioskModal(shopId) {
+    const shop = shopFor(shopId);
+    const info = shopDeskCheckinInfo(shop.id);
+    if (!info) return;
+    const arrivalUrl = `${window.location.origin}/?arrivalShop=${encodeURIComponent(shop.id)}&token=${encodeURIComponent(info.qrToken)}`;
+    secondaryModal.innerHTML = `<div class="modal modal-wide qr-poster-sheet">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">Live Reception / Mirror Kiosk</div>
+          <h2>${escapeHtml(shop.name)}</h2>
+          <p>Keep this open on a counter phone or tablet — auto-refreshes every 8s.</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button">×</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;align-items:start">
+        <div class="qr-poster-card">
+          <div class="qr-poster-svg">${upiQrSvg(arrivalUrl, 176)}</div>
+          <strong>Scan to Check In</strong>
+          <div class="qr-poster-code"><span>BACKUP</span><strong id="kiosk-code-val">${escapeHtml(info.deskCode)}</strong></div>
+        </div>
+        <div class="panel" style="padding:12px">
+          <strong style="display:block;margin-bottom:8px">Live Chair Queue</strong>
+          <div id="kiosk-queue-list" style="display:grid;gap:8px;font-size:12px">Loading live queue...</div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="button-primary" data-close-secondary type="button">Close Kiosk</button>
+      </div>
+    </div>`;
+    secondaryModal.hidden = false;
+    const refreshKiosk = async () => {
+      try {
+        const res = await apiRequest(`/api/kiosk?shopId=${encodeURIComponent(shop.id)}&token=${encodeURIComponent(info.qrToken)}`);
+        const codeEl = document.getElementById("kiosk-code-val");
+        const listEl = document.getElementById("kiosk-queue-list");
+        if (codeEl) codeEl.textContent = res.deskCode || info.deskCode;
+        if (listEl) {
+          listEl.innerHTML = (res.queue || []).length
+            ? res.queue
+                .map(
+                  (q) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:8px"><span><strong>${escapeHtml(q.customerFirst)}</strong> · ${escapeHtml(q.barberName)} (${escapeHtml(q.time)})</span><span class="status status-${escapeHtml(q.status)}">${q.status === "in_progress" ? "In Chair" : q.arrived ? "In Shop ✓" : "Booked"}</span></div>`,
+                )
+                .join("")
+            : `<span style="color:var(--muted)">No active queue — chairs ready!</span>`;
+        }
+      } catch {}
+    };
+    refreshKiosk();
+    stopKioskPolling();
+    kioskPollTimer = setInterval(refreshKiosk, 8000);
+  }
+
+  function openWalkinModal(shopId) {
+    const shop = shopFor(shopId);
+    const shopBarbers = barbersForShop(shop);
+    const shopServices = servicesForShop(shop);
+    secondaryModal.innerHTML = `<form class="modal" id="walkin-form" data-shop-id="${escapeHtml(shop.id)}">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">Walk-In Token Queue</div>
+          <h2>Add Walk-In Customer</h2>
+          <p>Places a walk-in straight into ${escapeHtml(shop.name)}'s live queue so booked ETAs stay accurate.</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button">×</button>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>Customer name</label><input name="guestName" required minlength="2" placeholder="e.g. Suresh Raina" /></div>
+        <div class="field"><label>Phone (optional)</label><input name="guestPhone" type="tel" placeholder="9876543210" /></div>
+        <div class="field"><label>Barber</label><select name="barberId">${shopBarbers.map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)}</option>`).join("")}</select></div>
+        <div class="field"><label>Service</label><select name="serviceId">${shopServices.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} · ${money(s.price)}</option>`).join("")}</select></div>
+      </div>
+      <div class="modal-actions">
+        <button class="button-secondary" data-close-secondary type="button">Cancel</button>
+        <button class="button-primary" type="submit">Add to Live Queue ✓</button>
+      </div>
+    </form>`;
+    secondaryModal.hidden = false;
+  }
+
+  function openStyleNoteModal(appointmentId) {
+    const appt = state.appointments.find((a) => a.id === appointmentId);
+    if (!appt) return;
+    secondaryModal.innerHTML = `<form class="modal" id="style-note-form" data-appointment-id="${escapeHtml(appointmentId)}">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">Customer Style Memory</div>
+          <h2>Save Cut Note · ${escapeHtml(appt.customer)}</h2>
+          <p>Remember guards, razor preferences &amp; products for their next booking.</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button">×</button>
+      </div>
+      <div class="form-grid">
+        <div class="field full"><label>Cut / beard note</label><textarea name="styleNote" maxlength="240" placeholder="e.g. #1.5 mid skin fade, scissor trim top, zero razor irritation">${escapeHtml(appt.styleNote || appt.lastStyleNote || "")}</textarea></div>
+      </div>
+      <div class="modal-actions">
+        <button class="button-secondary" data-close-secondary type="button">Cancel</button>
+        <button class="button-primary" type="submit">Save Style Note ✓</button>
+      </div>
+    </form>`;
+    secondaryModal.hidden = false;
+  }
+
+  function openLateRecoveryModal(data) {
+    secondaryModal.innerHTML = `<div class="modal">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">Late Arrival Recovery</div>
+          <h2>Missed ${escapeHtml(data.originalTime || "")} Slot at ${escapeHtml(data.shopName || "Salon")}</h2>
+          <p>${escapeHtml(data.error || "Request the next open chair right after the current customer!")}</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button">×</button>
+      </div>
+      <div class="notice" style="margin-bottom:14px">Estimated priority chair opening: <strong>${escapeHtml(data.estimatedNextTime || "Next Chair")}</strong>. Your barber will be notified immediately.</div>
+      <div class="modal-actions">
+        <button class="button-secondary" data-close-secondary type="button">Close</button>
+        <button class="button-primary" data-confirm-late-recover="${escapeHtml(data.appointmentId)}" data-recover-shop="${escapeHtml(data.shopId)}" type="button">Request Priority Next Chair ✓</button>
+      </div>
+    </div>`;
+    secondaryModal.hidden = false;
+  }
+
+  async function openQrScannerModal(fallbackAppointmentId = "") {
+    secondaryModal.innerHTML = `<div class="modal">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">In-App Shop Check-in</div>
+          <h2>Scan Permanent Shop QR</h2>
+          <p>Point your rear camera at the reception desk or mirror QR sticker.</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button">×</button>
+      </div>
+      <div class="qr-poster-card">
+        <video id="qr-scanner-video" autoplay playsinline muted style="width:100%;max-height:240px;border-radius:12px;background:#0b0d11;object-fit:cover"></video>
+        <div id="qr-scanner-status" style="font-size:12px;color:var(--muted)">Starting camera...</div>
+      </div>
+      <div class="modal-actions">
+        ${fallbackAppointmentId ? `<button class="button-secondary" data-arrive-id="${escapeHtml(fallbackAppointmentId)}" type="button">Enter 4-Digit Backup Code</button>` : ""}
+        <button class="button-primary" data-close-secondary type="button">Close</button>
+      </div>
+    </div>`;
+    secondaryModal.hidden = false;
+    const statusEl = document.getElementById("qr-scanner-status");
+    const videoEl = document.getElementById("qr-scanner-video");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      if (statusEl) statusEl.textContent = "Camera preview unsupported in this browser — use your phone's Camera app or enter the 4-digit backup code.";
+      return;
+    }
+    try {
+      activeQrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      if (!videoEl || secondaryModal.hidden) {
+        stopQrScanner();
+        return;
+      }
+      videoEl.srcObject = activeQrStream;
+      await videoEl.play().catch(() => {});
+      if (typeof window.BarcodeDetector === "undefined") {
+        if (statusEl) statusEl.textContent = "Point your phone's default Camera app at the sticker OR use the 4-digit backup code shown by your barber.";
+        return;
+      }
+      if (statusEl) statusEl.textContent = "Scanning for Fade Masters shop QR...";
+      const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+      const scanTick = async () => {
+        if (secondaryModal.hidden || !activeQrStream) return;
+        try {
+          if (videoEl.readyState >= 2) {
+            const codes = await detector.detect(videoEl);
+            for (const c of codes) {
+              try {
+                const parsed = new URL(c.rawValue);
+                const shopId = parsed.searchParams.get("arrivalShop");
+                const token = parsed.searchParams.get("token");
+                if (shopId && token) {
+                  stopQrScanner();
+                  closeSecondaryModal();
+                  pendingArrivalScan = { shopId, token };
+                  await processPendingArrivalScan();
+                  return;
+                }
+              } catch {}
+            }
+          }
+        } catch {}
+        activeQrTimer = setTimeout(scanTick, 260);
+      };
+      activeQrTimer = setTimeout(scanTick, 350);
+    } catch {
+      if (statusEl) statusEl.textContent = "Camera permission blocked or no camera detected — ask your barber for the 4-digit backup code.";
+    }
   }
 
   function openArriveCodeModal(appointmentId) {
@@ -3641,17 +4149,18 @@
         <div>
           <div class="eyebrow">Arrival Verification</div>
           <h2>I'm at ${escapeHtml(shop.name)}</h2>
-          <p>Enter today's 4-digit Counter Code displayed at the reception desk, or scan the Shop QR at the entrance.</p>
+          <p>Scan the permanent Shop QR sticker with your camera OR type today's digital 4-digit backup code.</p>
         </div>
         <button class="close-button" data-close-secondary type="button">×</button>
       </div>
       <div class="form-grid">
         <div class="field full">
-          <label for="arrive-desk-code">Today's 4-digit Counter Code</label>
+          <label for="arrive-desk-code">Today's 4-digit Backup Code</label>
           <input id="arrive-desk-code" name="deskCode" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="e.g. 4821" required />
         </div>
       </div>
       <div class="modal-actions">
+        <button class="button-secondary" data-open-qr-scanner="${escapeHtml(appointmentId)}" type="button">📷 Scan QR Instead</button>
         <button class="button-secondary" data-close-secondary type="button">Cancel</button>
         <button class="button-primary" type="submit">Confirm I'm at Shop ✓</button>
       </div>
@@ -3660,10 +4169,12 @@
     document.getElementById("arrive-desk-code")?.focus();
   }
 
+  let lastScannedTokenInfo = null;
   async function processPendingArrivalScan() {
     if (!pendingArrivalScan || currentUser !== "customer") return;
     const scan = pendingArrivalScan;
     pendingArrivalScan = null;
+    lastScannedTokenInfo = scan;
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete("arrivalShop");
@@ -3680,7 +4191,11 @@
       render();
       showToast(`Checked in at ${result.shopName || "the shop"}! Your barber knows you're waiting.`);
     } catch (err) {
-      showToast(err.message);
+      if (err.data?.recoveryEligible) {
+        openLateRecoveryModal(err.data);
+      } else {
+        showToast(err.message);
+      }
     }
   }
 
@@ -4340,7 +4855,7 @@
       refreshCheckoutSlots(document.getElementById("booking-time").value);
     } else if (event.target.id === "booking-group-label") {
       renderCheckoutCart();
-    } else if (event.target.id === "booking-benefit") {
+    } else if (event.target.id === "booking-benefit" || event.target.id === "booking-loyalty") {
       renderCheckoutCart();
     } else if (event.target.id === "booking-payment-method") {
       const note = document.getElementById("checkout-payment-note");
@@ -4862,6 +5377,157 @@
       return;
     }
 
+    const openKioskBtn = event.target.closest("[data-open-kiosk]");
+    if (openKioskBtn && (currentUser === "barber" || isOwner())) {
+      openCounterKioskModal(openKioskBtn.dataset.openKiosk);
+      return;
+    }
+
+    const openWalkinBtn = event.target.closest("[data-open-walkin]");
+    if (openWalkinBtn && (currentUser === "barber" || isOwner())) {
+      openWalkinModal(openWalkinBtn.dataset.openWalkin);
+      return;
+    }
+
+    const barberBufBtn = event.target.closest("[data-barber-buffer]");
+    if (barberBufBtn && currentUser === "barber") {
+      const minutes = Number(barberBufBtn.dataset.barberBuffer) || 0;
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/barbers/${encodeURIComponent(signedInBarberId)}/delay-buffer`, {
+            method: "POST",
+            body: { minutes },
+          }),
+        );
+        render();
+        showToast(minutes > 0 ? `Added +${minutes} min queue delay buffer & notified waiting customers.` : "Cleared queue delay buffer.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const qrScanBtn = event.target.closest("[data-open-qr-scanner]");
+    if (qrScanBtn && currentUser === "customer") {
+      openQrScannerModal(qrScanBtn.dataset.openQrScanner || "");
+      return;
+    }
+
+    const bumpBtn = event.target.closest("[data-bump-id]");
+    if (bumpBtn && (currentUser === "barber" || isOwner())) {
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/bookings/${encodeURIComponent(bumpBtn.dataset.bumpId)}/bump-next`, {
+            method: "POST",
+            body: {},
+          }),
+        );
+        render();
+        showToast("Shifted customer immediately behind current active chair ↪");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const styleNoteBtn = event.target.closest("[data-style-note-id]");
+    if (styleNoteBtn && (currentUser === "barber" || isOwner())) {
+      openStyleNoteModal(styleNoteBtn.dataset.styleNoteId);
+      return;
+    }
+
+    const lateRecoverBtn = event.target.closest("[data-late-recover-id]");
+    if (lateRecoverBtn && currentUser === "customer") {
+      const id = lateRecoverBtn.dataset.lateRecoverId;
+      const appt = state.appointments.find((a) => a.id === id);
+      openLateRecoveryModal({
+        appointmentId: id,
+        shopId: appt?.shopId || "",
+        shopName: shopForAppointment(appt || {}).name,
+        originalTime: appt?.time || "",
+        estimatedNextTime: "Next Chair",
+        error: "Ask the barber to place you right behind the active chair.",
+      });
+      return;
+    }
+
+    const confirmLateBtn = event.target.closest("[data-confirm-late-recover]");
+    if (confirmLateBtn && currentUser === "customer") {
+      const id = confirmLateBtn.dataset.confirmLateRecover;
+      let token = lastScannedTokenInfo?.token || "";
+      let deskCode = "";
+      if (!token) {
+        deskCode = String(window.prompt("Enter today's 4-digit shop code shown by your barber:") || "").trim();
+        if (!deskCode) return;
+      }
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/bookings/${encodeURIComponent(id)}/recover-late`, {
+            method: "POST",
+            body: { token, deskCode },
+          }),
+        );
+        closeSecondaryModal();
+        render();
+        showToast("Priority next-chair request sent to your barber ✓");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const acceptRecoveryBtn = event.target.closest("[data-accept-recovery-id]");
+    if (acceptRecoveryBtn && (currentUser === "barber" || isOwner())) {
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/bookings/${encodeURIComponent(acceptRecoveryBtn.dataset.acceptRecoveryId)}/accept-recovery`, {
+            method: "POST",
+            body: {},
+          }),
+        );
+        render();
+        showToast("Customer placed in next available chair slot ✓");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const resetQrBtn = event.target.closest("[data-reset-shop-qr]");
+    if (resetQrBtn && isOwner()) {
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/shops/${encodeURIComponent(resetQrBtn.dataset.resetShopQr)}/reset-qr`, {
+            method: "POST",
+            body: {},
+          }),
+        );
+        render();
+        showToast("Shop QR rotated! Reprint a new permanent sticker for the counter.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const settleCommBtn = event.target.closest("[data-settle-commission]");
+    if (settleCommBtn && isOwner()) {
+      const due = Number(settleCommBtn.dataset.settleCommission) || 0;
+      try {
+        applyBootstrap(
+          await apiRequest("/api/owner/commission/settle", {
+            method: "POST",
+            body: { amount: due, method: "UPI / Partner Wallet" },
+          }),
+        );
+        render();
+        showToast("Platform commission settled! Pay at Salon is active ✓");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
     const copyArrivalUrlBtn = event.target.closest("[data-copy-arrival-url]");
     if (copyArrivalUrlBtn) {
       navigator.clipboard?.writeText(copyArrivalUrlBtn.dataset.copyArrivalUrl).catch(() => {});
@@ -5330,6 +5996,94 @@
       return;
     }
 
+    if (form.id === "walkin-form" && (currentUser === "barber" || isOwner())) {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        const res = await apiRequest(`/api/shops/${encodeURIComponent(form.dataset.shopId)}/walkin`, {
+          method: "POST",
+          body: {
+            guestName: String(data.get("guestName") || "").trim(),
+            guestPhone: String(data.get("guestPhone") || "").trim(),
+            barberId: String(data.get("barberId") || ""),
+            serviceId: String(data.get("serviceId") || ""),
+          },
+        });
+        applyBootstrap(res);
+        closeSecondaryModal();
+        render();
+        showToast(`Walk-in added for ${res.time} in Live Queue ✓`);
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "style-note-form" && (currentUser === "barber" || isOwner())) {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/bookings/${encodeURIComponent(form.dataset.appointmentId)}`, {
+            method: "PATCH",
+            body: { styleNote: String(data.get("styleNote") || "").trim() },
+          }),
+        );
+        closeSecondaryModal();
+        render();
+        showToast("Customer style note saved ✓");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "shop-happyhour-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/shops/${encodeURIComponent(String(data.get("shop")))}/happy-hour`, {
+            method: "PUT",
+            body: {
+              enabled: String(data.get("enabled")) === "1",
+              discount: Number(data.get("discount") || 20),
+              start: String(data.get("start") || "12:00"),
+              end: String(data.get("end") || "16:00"),
+              days: data.getAll("days"),
+            },
+          }),
+        );
+        render();
+        showToast("Happy Hour auto-discount settings saved!");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "billing-plan-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        applyBootstrap(
+          await apiRequest("/api/owner/billing-plan", {
+            method: "POST",
+            body: {
+              billingPlan: String(data.get("billingPlan") || "per_booking"),
+              rate: Number(data.get("rate") || 3),
+              creditLimit: Number(data.get("creditLimit") || 500),
+            },
+          }),
+        );
+        render();
+        showToast("Partner billing plan updated!");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
     if (form.id === "arrive-code-form" && currentUser === "customer") {
       event.preventDefault();
       const data = new FormData(form);
@@ -5762,6 +6516,7 @@
       paymentMethod,
       membershipBenefit:
         String(data.get("benefit") || "") === "use" ? bookingCart.serviceIds[0] : null,
+      useLoyaltyReward: String(data.get("useLoyaltyReward") || "") === "1",
       note: String(data.get("note") || "").trim(),
     };
     try {

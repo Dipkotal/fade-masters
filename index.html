@@ -659,6 +659,14 @@
               <option value="use">Use this month's included visit</option>
             </select>
           </div>
+          <div class="field full" id="loyalty-use-field" hidden>
+            <label for="booking-loyalty">Verified-Visit Loyalty Reward (<span id="loyalty-pts-label">0</span> pts)</label>
+            <select id="booking-loyalty" name="useLoyaltyReward">
+              <option value="">Save my points for later</option>
+              <option value="1">Redeem 100 pts for ₹50 off this visit</option>
+            </select>
+          </div>
+          <div class="field full" id="booking-usual-style" hidden></div>
           <div class="field">
             <label for="booking-barber" data-i18n="checkout.barber">Choose your barber</label
             ><select id="booking-barber" name="barber" required></select>
@@ -685,7 +693,7 @@
           <div class="field">
             <label for="booking-payment-method">Payment option</label>
             <select id="booking-payment-method" name="paymentMethod">
-              <option value="at_salon">Pay at salon (Cash / UPI in studio)</option>
+              <option id="booking-pay-salon-option" value="at_salon">Pay at salon (Cash / UPI in studio)</option>
               <option id="booking-payment-razorpay" value="razorpay" hidden disabled>Pay Online (UPI / Card / NetBanking via Razorpay)</option>
               <option value="upi_intent">UPI / Online intent preview (Demo)</option>
             </select>
