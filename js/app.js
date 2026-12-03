@@ -238,7 +238,9 @@
   const toast = document.getElementById("toast");
 
   let currentView = "shops";
-  let authScreenOpen = false;
+  let authScreenOpen = true;
+  let lastCheckoutBillTotal = 0;
+  let savedServicesBeforeCustom = null;
   let activeSegment = "all";
   let themeMode = (() => {
     try {
@@ -603,7 +605,18 @@
       Array.isArray(appointment.serviceIds) && appointment.serviceIds.length
         ? appointment.serviceIds
         : [appointment.serviceId];
-    return ids.map((id) => serviceFor(id, appointment.shopId));
+    return ids.map((id) =>
+      id === "custom-cut"
+        ? {
+            id: "custom-cut",
+            name: appointment.referenceLabel || "Custom Cut",
+            price: Number(appointment.price) || 0,
+            duration: Number(appointment.durationMinutes) || 45,
+            category: "Custom",
+            description: "Custom style quoted by barber",
+          }
+        : serviceFor(id, appointment.shopId),
+    );
   };
 
   const appointmentAmount = (appointment) =>
@@ -2393,10 +2406,11 @@
           <input id="missing-hours" name="open" value="09:30–20:30" maxlength="60" />
         </div>
         <div class="field">
-          <label for="missing-photo">Shop photo URL or upload (optional)</label>
-          <div class="upload-row">
-            <input id="missing-photo" name="photo" type="text" placeholder="Auto studio photo if blank" />
-            <label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label>
+          <label for="missing-photo">Shop photo (optional · upload real image)</label>
+          <div class="upload-row" style="display:flex;gap:8px;align-items:center">
+            <label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label>
+            <img class="ref-look-thumb" data-upload-preview="photo" alt="Shop photo preview" hidden />
+            <input id="missing-photo" name="photo" type="text" placeholder="Auto studio photo if blank (or link)" />
           </div>
         </div>
         <div class="field full">
@@ -2925,17 +2939,19 @@
       ${claim ? `<div class="field full"><label>Owner verification (UPI ID, GSTIN, or Google Maps proof · optional)</label><input name="claimProof" maxlength="300" placeholder="Needed only if your phone differs from the directory phone (${escapeHtml(claim?.phone || "unlisted")})" /></div>` : ""}
       <div class="field full"><label>Full address</label><input name="address" required value="${escapeHtml(claim?.address || "")}" /></div>
       <div class="field">
-        <label>Shop photo URL or upload</label>
-        <div class="upload-row">
-          <input name="photo" type="text" placeholder="https://... or upload" value="${escapeHtml(claim?.photo || claim?.fallbackPhoto || "")}" />
-          <label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label>
+        <label>Shop photo (upload original image)</label>
+        <div class="upload-row" style="display:flex;gap:8px;align-items:center">
+          <label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label>
+          <img class="ref-look-thumb" data-upload-preview="photo" alt="Shop photo preview" ${safeImageUrl(claim?.photo || claim?.fallbackPhoto) ? `src="${escapeHtml(safeImageUrl(claim?.photo || claim?.fallbackPhoto))}"` : "hidden"} />
+          <input name="photo" type="text" placeholder="Upload or paste image link" value="${escapeHtml(claim?.photo || claim?.fallbackPhoto || "")}" />
         </div>
       </div>
       <div class="field full">
-        <label>Gallery photo URL or upload (optional)</label>
-        <div class="upload-row">
-          <input name="workPhoto" type="text" placeholder="https://... or upload" value="${escapeHtml(claim?.fallbackPhoto || "")}" />
-          <label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="workPhoto" hidden /></label>
+        <label>Gallery photo (optional · upload original image)</label>
+        <div class="upload-row" style="display:flex;gap:8px;align-items:center">
+          <label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="workPhoto" hidden /></label>
+          <img class="ref-look-thumb" data-upload-preview="workPhoto" alt="Gallery photo preview" ${safeImageUrl(claim?.fallbackPhoto) ? `src="${escapeHtml(safeImageUrl(claim?.fallbackPhoto))}"` : "hidden"} />
+          <input name="workPhoto" type="text" placeholder="Upload or paste image link" value="${escapeHtml(claim?.fallbackPhoto || "")}" />
         </div>
       </div>
       <div class="field full"><label>Description</label><textarea name="description" required maxlength="500">${escapeHtml(claimDesc)}</textarea></div>
@@ -3086,7 +3102,7 @@
               <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
               <div class="field"><label>Shop name</label><input name="name" value="${escapeHtml(shop.name)}" required /></div>
               <div class="field"><label>Contact phone</label><input name="phone" value="${escapeHtml(shop.phone || "")}" /></div>
-              <div class="field full"><label>Shop photo URL or upload</label><div class="upload-row"><input name="photo" type="text" value="${escapeHtml(shop.photo || "")}" /><label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label></div></div>
+              <div class="field full"><label>Shop photo (upload original image)</label><div class="upload-row" style="display:flex;gap:8px;align-items:center"><label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label><img class="ref-look-thumb" data-upload-preview="photo" alt="Shop photo preview" ${safeImageUrl(shop.photo) ? `src="${escapeHtml(safeImageUrl(shop.photo))}"` : "hidden"} /><input name="photo" type="text" placeholder="Upload or paste image link" value="${escapeHtml(shop.photo || "")}" /></div></div>
               <div class="field full"><label>Description</label><textarea name="description" required maxlength="500">${escapeHtml(shop.description || "")}</textarea></div>
               <div class="field full"><label>Facilities &amp; services</label><div class="facility-picker">${services
                 .filter((s) => !(state.customServices || []).some((c) => c.id === s.id))
@@ -3177,7 +3193,7 @@
           <div class="field"><label>Assigned shop</label><select name="shop" ${shopOptions ? "required" : "disabled"}>${shopOptions}</select></div>
           <div class="field"><label>Base salary (₹)</label><input name="base" type="number" min="0" step="500" value="18000" required /></div>
           <div class="field"><label>Commission (₹)</label><input name="commission" type="number" min="0" step="500" value="3000" required /></div>
-          <div class="field full"><label>Profile photo URL or upload</label><div class="upload-row"><input name="photo" type="text" placeholder="https://... or upload" /><label class="upload-btn">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label></div></div>
+          <div class="field full"><label>Profile photo (upload original image)</label><div class="upload-row" style="display:flex;gap:8px;align-items:center"><label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label><img class="ref-look-thumb" data-upload-preview="photo" alt="Barber photo preview" hidden /><input name="photo" type="text" placeholder="Upload or paste image link" /></div></div>
           <button class="button-primary full" type="submit" ${shopOptions ? "" : "disabled"}>Add barber &amp; create login</button>
         </form>
         <div class="staff-grid" style="margin-top:12px">
@@ -3519,10 +3535,11 @@
       Boolean(document.getElementById("booking-split-chair")?.checked) &&
       Boolean(document.getElementById("booking-second-barber")?.value) &&
       document.getElementById("booking-second-barber").value !== barberId;
+    const isCustomCut = Boolean(document.getElementById("booking-custom-cut")?.checked);
     const effectiveDurGuests = isSplitChair ? 1 : guestCount;
     const items = bookingCart.serviceIds.map((id) => serviceFor(id, shopId));
-    const perGuestDuration = items.reduce((s, i) => s + (Number(i.duration) || 30), 0);
-    const totalDuration = Math.min(480, Math.max(15, perGuestDuration * effectiveDurGuests));
+    const perGuestDuration = items.length ? items.reduce((s, i) => s + (Number(i.duration) || 30), 0) : isCustomCut ? 45 : 0;
+    const totalDuration = items.length || isCustomCut ? Math.min(480, Math.max(15, perGuestDuration * effectiveDurGuests)) : 0;
     let hasBarberStats = false;
     const avgPerGuest = items.reduce((sum, i) => {
       const stat = barberId ? barberServiceSpeed(barberId, i.id) : null;
@@ -3537,11 +3554,13 @@
       hasBarberStats && Math.abs(totalAvg - totalDuration) >= 2
         ? ` · ⚡ Barber avg ~${totalAvg} min`
         : "";
-    durEl.textContent = isSplitChair
-      ? `${totalDuration} min (⚡ 2 Barbers Twin-Chair)${avgLabel}`
-      : guestCount > 1
-        ? `${totalDuration} min · ${guestCount} guests${avgLabel}`
-        : `${totalDuration} min${avgLabel}`;
+    durEl.textContent = !items.length && isCustomCut
+      ? `${totalDuration} min (Custom Cut Est.)`
+      : isSplitChair
+        ? `${totalDuration} min (⚡ 2 Barbers Twin-Chair)${avgLabel}`
+        : guestCount > 1
+          ? `${totalDuration} min · ${guestCount} guests${avgLabel}`
+          : `${totalDuration} min${avgLabel}`;
 
     listEl.innerHTML = items.length
       ? items
@@ -3554,7 +3573,9 @@
             </div>`;
           })
           .join("")
-      : `<div class="empty-state" style="padding:10px">Add at least one service below.</div>`;
+      : isCustomCut
+        ? `<div class="notice" style="padding:10px 12px">✂ <strong>Pure Custom Cut Request</strong> — no default menu cut needed (add optional extras below only if wanted).</div>`
+        : `<div class="empty-state" style="padding:10px">Add at least one service below.</div>`;
 
     const shopObj = shopFor(shopId);
     const chosenBarberObj = barberId ? barberFor(barberId) : null;
@@ -3619,11 +3640,11 @@
       feedback.textContent = "";
     }
 
-    const isCustomCut = Boolean(document.getElementById("booking-custom-cut")?.checked);
     const useLoyalty = !isCustomCut && !useBenefit && !activePack && document.getElementById("booking-loyalty")?.value === "1" && (Number(state.customer?.loyaltyPoints) || 0) >= 100;
     const preLoyalty = Math.max(0, subtotal - groupDiscount - happyHourDiscount - promoDiscount);
     const loyaltyDiscount = useLoyalty ? Math.min(50, preLoyalty) : 0;
     const total = isCustomCut || useBenefit || activePack ? 0 : Math.max(0, preLoyalty - loyaltyDiscount);
+    lastCheckoutBillTotal = total;
     if (isCustomCut) {
       billEl.innerHTML = `
         <div><span>✂ Custom Cut Quote Request</span><span>Barber decides price</span></div>
@@ -3825,16 +3846,25 @@
     }
     const shopId = shopIdOverride || document.getElementById("booking-shop").value || selectedShopId;
     const shop = shopFor(shopId);
-    const items = bookingCart.serviceIds.map((id) => serviceFor(id, shopId));
-    const subtotal = items.reduce((s, i) => s + i.price, 0);
-    const total = computedTotal !== null ? computedTotal : subtotal;
-    const upiUri = `upi://pay?pa=fademasters@okicici&pn=${encodeURIComponent(shop.name || "Fade Masters")}&am=${total}&cu=INR`;
+    const total = Math.max(0, Number(computedTotal !== null ? computedTotal : lastCheckoutBillTotal) || 0);
+    if (total <= 0) {
+      box.innerHTML = `
+        <div class="upi-qr-copy">
+          <strong>UPI QR Preview · ${money(0)}</strong>
+          <span>No upfront bill due yet (custom quote / covered by pack or benefit). QR updates automatically once a bill amount is payable.</span>
+        </div>
+      `;
+      box.hidden = false;
+      return;
+    }
+    const amountParam = total.toFixed(2);
+    const upiUri = `upi://pay?pa=fademasters@okicici&pn=${encodeURIComponent(shop.name || "Fade Masters")}&am=${amountParam}&cu=INR`;
     box.innerHTML = `
       ${upiQrSvg(upiUri, 92)}
       <div class="upi-qr-copy">
         <strong>UPI QR Preview · ${money(total)}</strong>
         <span>Merchant: <b>${escapeHtml(shop.name || "Fade Masters Studio")}</b></span>
-        <span>UPI ID: <code>fademasters@okicici</code> · Prototype QR (pay at desk)</span>
+        <span>UPI ID: <code>fademasters@okicici</code> · Amount: <b>₹${amountParam}</b></span>
       </div>
     `;
     box.hidden = false;
@@ -3991,6 +4021,7 @@
     }
     const customCutEl = document.getElementById("booking-custom-cut");
     if (customCutEl) customCutEl.checked = false;
+    savedServicesBeforeCustom = null;
 
     renderCheckoutCart();
     updateMembershipBenefit();
@@ -4394,8 +4425,22 @@
         <button class="close-button" data-close-secondary type="button">×</button>
       </div>
       <div class="form-grid">
-        <div class="field full"><label>After Photo URL (required)</label><input name="afterPhoto" required placeholder="https://... or /assets/photo.jpg" /></div>
-        <div class="field full"><label>Before Photo URL (optional)</label><input name="beforePhoto" placeholder="https://... (leave blank for after-only look)" /></div>
+        <div class="field full">
+          <label>After Photo (required)</label>
+          <div class="upload-row">
+            <label class="upload-btn">📷 Upload After Photo<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="afterPhoto" hidden /></label>
+            <img class="ref-look-thumb" data-upload-preview="afterPhoto" alt="After photo preview" hidden />
+            <input name="afterPhoto" required placeholder="Uploaded photo path or https://..." />
+          </div>
+        </div>
+        <div class="field full">
+          <label>Before Photo (optional)</label>
+          <div class="upload-row">
+            <label class="upload-btn">📷 Upload Before Photo<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="beforePhoto" hidden /></label>
+            <img class="ref-look-thumb" data-upload-preview="beforePhoto" alt="Before photo preview" hidden />
+            <input name="beforePhoto" placeholder="Uploaded photo path or https://... (optional)" />
+          </div>
+        </div>
         <div class="field full"><label>Cut Caption / Guard Breakdown</label><input name="caption" required maxlength="120" value="${escapeHtml(appt?.styleNote || "")}" placeholder="e.g. Mid skin fade (#1.5 -> 0) + scissor textured crop" /></div>
         <div class="field"><label>Service Tag</label><select name="serviceId">${shopServices.map((s) => `<option value="${escapeHtml(s.id)}" ${appt?.serviceId === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`).join("")}</select></div>
         <div class="field" style="display:flex;align-items:flex-end"><label class="checkbox-inline"><input type="checkbox" name="hideFace" value="1" /><span>Protect customer privacy (soft face blur)</span></label></div>
@@ -5187,8 +5232,14 @@
             body: { filename: file.name, dataUrl: reader.result },
           });
           const form = uploadInput.closest("form");
-          const field = form?.elements[uploadInput.dataset.uploadTarget];
+          const targetName = uploadInput.dataset.uploadTarget;
+          const field = form?.elements[targetName];
           if (field) field.value = res.url;
+          const formPreview = form?.querySelector(`img[data-upload-preview="${CSS.escape(targetName)}"]`);
+          if (formPreview) {
+            formPreview.src = res.url;
+            formPreview.hidden = false;
+          }
           if (field?.id === "booking-ref-photo") {
             const previewEl = document.getElementById("booking-ref-preview");
             if (previewEl) {
@@ -5259,7 +5310,25 @@
       renderCheckoutCart();
       updateMembershipBenefit();
       refreshCheckoutSlots(document.getElementById("booking-time").value);
-    } else if (event.target.id === "booking-group-label" || event.target.id === "booking-custom-cut") {
+    } else if (event.target.id === "booking-custom-cut") {
+      if (event.target.checked) {
+        if (!savedServicesBeforeCustom && bookingCart.serviceIds.length) {
+          savedServicesBeforeCustom = [...bookingCart.serviceIds];
+        }
+        // Automatically clear single default starter cut so Custom Cut needs no extra removal click
+        if (bookingCart.serviceIds.length === 1) {
+          bookingCart.serviceIds = [];
+        }
+      } else if (!bookingCart.serviceIds.length && savedServicesBeforeCustom?.length) {
+        bookingCart.serviceIds = [...savedServicesBeforeCustom];
+        savedServicesBeforeCustom = null;
+      } else {
+        savedServicesBeforeCustom = null;
+      }
+      renderCheckoutCart();
+      updateMembershipBenefit();
+      refreshCheckoutSlots(document.getElementById("booking-time").value);
+    } else if (event.target.id === "booking-group-label") {
       renderCheckoutCart();
     } else if (event.target.id === "booking-ref-photo") {
       const previewEl = document.getElementById("booking-ref-preview");
@@ -5295,7 +5364,7 @@
         event.target.value === "upi_intent"
           ? "UPI / Online preview selected: complete payment via UPI QR or at studio desk (no live money charged in prototype)."
           : "Your booking generates a 4-digit check-in PIN for the barber. Pay at the salon.";
-      updateCheckoutPaymentPreview();
+      renderCheckoutCart();
     } else if (event.target.id === "signup-location") {
       document.getElementById("signup-state").value = regionForCity(event.target.value);
     }
@@ -7149,7 +7218,8 @@
   bookingForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (currentUser !== "customer") return;
-    if (!bookingCart.serviceIds.length) {
+    const isCustomCut = Boolean(document.getElementById("booking-custom-cut")?.checked);
+    if (!isCustomCut && !bookingCart.serviceIds.length) {
       showToast("Add at least one service to your cart.");
       return;
     }
@@ -7159,7 +7229,6 @@
       showToast("Select an available time slot.");
       return;
     }
-    const isCustomCut = Boolean(document.getElementById("booking-custom-cut")?.checked);
     const refLabel = String(data.get("referenceLabel") || "").trim();
     const refPhoto = String(data.get("referencePhoto") || "").trim();
     const cutNote = String(data.get("note") || "").trim();

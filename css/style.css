@@ -4395,6 +4395,7 @@ html[data-theme="dark"] .amenities-panel,
 html[data-theme="dark"] .discover-toolbar,
 html[data-theme="dark"] .maps-discovery,
 html[data-theme="dark"] .loyalty-card,
+html[data-theme="dark"] .membership-card,
 html[data-theme="dark"] .gender-preference,
 html[data-theme="dark"] .staff-card,
 html[data-theme="dark"] .notif-drawer,
@@ -5758,6 +5759,22 @@ html[data-theme="dark"] .pack-badge {
 }
 html[data-theme="dark"] .voice-mic-btn.is-listening {
   color: #fca5a5;
+}
+html[data-theme="dark"] .membership-card {
+  background: linear-gradient(135deg, #151923, #1d2332);
+  border-color: rgba(232, 198, 104, 0.28);
+  color: var(--ink);
+}
+html[data-theme="dark"] .membership-price {
+  color: var(--gold);
+}
+html[data-theme="dark"] .membership-benefits span {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+html[data-theme="dark"] .membership-status {
+  color: #86efac !important;
 }
 .checkbox-inline {
   display: inline-flex;

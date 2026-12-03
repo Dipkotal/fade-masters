@@ -3775,26 +3775,40 @@ function calculateBookingCheckout(customer, body) {
     throw new HttpError(400, "Choose an active barber assigned to this shop.");
   const customerProfile = userView(customer);
 
+  const isCustomCut = Boolean(body.isCustomCut);
   const rawServiceIds =
     Array.isArray(body.serviceIds) && body.serviceIds.length
       ? body.serviceIds
-      : [body.serviceId];
+      : body.serviceId
+        ? [body.serviceId]
+        : [];
   const uniqueIds = [
     ...new Set(rawServiceIds.map((id) => String(id || "").trim()).filter(Boolean)),
   ].slice(0, 10);
-  if (!uniqueIds.length)
+  if (!uniqueIds.length && !isCustomCut)
     throw new HttpError(400, "Choose at least one service at this shop.");
-  const selectedServices = uniqueIds.map((serviceId) => {
-    const svc = serviceRecord(serviceId, shop.id);
-    if (!svc)
-      throw new HttpError(400, "Choose a service registered at this shop.");
-    if (!audienceAllows(customerProfile, svc))
-      throw new HttpError(
-        403,
-        "That service is not available for your saved profile.",
-      );
-    return svc;
-  });
+  const selectedServices = uniqueIds.length
+    ? uniqueIds.map((serviceId) => {
+        const svc = serviceRecord(serviceId, shop.id);
+        if (!svc)
+          throw new HttpError(400, "Choose a service registered at this shop.");
+        if (!audienceAllows(customerProfile, svc))
+          throw new HttpError(
+            403,
+            "That service is not available for your saved profile.",
+          );
+        return svc;
+      })
+    : [
+        {
+          id: "custom-cut",
+          name: optionalText(body.referenceLabel, "Custom style", 80) || "Custom Cut",
+          price: 0,
+          duration: 45,
+          category: "Hair",
+          description: "Custom style quoted by barber",
+        },
+      ];
   const primaryService = selectedServices[0];
 
   const date = requireText(String(body.date || ""), "Appointment date", 10);
@@ -3934,7 +3948,6 @@ function calculateBookingCheckout(customer, body) {
       : 0;
 
   const perGuestSubtotal = selectedServices.reduce((sum, s) => sum + s.price, 0);
-  const isCustomCut = Boolean(body.isCustomCut);
   if (isCustomCut) {
     const hasPhoto = Boolean(String(body.referencePhoto || "").trim());
     const hasDesc = Boolean(String(body.referenceLabel || "").trim() || String(body.note || "").trim());
@@ -7462,6 +7475,14 @@ async function apiRoute(req, res, url) {
       const serviceIds = parseJsonArray(appointment.services_json);
       const ids = serviceIds.length ? serviceIds : [appointment.service_id];
       const items = ids.map((sid) => {
+        if (sid === "custom-cut") {
+          return {
+            id: "custom-cut",
+            name: appointment.reference_label || "Custom Cut",
+            price: Number(appointment.price) || 0,
+            duration: Number(appointment.duration_minutes) || 45,
+          };
+        }
         const svc = serviceRecord(sid, appointment.shop_id) ||
           catalogById.get(sid) || { id: sid, name: sid, price: appointment.price, duration: 30 };
         return {

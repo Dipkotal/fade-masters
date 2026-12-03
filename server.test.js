@@ -2634,6 +2634,67 @@ test("26. Random new customers with barber preference or 'unspecified' gender ca
   assert.equal(b2.status, 201, "Customer with 'unspecified' gender should be able to book active salon services");
 });
 
+test("27. Pure Custom Cut booking works with empty serviceIds, quotes cleanly, and renders receipt", async () => {
+  clearRateLimits();
+  const { cookie: oCookie, body: oBoot } = await testSignup("owner", "Pure Custom Owner", "purecustom.owner@test.example", "StrongPass1!");
+  await testCreateShop(oCookie, oBoot, "shop-pure-custom", "Pure Custom Studio");
+  const barber = await testCreateBarber(oCookie, "shop-pure-custom", "Raju Fade", "raju.pure@test.example", "BarberPass1!");
+  const bCookie = await testLogin("barber", "raju.pure@test.example", "BarberPass1!");
+  const { cookie: cCookie } = await testSignup("customer", "Pure Custom Guest", "pure.guest@test.example", "CustomerPass1!", {
+    gender: "male",
+    location: "West Bengal",
+  });
+
+  const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const up = await json(await request("/api/uploads", { method: "POST", cookie: cCookie, body: { dataUrl: `data:image/png;base64,${pngBase64}` } }));
+  assert.ok(up.url);
+
+  const bookDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const slots = (await json(await request(`/api/shops/shop-pure-custom/slots?barberId=${barber.id}&date=${bookDate}&duration=45`, { cookie: cCookie }))).slots;
+  assert.ok(slots.length >= 1);
+
+  const created = await json(await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: {
+      shopId: "shop-pure-custom",
+      barberId: barber.id,
+      serviceIds: [],
+      date: bookDate,
+      time: slots[0],
+      isCustomCut: true,
+      referencePhoto: up.url,
+      referenceLabel: "Wolf Cut Texture",
+    },
+  }));
+  assert.ok(created.id, `Pure custom cut with empty serviceIds should succeed: ${JSON.stringify(created)}`);
+
+  const quoted = await json(await request(`/api/bookings/${created.id}/quote`, {
+    method: "POST",
+    cookie: bCookie,
+    body: { customPrice: 500, customQuoteNote: "Includes scissor layering + wash" },
+  }));
+  assert.ok(quoted.state, `Expected quote state response, got: ${JSON.stringify(quoted)}`);
+  const qAppt = quoted.state.appointments.find((a) => a.id === created.id);
+  assert.equal(qAppt.price, 500);
+  assert.equal(qAppt.customPriceStatus, "quoted_pending_customer");
+
+  const accepted = await json(await request(`/api/bookings/${created.id}/accept-quote`, {
+    method: "POST",
+    cookie: cCookie,
+    body: { paymentMethod: "at_salon" },
+  }));
+  const aAppt = accepted.state.appointments.find((a) => a.id === created.id);
+  assert.equal(aAppt.status, "confirmed");
+  assert.equal(aAppt.price, 500);
+
+  const receiptRes = await request(`/api/bookings/${created.id}/receipt`, { cookie: cCookie });
+  assert.equal(receiptRes.status, 200);
+  const receiptHtml = await receiptRes.text();
+  assert.ok(receiptHtml.includes("Wolf Cut Texture"), "Receipt should display custom cut label");
+  assert.ok(receiptHtml.includes("500"), "Receipt should show quoted custom price");
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);
