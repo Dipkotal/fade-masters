@@ -1185,9 +1185,11 @@
           <button class="button-primary" type="button" data-open-shop-qr="${escapeHtml(shop.id)}">Print Permanent QR</button>
           <button class="button-secondary" type="button" data-open-kiosk="${escapeHtml(shop.id)}">Counter Kiosk</button>
           <button class="button-secondary" type="button" data-open-walkin="${escapeHtml(shop.id)}">+ Walk-In</button>
+          <button class="${shop.hygieneVerifiedToday ? "button-quiet" : "button-secondary"}" type="button" data-hygiene-check="${escapeHtml(shop.id)}">${shop.hygieneVerifiedToday ? "🧼 Hygiene Verified ✓" : "🧼 Morning Hygiene Check"}</button>
           ${
             currentUser === "barber"
-              ? `<button class="${bufferMins > 0 ? "button-quiet" : "button-secondary"}" type="button" data-barber-buffer="${bufferMins > 0 ? "0" : "15"}">${bufferMins > 0 ? `Buffer +${bufferMins}m (Reset)` : "+15m Delay Buffer"}</button>`
+              ? `<button class="button-secondary" type="button" data-open-portfolio-upload="">📸 Post Cut Look</button>
+                 <button class="${bufferMins > 0 ? "button-quiet" : "button-secondary"}" type="button" data-barber-buffer="${bufferMins > 0 ? "0" : "15"}">${bufferMins > 0 ? `Buffer +${bufferMins}m (Reset)` : "+15m Delay Buffer"}</button>`
               : ""
           }
         </div>
@@ -1255,7 +1257,7 @@
         ${appointment.status === "in_progress" || appointment.status === "confirmed" ? `<button class="button-secondary" data-action="complete" data-id="${escapeHtml(appointment.id)}" type="button">Complete</button>` : ""}
         ${appointment.status !== "cancelled" && appointment.status !== "completed" && appointment.status !== "in_progress" ? `<button class="button-danger" data-action="cancel" data-id="${escapeHtml(appointment.id)}" type="button">Cancel</button>` : ""}
         ${appointment.status === "completed" && appointment.paymentStatus !== "paid" && !appointment.membershipBenefit ? `<button class="button-quiet" data-action="paid" data-id="${escapeHtml(appointment.id)}" type="button">Record payment</button>` : ""}
-        ${appointment.status === "completed" ? `<button class="button-secondary" data-receipt-id="${escapeHtml(appointment.id)}" type="button">Receipt</button>` : ""}
+        ${appointment.status === "completed" ? `<button class="button-secondary" data-receipt-id="${escapeHtml(appointment.id)}" type="button">Receipt</button><button class="button-secondary" data-open-portfolio-upload="${escapeHtml(appointment.id)}" type="button">📸 Post Look</button>` : ""}
       `;
     } else {
       if (appointment.status === "confirmed") {
@@ -1285,6 +1287,15 @@
       } else if (appointment.status === "completed") {
         actions = `
           ${!appointment.reviewed ? `<button class="button-quiet" data-review-id="${escapeHtml(appointment.id)}" type="button">Rate &amp; review ★</button>` : `<span class="tier-chip">★ ${escapeHtml(appointment.reviewRating)} reviewed</span>`}
+          ${
+            Number(appointment.tipAmount || 0) > 0
+              ? `<span class="eta-badge">💛 Tipped ${money(appointment.tipAmount)}</span>`
+              : `<div class="tip-chip-row" aria-label="1-tap digital tip jar">
+                   <button class="button-secondary" type="button" data-tip-id="${escapeHtml(appointment.id)}" data-tip-amount="20">+₹20 Tip</button>
+                   <button class="button-secondary" type="button" data-tip-id="${escapeHtml(appointment.id)}" data-tip-amount="50">+₹50</button>
+                   <button class="button-secondary" type="button" data-tip-id="${escapeHtml(appointment.id)}" data-tip-amount="100">+₹100</button>
+                 </div>`
+          }
           <button class="button-secondary" data-receipt-id="${escapeHtml(appointment.id)}" type="button">Receipt</button>
           <button class="button-secondary" data-rebook-id="${escapeHtml(appointment.id)}" type="button">Rebook</button>
         `;
@@ -1364,10 +1375,16 @@
           ${queueBadge}
           ${timingBadge}
           ${Number(appointment.guestCount) > 1 ? `<span class="squad-badge">👥 ${Number(appointment.guestCount)} guests${appointment.groupLabel ? ` · ${escapeHtml(appointment.groupLabel)}` : ""}</span>` : ""}
+          ${appointment.splitGroupId ? `<span class="eta-badge">⚡ Split-Chair Twin Slot</span>` : ""}
+          ${appointment.isHomeVisit ? `<span class="home-visit-badge">🏠 Home Visit (+${money(appointment.travelFee || 299)})</span>` : ""}
+          ${Number(appointment.peakTokenAmount || 0) > 0 ? `<span class="tier-chip">🔒 Peak Token ${money(appointment.peakTokenAmount)}</span>` : ""}
+          ${appointment.packId ? `<span class="pack-badge">🎫 Prepaid Pass</span>` : ""}
           <span class="payment-label">${escapeHtml(paymentLabel)}</span>
           ${pinChip}
           ${inChairBadge}
         </div>
+        ${appointment.isHomeVisit && appointment.homeAddress && manager ? `<p class="style-memory-note">🏠 Address: <strong>${escapeHtml(appointment.homeAddress)}</strong></p>` : ""}
+        ${appointment.referencePhoto || appointment.referenceLabel ? `<p class="style-memory-note">${safeImageUrl(appointment.referencePhoto) ? `<img class="ref-look-thumb" src="${escapeHtml(safeImageUrl(appointment.referencePhoto))}" alt="Desired style reference" style="vertical-align:middle;margin-right:8px" onerror="this.hidden=true">` : ""}🎯 Target Look: <strong>${escapeHtml(appointment.referenceLabel || "Photo reference attached")}</strong></p>` : ""}
         ${appointment.styleNote ? `<p class="style-memory-note">✂ Style saved: <strong>${escapeHtml(appointment.styleNote)}</strong></p>` : manager && appointment.lastStyleNote ? `<p class="style-memory-note">✂ Usual cut: ${escapeHtml(appointment.lastStyleNote)}</p>` : ""}
         ${!manager ? liveBookingStepper(appointment) : ""}
       </div>
@@ -1393,12 +1410,38 @@
     const nearBy = visibleShops().slice(0, 2);
     const membership = membershipForCustomer();
 
+    const nudge = state.overdueNudge;
+    const overdueBannerHtml = nudge
+      ? `<div class="notice" style="margin-bottom:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+           <div><strong>⏰ Fresh Trim Reminder:</strong> It's been <strong>${Number(nudge.daysSince)} days</strong> since your ${escapeHtml(nudge.serviceName)} at ${escapeHtml(nudge.shopName)}. Lock your chair before weekend rush!</div>
+           <button class="button-primary" type="button" data-book-shop="${escapeHtml(nudge.shopId)}" data-book="${escapeHtml(nudge.serviceId)}">Rebook Now →</button>
+         </div>`
+      : "";
+    const activePacks = (state.visitPacks || []).filter((p) => Number(p.remainingVisits) > 0);
+    const punchCardsHtml = activePacks.length
+      ? activePacks
+          .map((pack) => {
+            const used = Math.max(0, Number(pack.totalVisits) - Number(pack.remainingVisits));
+            const dots = Array.from({ length: Number(pack.totalVisits) || 5 }, (_, idx) => `<span class="punch-dot ${idx < used ? "used" : ""}"></span>`).join("");
+            return `<div class="panel" style="padding:12px 14px;margin-top:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <strong>🎫 ${escapeHtml(pack.serviceName || pack.title || serviceFor(pack.serviceId, pack.shopId).name)} Pass</strong>
+                <span class="pack-badge">${Number(pack.remainingVisits)}/${Number(pack.totalVisits)} left</span>
+              </div>
+              <p style="margin:4px 0 8px;font-size:12px;color:var(--muted)">${escapeHtml(pack.shopName || shopFor(pack.shopId).name)} · Redeem automatically at checkout</p>
+              <div class="punch-dots">${dots}</div>
+            </div>`;
+          })
+          .join("")
+      : "";
+
     content.innerHTML = `
       ${welcome(
         "Your bookings & live status",
         `Good to see you, ${escapeHtml(state.customer.name.split(" ")[0] || "friend")}.`,
         `Track live appointment status, share your 4-digit check-in PIN at the salon, and review completed visits.`,
       )}
+      ${overdueBannerHtml}
       <div class="stats">
         ${stat("UPCOMING VISITS", future.length, "Active & confirmed bookings", icons.calendar)}
         ${stat("VISITS COMPLETED", completed, "Rate visits to unlock insights", icons.check)}
@@ -1441,6 +1484,19 @@
               }</span>
             </div>
           </div>
+          ${
+            state.customer?.referralCode
+              ? `<div class="referral-box" style="margin-top:12px">
+                   <strong>🎁 Give ₹50, Get ₹50 · Invite Friends</strong>
+                   <p style="margin:4px 0 0;font-size:12px;color:var(--muted)">Both of you unlock +100 pts (₹50) automatically after their 1st QR/chair-verified cut.</p>
+                   <div class="referral-code-row">
+                     <code>${escapeHtml(state.customer.referralCode)}</code>
+                     <button class="button-secondary" type="button" data-copy-referral="${escapeHtml(state.customer.referralCode)}">Copy Code</button>
+                   </div>
+                 </div>`
+              : ""
+          }
+          ${punchCardsHtml}
         </aside>
       </div>
       <div class="discovery-summary">
@@ -1625,6 +1681,12 @@
     const hhPill = shop.happyHour?.enabled
       ? `<span class="squad-badge">🌙 Happy Hour -${Number(shop.happyHour.discount || 20)}%</span>`
       : "";
+    const hygienePill = shop.hygieneVerifiedToday
+      ? `<span class="hygiene-badge">🧼 Hygiene Verified</span>`
+      : "";
+    const homeVisitPill = shop.pricingRules?.homeVisitEnabled
+      ? `<span class="home-visit-badge">🏠 Home Visit +${money(shop.pricingRules.homeVisitFee || 299)}</span>`
+      : "";
 
     return `<article class="shop-card is-registered" data-registered-shop="${escapeHtml(shop.id)}">
       <div class="shop-card-media">
@@ -1643,6 +1705,8 @@
               <span class="${hasTodaySlot ? "eta-badge" : "next-slot-badge"}">${escapeHtml(nextHint)}</span>
               ${qPill}
               ${hhPill}
+              ${hygienePill}
+              ${homeVisitPill}
             </div>
             <h3>${escapeHtml(shop.name)}</h3>
             <p>${escapeHtml(shop.area)} · ${escapeHtml(shop.city)}, ${escapeHtml(shop.region)}${shop.pincode ? ` · PIN ${escapeHtml(shop.pincode)}` : ""}</p>
@@ -2531,6 +2595,50 @@
     const shopReviews = (state.reviews || []).filter((r) => r.shopId === shop.id);
     const fav = (state.favorites || []).includes(shop.id);
     const openNow = isShopOpenNow(shop);
+    const shopPortfolio = (state.portfolioPosts || []).filter((p) => p.shopId === shop.id);
+    const hygieneBannerHtml = shop.hygieneVerifiedToday
+      ? `<div class="notice" style="margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+           <span class="hygiene-badge">🧼 Fresh Blade &amp; Chair Hygiene Verified Today</span>
+           <span style="font-size:12px;color:var(--muted)">Sanitized tools, UV sterilizer &amp; fresh cape logged by studio team.</span>
+         </div>`
+      : "";
+    const prepaidPackStripHtml =
+      currentUser === "customer" && servicesAtShop.length
+        ? `<div class="panel" style="padding:14px 16px;margin-bottom:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+             <div>
+               <span class="pack-badge">🎫 Prepaid 5-Visit Punch Card · Buy 4, Get 1 Free (20% Off)</span>
+               <p style="margin:5px 0 0;font-size:12px;color:var(--muted)">Lock in 5 visits at ${escapeHtml(shop.name)} and skip per-visit payment next 5 cuts.</p>
+             </div>
+             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+               <select id="shop-pack-service" style="min-height:38px;border-radius:10px;padding:0 10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
+                 ${servicesAtShop.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} · 5 cuts for ${money(s.price * 4)}</option>`).join("")}
+               </select>
+               <button class="button-primary" type="button" data-buy-pack="${escapeHtml(shop.id)}">Buy 5-Visit Pass</button>
+             </div>
+           </div>`
+        : "";
+    const portfolioHtml = shopPortfolio.length
+      ? `<div class="section-heading"><div><h2>Before &amp; After Transformation Lookbook</h2><p>Real studio results — tap any look to book the exact barber &amp; cut.</p></div></div>
+         <div class="portfolio-grid">${shopPortfolio
+           .map((post) => {
+             const canDel = (currentUser === "barber" && post.barberId === signedInBarberId) || isOwner();
+             return `<article class="portfolio-card">
+               <div class="portfolio-photos">
+                 ${safeImageUrl(post.beforePhoto) ? `<img src="${escapeHtml(safeImageUrl(post.beforePhoto))}" alt="Before cut" class="${post.hideFace ? "blur-face" : ""}" loading="lazy">` : ""}
+                 <img src="${escapeHtml(safeImageUrl(post.afterPhoto) || "")}" alt="${escapeHtml(post.caption || "Haircut look")}" class="${post.hideFace ? "blur-face" : ""}" loading="lazy">
+               </div>
+               <div class="portfolio-body">
+                 <div class="portfolio-meta"><strong>${escapeHtml(post.barberName || barberFor(post.barberId).name)}</strong><span>${escapeHtml(post.serviceName || "Signature Cut")}</span></div>
+                 <p style="margin:0;font-size:12px">${escapeHtml(post.caption || "")}</p>
+                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+                   <button class="button-quiet" type="button" data-book-look-shop="${escapeHtml(shop.id)}" data-book-look-barber="${escapeHtml(post.barberId)}" data-book-look-service="${escapeHtml(post.serviceId || "")}" data-book-look-photo="${escapeHtml(post.afterPhoto || "")}" data-book-look-label="${escapeHtml(post.caption || post.serviceName || "Portfolio Look")}">Book This Exact Look</button>
+                   ${canDel ? `<button class="button-danger" type="button" data-delete-portfolio="${escapeHtml(post.id)}" style="min-height:34px;padding:0 10px">Delete</button>` : ""}
+                 </div>
+               </div>
+             </article>`;
+           })
+           .join("")}</div>`
+      : "";
 
     content.innerHTML = `
       <div class="shop-detail-hero">
@@ -2543,12 +2651,17 @@
           <p>${escapeHtml(shop.address)}${shop.phone ? ` · ${escapeHtml(shop.phone)}` : ""} · ★ ${escapeHtml(shop.rating || "New")} (${shop.reviews || 0} verified reviews)</p>
           <div class="hero-actions">
             <button class="button-primary" data-book-shop="${escapeHtml(shop.id)}" ${availableBarbers.length && servicesAtShop.length ? "" : "disabled"}>Checkout &amp; book</button>
+            <button class="button-secondary" type="button" data-book-shop="${escapeHtml(shop.id)}" data-book-group="2" ${availableBarbers.length && servicesAtShop.length ? "" : "disabled"}>⚡ Twin / Split-Chair (2)</button>
             <button class="button-secondary" type="button" data-book-shop="${escapeHtml(shop.id)}" data-book-group="3" ${availableBarbers.length && servicesAtShop.length ? "" : "disabled"}>${escapeHtml(tr("card.groupBook", "Wedding / Group booking"))}</button>
             <button class="button-secondary" type="button" data-toggle-fav="${escapeHtml(shop.id)}">${fav ? "♥ Saved" : "♡ Save salon"}</button>
             <a class="maps-link" href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="color:#f5e1a4">Google Maps ↗</a>
           </div>
         </div>
       </div>
+
+      ${hygieneBannerHtml}
+      ${prepaidPackStripHtml}
+      ${portfolioHtml}
 
       ${
         promos.length
@@ -2961,6 +3074,17 @@
                 .join("")}</div></div>
               <button class="button-primary full" type="submit">Save Happy Hour rules</button>
             </form>
+            <div class="section-heading"><div><h2>Tiered Specialist, Peak Token &amp; Home Visits</h2><p>Boost margin with senior stylist surcharges, peak anti-no-show token, and doorstep grooming fees.</p></div></div>
+            <form class="panel management-form" id="shop-pricing-rules-form">
+              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+              <div class="field"><label>Specialist tier surcharge</label><select name="tierPricingEnabled"><option value="1" ${shop.pricingRules?.tierPricingEnabled ? "selected" : ""}>Enabled</option><option value="0" ${!shop.pricingRules?.tierPricingEnabled ? "selected" : ""}>Off</option></select></div>
+              <div class="field"><label>Specialist surcharge (₹)</label><input name="tierSurchargeSpecialist" type="number" min="0" max="1000" step="10" value="${Number(shop.pricingRules?.tierSurchargeSpecialist ?? 100)}" required /></div>
+              <div class="field"><label>Peak-Hour Token Lock (Fri/Sat/Sun)</label><select name="peakTokenEnabled"><option value="1" ${shop.pricingRules?.peakTokenEnabled ? "selected" : ""}>Enabled</option><option value="0" ${!shop.pricingRules?.peakTokenEnabled ? "selected" : ""}>Off</option></select></div>
+              <div class="field"><label>Peak token deposit (₹)</label><input name="peakTokenAmount" type="number" min="10" max="500" step="10" value="${Number(shop.pricingRules?.peakTokenAmount ?? 50)}" required /></div>
+              <div class="field"><label>At-Home / Bridal Grooming</label><select name="homeVisitEnabled"><option value="1" ${shop.pricingRules?.homeVisitEnabled ? "selected" : ""}>Available</option><option value="0" ${!shop.pricingRules?.homeVisitEnabled ? "selected" : ""}>Studio only</option></select></div>
+              <div class="field"><label>Home travel fee (₹)</label><input name="homeVisitFee" type="number" min="0" max="3000" step="1" value="${Number(shop.pricingRules?.homeVisitFee ?? 299)}" required /></div>
+              <button class="button-primary full" type="submit">Save dynamic pricing rules</button>
+            </form>
             <div class="panel" style="margin-top:12px;padding:14px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
               <div><strong>Lost or damaged Wall QR sticker?</strong><p style="margin:3px 0 0;font-size:12px;color:var(--muted)">Rotate your permanent QR token so an old stolen poster stops checking in.</p></div>
               <button class="button-danger" type="button" data-reset-shop-qr="${escapeHtml(shop.id)}">Rotate Shop QR</button>
@@ -3086,7 +3210,25 @@
             .join("")
         : `<tr><td colspan="4" style="text-align:center;color:var(--muted)">No completed commission entries yet.</td></tr>`;
 
+      const eod = state.eodRegister || { date: dateOffset(0), completedCount: 0, totalBookings: 0, walkinCount: 0, cashCollected: 0, onlineCollected: 0, tipsTotal: 0, commissionToday: 0, platformFeesToday: 0, netToShop: 0, byBarber: [] };
+      const eodCuts = Number(eod.totalBookings ?? eod.completedCount ?? 0);
+      const eodFee = Number(eod.platformFeesToday ?? eod.commissionToday ?? 0);
+      const eodBarberHtml = (eod.byBarber || []).length
+        ? eod.byBarber.map((b) => `<tr><td><strong>${escapeHtml(b.barberName || b.name || "Barber")}</strong></td><td>${Number(b.cuts ?? b.visits ?? 0)}</td><td>${money(b.revenue)}</td><td>${money(b.tips)}</td></tr>`).join("")
+        : `<tr><td colspan="4" style="text-align:center;color:var(--muted)">No completed cuts recorded today (${escapeHtml(eod.date)}).</td></tr>`;
+
       tabHtml = `
+        <div class="section-heading"><div><h2>1-Tap End-of-Day Closing Register · ${escapeHtml(eod.date)}</h2><p>Live daily drawer reconciliation across Cash, UPI, Tips &amp; Net Studio Take-Home.</p></div></div>
+        <div class="stats" style="margin-bottom:14px">
+          ${stat("TODAY CASH IN DRAWER", money(eod.cashCollected), `${eodCuts} cuts · ${Number(eod.walkinCount || 0)} walk-ins`, icons.coin)}
+          ${stat("TODAY ONLINE PAID", money(eod.onlineCollected), "Auto-settled to platform offset", icons.check)}
+          ${stat("BARBER DIGITAL TIPS", money(eod.tipsTotal), "100% pass-through to staff", icons.star)}
+          ${stat("NET TAKE-HOME TO SHOP", money(eod.netToShop), `After ${money(eodFee)} platform fee`, icons.calendar)}
+        </div>
+        <div class="panel" style="overflow-x:auto;margin-bottom:18px">
+          <div class="panel-heading"><strong>Today's Barber Drawer Breakdown</strong><span>${(eod.byBarber || []).length} active barbers</span></div>
+          <table class="salary-table"><thead><tr><th>Barber</th><th>Cuts</th><th>Service Revenue</th><th>Tips (100%)</th></tr></thead><tbody>${eodBarberHtml}</tbody></table>
+        </div>
         <div class="section-heading"><div><h2>Barber payroll &amp; incentives</h2></div><button class="button-secondary" type="button" data-export-payroll>Export CSV</button></div>
         <div class="panel" style="overflow-x:auto"><table class="salary-table"><thead><tr><th>Barber</th><th>Tier</th><th>Base</th><th>Commission</th><th>Total incl. bonus</th><th>Status</th><th></th></tr></thead><tbody>${payrollRows}</tbody></table></div>
 
@@ -3214,6 +3356,22 @@
       </form>
 
       ${
+        (state.overdueClients || []).length
+          ? `<div class="section-heading"><div><h2>Comeback Regulars (25+ Days Overdue)</h2><p>Re-engage clients due for their routine trim in 1 tap.</p></div></div>
+             <div class="panel" style="margin-bottom:14px"><div class="appointment-list">${state.overdueClients
+               .map((oc) => {
+                 const digits = String(oc.customerPhone || "").replace(/\D/g, "");
+                 const wa = digits.length === 10 ? `91${digits}` : digits;
+                 const msg = encodeURIComponent(`Hi ${oc.customerName}, it's been ${oc.daysSince} days since your last ${oc.serviceName}! Ready for a fresh trim this week?`);
+                 return `<div class="review-row" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                   <div><strong>${escapeHtml(oc.customerName)}</strong><div class="review-sub">${Number(oc.daysSince)} days ago · ${escapeHtml(oc.serviceName)}</div></div>
+                   ${wa.length >= 10 ? `<a class="button-secondary" href="https://wa.me/${wa}?text=${msg}" target="_blank" rel="noopener noreferrer">WhatsApp Nudge</a>` : `<span class="tier-chip">${escapeHtml(oc.lastDate)}</span>`}
+                 </div>`;
+               })
+               .join("")}</div></div>`
+          : ""
+      }
+      ${
         myReviews.length
           ? `<div class="section-heading"><div><h2>Recent customer reviews</h2></div></div>
              <div class="panel"><div class="appointment-list">${myReviews
@@ -3295,9 +3453,15 @@
     const billEl = document.getElementById("checkout-bill");
     const durEl = document.getElementById("cart-total-duration");
     const guestCount = selectedGuestCount();
+    const isSplitChair =
+      guestCount === 2 &&
+      Boolean(document.getElementById("booking-split-chair")?.checked) &&
+      Boolean(document.getElementById("booking-second-barber")?.value) &&
+      document.getElementById("booking-second-barber").value !== barberId;
+    const effectiveDurGuests = isSplitChair ? 1 : guestCount;
     const items = bookingCart.serviceIds.map((id) => serviceFor(id, shopId));
     const perGuestDuration = items.reduce((s, i) => s + (Number(i.duration) || 30), 0);
-    const totalDuration = Math.min(480, Math.max(15, perGuestDuration * guestCount));
+    const totalDuration = Math.min(480, Math.max(15, perGuestDuration * effectiveDurGuests));
     let hasBarberStats = false;
     const avgPerGuest = items.reduce((sum, i) => {
       const stat = barberId ? barberServiceSpeed(barberId, i.id) : null;
@@ -3307,13 +3471,14 @@
       }
       return sum + (Number(i.duration) || 30);
     }, 0);
-    const totalAvg = Math.min(480, Math.max(10, avgPerGuest * guestCount));
+    const totalAvg = Math.min(480, Math.max(10, avgPerGuest * effectiveDurGuests));
     const avgLabel =
       hasBarberStats && Math.abs(totalAvg - totalDuration) >= 2
         ? ` · ⚡ Barber avg ~${totalAvg} min`
         : "";
-    durEl.textContent =
-      guestCount > 1
+    durEl.textContent = isSplitChair
+      ? `${totalDuration} min (⚡ 2 Barbers Twin-Chair)${avgLabel}`
+      : guestCount > 1
         ? `${totalDuration} min · ${guestCount} guests${avgLabel}`
         : `${totalDuration} min${avgLabel}`;
 
@@ -3330,15 +3495,37 @@
           .join("")
       : `<div class="empty-state" style="padding:10px">Add at least one service below.</div>`;
 
-    const subtotal = items.reduce((s, i) => s + i.price, 0) * guestCount;
-    const useBenefit = guestCount === 1 && document.getElementById("booking-benefit").value === "use";
-    const groupDiscount = !useBenefit && guestCount >= 3 ? Math.round(subtotal * 0.1) : 0;
     const shopObj = shopFor(shopId);
+    const chosenBarberObj = barberId ? barberFor(barberId) : null;
+    const secondBarberId = document.getElementById("booking-second-barber")?.value || "";
+    const secondBarberObj = isSplitChair && secondBarberId ? barberFor(secondBarberId) : null;
+    const useBenefit = guestCount === 1 && document.getElementById("booking-benefit").value === "use";
+    const selectedPackId = !useBenefit ? document.getElementById("booking-pack")?.value || "" : "";
+    const activePack = selectedPackId ? (state.visitPacks || []).find((p) => p.id === selectedPackId) : null;
+    const specRate = !useBenefit && !activePack && shopObj.pricingRules?.tierPricingEnabled
+      ? Math.max(0, Number(shopObj.pricingRules?.tierSurchargeSpecialist ?? 100))
+      : 0;
+    const tierSurcharge = isSplitChair
+      ? (chosenBarberObj?.tier === "specialist" ? specRate : 0) + (secondBarberObj?.tier === "specialist" ? specRate : 0)
+      : (chosenBarberObj?.tier === "specialist" ? specRate * guestCount : 0);
+    const isHomeVisit = Boolean(document.getElementById("booking-home-visit")?.checked && shopObj.pricingRules?.homeVisitEnabled);
+    const travelFee = isHomeVisit ? Math.max(0, Number(shopObj.pricingRules?.homeVisitFee ?? 299)) : 0;
+    const baseSubtotal = items.reduce((s, i) => s + i.price, 0) * guestCount;
+    const subtotal = baseSubtotal + tierSurcharge + travelFee;
+    const groupDiscount = !useBenefit && !activePack && guestCount >= 3 ? Math.round(subtotal * 0.1) : 0;
     const bDate = document.getElementById("booking-date")?.value || "";
     const bTime = document.getElementById("booking-time")?.value || "";
+    const peakDay = bDate
+      ? ["sat", "sun"].includes(new Date(`${bDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase())
+      : false;
+    const peakHour = bTime >= "17:00" && bTime <= "21:00";
+    const peakTokenAmount =
+      shopObj.pricingRules?.peakTokenEnabled && (peakDay || peakHour)
+        ? Math.max(20, Math.min(500, Number(shopObj.pricingRules?.peakTokenAmount ?? 50)))
+        : 0;
     let happyHourDiscount = 0;
     let happyHourPct = 0;
-    if (!useBenefit && shopObj.happyHour?.enabled && bDate && bTime) {
+    if (!useBenefit && !activePack && shopObj.happyHour?.enabled && bDate && bTime) {
       const dayName = new Date(`${bDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
       const days = shopObj.happyHour.days || [];
       if ((!days.length || days.includes(dayName)) && bTime >= (shopObj.happyHour.start || "12:00") && bTime < (shopObj.happyHour.end || "16:00")) {
@@ -3349,7 +3536,7 @@
 
     let promoDiscount = 0;
     const feedback = document.getElementById("promo-feedback");
-    if (!useBenefit && !happyHourDiscount && bookingCart.promoCode) {
+    if (!useBenefit && !activePack && !happyHourDiscount && bookingCart.promoCode) {
       const promo = activePromotionsForShop(shopId).find(
         (p) => (p.code || "").toUpperCase() === bookingCart.promoCode.toUpperCase(),
       );
@@ -3371,18 +3558,22 @@
       feedback.textContent = "";
     }
 
-    const useLoyalty = !useBenefit && document.getElementById("booking-loyalty")?.value === "1" && (Number(state.customer?.loyaltyPoints) || 0) >= 100;
+    const useLoyalty = !useBenefit && !activePack && document.getElementById("booking-loyalty")?.value === "1" && (Number(state.customer?.loyaltyPoints) || 0) >= 100;
     const preLoyalty = Math.max(0, subtotal - groupDiscount - happyHourDiscount - promoDiscount);
     const loyaltyDiscount = useLoyalty ? Math.min(50, preLoyalty) : 0;
-    const total = useBenefit ? 0 : Math.max(0, preLoyalty - loyaltyDiscount);
+    const total = useBenefit || activePack ? 0 : Math.max(0, preLoyalty - loyaltyDiscount);
     billEl.innerHTML = `
-      <div><span>Subtotal (${items.length} services${guestCount > 1 ? ` × ${guestCount} guests` : ""})</span><span>${money(subtotal)}</span></div>
+      <div><span>Subtotal (${items.length} services${guestCount > 1 ? ` × ${guestCount} guests` : ""})</span><span>${money(baseSubtotal)}</span></div>
+      ${tierSurcharge ? `<div><span>★ Specialist Stylist tier (${guestCount}×)</span><span>+${money(tierSurcharge)}</span></div>` : ""}
+      ${travelFee ? `<div><span>🏠 At-Home / Bridal travel fee</span><span>+${money(travelFee)}</span></div>` : ""}
       ${groupDiscount ? `<div class="discount-row"><span>${escapeHtml(tr("squad.discountRow", "Wedding Squad / Group discount (10% off 3+)"))}</span><span>-${money(groupDiscount)}</span></div>` : ""}
       ${happyHourDiscount ? `<div class="discount-row"><span>🌙 Happy Hour (${happyHourPct}% off)</span><span>-${money(happyHourDiscount)}</span></div>` : ""}
       ${promoDiscount ? `<div class="discount-row"><span>Promo discount (${escapeHtml(bookingCart.promoCode)})</span><span>-${money(promoDiscount)}</span></div>` : ""}
       ${loyaltyDiscount ? `<div class="discount-row"><span>Loyalty reward (100 pts)</span><span>-${money(loyaltyDiscount)}</span></div>` : ""}
       ${useBenefit ? `<div class="discount-row"><span>Fresh Monthly benefit</span><span>-${money(subtotal)}</span></div>` : ""}
+      ${activePack ? `<div class="discount-row"><span>🎫 Prepaid 5-Visit Pass (${Number(activePack.remainingVisits)} left)</span><span>-${money(subtotal)}</span></div>` : ""}
       <div class="bill-total"><span>Total payable</span><strong>${money(total)}</strong></div>
+      ${peakTokenAmount ? `<div style="font-size:11px;color:var(--accent);margin-top:4px">🔒 Peak weekend/evening slot includes ${money(peakTokenAmount)} anti-no-show token lock.</div>` : ""}
     `;
     updateCheckoutPaymentPreview(total, shopId);
   }
@@ -3582,10 +3773,15 @@
     const barberId = document.getElementById("booking-barber").value;
     const date = document.getElementById("booking-date").value;
     const guestCount = selectedGuestCount();
+    const isSplitChair =
+      guestCount === 2 &&
+      Boolean(document.getElementById("booking-split-chair")?.checked) &&
+      Boolean(document.getElementById("booking-second-barber")?.value);
+    const effectiveGuests = isSplitChair ? 1 : guestCount;
     const singleDur = bookingCart.serviceIds
       .map((id) => serviceFor(id, shopId))
       .reduce((s, i) => s + (Number(i.duration) || 30), 0);
-    const duration = Math.min(480, Math.max(30, singleDur * guestCount));
+    const duration = Math.min(480, Math.max(30, singleDur * effectiveGuests));
     const chipsEl = document.getElementById("booking-slot-chips");
     const selectEl = document.getElementById("booking-time");
     if (!shopId || !barberId || !date) {
@@ -3764,15 +3960,61 @@
             const ov = barberOverallSpeed(b.id);
             const ovTag = ov?.speedTag || ov?.tag;
             const ovText = ov ? ` · ${ovTag === "express" ? "⚡" : ovTag === "detail" ? "✨" : "✓"} ~${ov.avgMinutes}m avg` : "";
-            return `<option value="${b.id}" ${b.id === chosenBarber ? "selected" : ""}>${escapeHtml(b.name)} · ★ ${escapeHtml(b.rating || "New")}${escapeHtml(ovText)}</option>`;
+            const specSurcharge = shop.pricingRules?.tierPricingEnabled && b.tier === "specialist" ? ` (+${money(shop.pricingRules.tierSurchargeSpecialist ?? 100)})` : "";
+            return `<option value="${b.id}" ${b.id === chosenBarber ? "selected" : ""}>${escapeHtml(b.name)}${escapeHtml(specSurcharge)} · ★ ${escapeHtml(b.rating || "New")}${escapeHtml(ovText)}</option>`;
           })
           .join("")
       : `<option value="">No matching barbers at this shop</option>`;
 
+    syncCheckoutFeatureControls(shop, shopBarbers, chosenBarber);
     refreshBookingServiceLabels(shop, chosenBarber);
     renderCheckoutCart();
     updateMembershipBenefit();
     refreshCheckoutSlots("");
+  }
+
+  function syncCheckoutFeatureControls(shop, shopBarbers = barbersForShop(shop), chosenBarber = document.getElementById("booking-barber")?.value || "") {
+    const guestCount = selectedGuestCount();
+    const splitField = document.getElementById("split-chair-field");
+    const splitChk = document.getElementById("booking-split-chair");
+    const secondSel = document.getElementById("booking-second-barber");
+    const otherBarbers = (shopBarbers || []).filter((b) => b.id !== chosenBarber);
+    if (splitField && splitChk && secondSel) {
+      const canSplit = guestCount === 2 && otherBarbers.length > 0;
+      splitField.hidden = !canSplit;
+      if (!canSplit) splitChk.checked = false;
+      secondSel.hidden = !canSplit || !splitChk.checked;
+      secondSel.innerHTML = otherBarbers
+        .map((b) => `<option value="${escapeHtml(b.id)}">2nd Chair: ${escapeHtml(b.name)} (★ ${escapeHtml(b.rating || "New")})</option>`)
+        .join("");
+    }
+
+    const homeField = document.getElementById("home-visit-field");
+    const homeChk = document.getElementById("booking-home-visit");
+    const homeAddr = document.getElementById("booking-home-address");
+    const homeFeeLbl = document.getElementById("home-visit-fee-label");
+    if (homeField && homeChk && homeAddr && homeFeeLbl) {
+      const hvEnabled = Boolean(shop?.pricingRules?.homeVisitEnabled);
+      homeField.hidden = !hvEnabled;
+      homeFeeLbl.textContent = `+${money(shop?.pricingRules?.homeVisitFee ?? 299)}`;
+      if (!hvEnabled) homeChk.checked = false;
+      homeAddr.hidden = !hvEnabled || !homeChk.checked;
+      homeAddr.required = Boolean(hvEnabled && homeChk.checked);
+    }
+
+    const packField = document.getElementById("pack-use-field");
+    const packSel = document.getElementById("booking-pack");
+    if (packField && packSel) {
+      const matchingPacks = (state.visitPacks || []).filter(
+        (p) => p.shopId === shop?.id && Number(p.remainingVisits) > 0 && bookingCart.serviceIds.includes(p.serviceId),
+      );
+      const prevPack = packSel.value;
+      packField.hidden = !matchingPacks.length;
+      packSel.innerHTML = `<option value="">Don't use a prepaid pass</option>${matchingPacks
+        .map((p) => `<option value="${escapeHtml(p.id)}">Use ${escapeHtml(p.serviceName || p.title || serviceFor(p.serviceId, shop?.id).name)} Pass (${Number(p.remainingVisits)} left)</option>`)
+        .join("")}`;
+      if (prevPack && matchingPacks.some((p) => p.id === prevPack)) packSel.value = prevPack;
+    }
   }
 
   function memberBenefitAvailable(serviceId, date) {
@@ -4042,11 +4284,45 @@
         <button class="close-button" data-close-secondary type="button">×</button>
       </div>
       <div class="form-grid">
-        <div class="field full"><label>Cut / beard note</label><textarea name="styleNote" maxlength="240" placeholder="e.g. #1.5 mid skin fade, scissor trim top, zero razor irritation">${escapeHtml(appt.styleNote || appt.lastStyleNote || "")}</textarea></div>
+        <div class="field full">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <label style="margin:0">Cut / beard note</label>
+            <button class="voice-mic-btn" type="button" id="voice-style-note-btn">🎤 Speak Note</button>
+          </div>
+          <textarea name="styleNote" maxlength="240" placeholder="e.g. #1.5 mid skin fade, scissor trim top, zero razor irritation">${escapeHtml(appt.styleNote || appt.lastStyleNote || "")}</textarea>
+        </div>
       </div>
       <div class="modal-actions">
         <button class="button-secondary" data-close-secondary type="button">Cancel</button>
         <button class="button-primary" type="submit">Save Style Note ✓</button>
+      </div>
+    </form>`;
+    secondaryModal.hidden = false;
+  }
+
+  function openPortfolioUploadModal(appointmentId = "") {
+    const appt = appointmentId ? state.appointments.find((a) => a.id === appointmentId) : null;
+    const barber = barbers.find((b) => b.id === signedInBarberId) || barbers[0];
+    const shopServices = barber ? services : [];
+    secondaryModal.innerHTML = `<form class="modal" id="portfolio-upload-form" data-appointment-id="${escapeHtml(appointmentId)}">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">Before &amp; After Portfolio</div>
+          <h2>Post Cut Transformation</h2>
+          <p>Showcase real work on your salon profile so new customers can tap &ldquo;Book This Exact Look&rdquo;.</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button">×</button>
+      </div>
+      <div class="form-grid">
+        <div class="field full"><label>After Photo URL (required)</label><input name="afterPhoto" required placeholder="https://... or /assets/photo.jpg" /></div>
+        <div class="field full"><label>Before Photo URL (optional)</label><input name="beforePhoto" placeholder="https://... (leave blank for after-only look)" /></div>
+        <div class="field full"><label>Cut Caption / Guard Breakdown</label><input name="caption" required maxlength="120" value="${escapeHtml(appt?.styleNote || "")}" placeholder="e.g. Mid skin fade (#1.5 -> 0) + scissor textured crop" /></div>
+        <div class="field"><label>Service Tag</label><select name="serviceId">${shopServices.map((s) => `<option value="${escapeHtml(s.id)}" ${appt?.serviceId === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`).join("")}</select></div>
+        <div class="field" style="display:flex;align-items:flex-end"><label class="checkbox-inline"><input type="checkbox" name="hideFace" value="1" /><span>Protect customer privacy (soft face blur)</span></label></div>
+      </div>
+      <div class="modal-actions">
+        <button class="button-secondary" data-close-secondary type="button">Cancel</button>
+        <button class="button-primary" type="submit">Publish to Salon Lookbook ✓</button>
       </div>
     </form>`;
     secondaryModal.hidden = false;
@@ -4655,6 +4931,7 @@
             preferredBarberGender: document.getElementById("signup-barber-gender").value || "any",
             location: document.getElementById("signup-location").value,
             state: document.getElementById("signup-state").value,
+            referralCode: document.getElementById("signup-referral")?.value.trim() || "",
           }
         : { role: effectiveLoginRole, identifier, password };
     try {
@@ -4847,16 +5124,34 @@
       event.target.id === "booking-date" ||
       event.target.id === "booking-guest-count"
     ) {
+      const activeShop = shopFor(document.getElementById("booking-shop").value || selectedShopId);
       if (event.target.id === "booking-barber") {
-        refreshBookingServiceLabels(shopFor(document.getElementById("booking-shop").value || selectedShopId), event.target.value);
-        renderCheckoutCart();
+        refreshBookingServiceLabels(activeShop, event.target.value);
       }
+      if (event.target.id === "booking-barber" || event.target.id === "booking-guest-count") {
+        syncCheckoutFeatureControls(activeShop, barbersForShop(activeShop), document.getElementById("booking-barber")?.value || "");
+      }
+      renderCheckoutCart();
       updateMembershipBenefit();
       refreshCheckoutSlots(document.getElementById("booking-time").value);
     } else if (event.target.id === "booking-group-label") {
       renderCheckoutCart();
-    } else if (event.target.id === "booking-benefit" || event.target.id === "booking-loyalty") {
+    } else if (event.target.id === "booking-benefit" || event.target.id === "booking-loyalty" || event.target.id === "booking-pack") {
       renderCheckoutCart();
+    } else if (event.target.id === "booking-split-chair" || event.target.id === "booking-second-barber" || event.target.id === "booking-home-visit") {
+      const splitChk = document.getElementById("booking-split-chair");
+      const secondSel = document.getElementById("booking-second-barber");
+      if (secondSel && splitChk) secondSel.hidden = !splitChk.checked;
+      const homeChk = document.getElementById("booking-home-visit");
+      const homeAddr = document.getElementById("booking-home-address");
+      if (homeAddr && homeChk) {
+        homeAddr.hidden = !homeChk.checked;
+        homeAddr.required = Boolean(homeChk.checked);
+      }
+      renderCheckoutCart();
+      if (event.target.id === "booking-split-chair" || event.target.id === "booking-second-barber") {
+        refreshCheckoutSlots(document.getElementById("booking-time").value);
+      }
     } else if (event.target.id === "booking-payment-method") {
       const note = document.getElementById("checkout-payment-note");
       note.textContent =
@@ -5326,6 +5621,22 @@
       return;
     }
 
+    const bookLookBtn = event.target.closest("[data-book-look-shop]");
+    if (bookLookBtn && (!currentUser || currentUser === "customer")) {
+      if (!currentUser) {
+        openAuthScreen("customer", "signup", "Sign in or create a free customer account to book this exact look.");
+        return;
+      }
+      const reqShopId = bookLookBtn.dataset.bookLookShop || selectedShopId;
+      bookingForm.dataset.requestedShop = reqShopId;
+      populateBooking(bookLookBtn.dataset.bookLookService || "", bookLookBtn.dataset.bookLookBarber || "", 1);
+      const refLabelEl = document.getElementById("booking-ref-label");
+      const refPhotoEl = document.getElementById("booking-ref-photo");
+      if (refLabelEl) refLabelEl.value = bookLookBtn.dataset.bookLookLabel || "";
+      if (refPhotoEl) refPhotoEl.value = bookLookBtn.dataset.bookLookPhoto || "";
+      return;
+    }
+
     const bookBtn = event.target.closest("[data-book], [data-book-barber], [data-book-shop]");
     if (bookBtn && (!currentUser || currentUser === "customer")) {
       if (!currentUser) {
@@ -5335,6 +5646,117 @@
       const reqShopId = bookBtn.dataset.bookShop || selectedShopId;
       bookingForm.dataset.requestedShop = reqShopId;
       populateBooking(bookBtn.dataset.book || "", bookBtn.dataset.bookBarber || "", Number(bookBtn.dataset.bookGroup) || 1);
+      return;
+    }
+
+    const tipBtn = event.target.closest("[data-tip-id]");
+    if (tipBtn && currentUser === "customer") {
+      const tipAmt = Number(tipBtn.dataset.tipAmount) || 50;
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/bookings/${encodeURIComponent(tipBtn.dataset.tipId)}/tip`, {
+            method: "POST",
+            body: { amount: tipAmt },
+          }),
+        );
+        render();
+        showToast(`💛 ₹${tipAmt} digital tip sent — 100% goes to your barber!`);
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const buyPackBtn = event.target.closest("[data-buy-pack]");
+    if (buyPackBtn && currentUser === "customer") {
+      const shopId = buyPackBtn.dataset.buyPack;
+      const serviceId = document.getElementById("shop-pack-service")?.value || "";
+      if (!serviceId) return;
+      try {
+        applyBootstrap(
+          await apiRequest("/api/packs/buy", {
+            method: "POST",
+            body: { shopId, serviceId },
+          }),
+        );
+        render();
+        showToast("🎫 5-Visit Punch Card activated! Redeem anytime at checkout.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const copyRefBtn = event.target.closest("[data-copy-referral]");
+    if (copyRefBtn) {
+      const code = copyRefBtn.dataset.copyReferral || "";
+      navigator.clipboard?.writeText(code).catch(() => {});
+      showToast(`Referral code ${code} copied — share for ₹50 each!`);
+      return;
+    }
+
+    const hygieneBtn = event.target.closest("[data-hygiene-check]");
+    if (hygieneBtn && (currentUser === "barber" || isOwner())) {
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/shops/${encodeURIComponent(hygieneBtn.dataset.hygieneCheck)}/hygiene-check`, {
+            method: "POST",
+            body: {},
+          }),
+        );
+        render();
+        showToast("🧼 Morning Hygiene & Fresh Blade Check verified for today!");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const openPortBtn = event.target.closest("[data-open-portfolio-upload]");
+    if (openPortBtn && currentUser === "barber") {
+      openPortfolioUploadModal(openPortBtn.dataset.openPortfolioUpload || "");
+      return;
+    }
+
+    const delPortBtn = event.target.closest("[data-delete-portfolio]");
+    if (delPortBtn && (currentUser === "barber" || isOwner())) {
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/portfolio/${encodeURIComponent(delPortBtn.dataset.deletePortfolio)}`, {
+            method: "DELETE",
+          }),
+        );
+        render();
+        showToast("Lookbook photo removed.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (event.target.closest("#voice-style-note-btn")) {
+      const btn = event.target.closest("#voice-style-note-btn");
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const textarea = document.querySelector('#style-note-form textarea[name="styleNote"]');
+      if (!SR || !textarea) {
+        showToast("Voice dictation is supported in Chrome / Edge / Safari mobile browsers. Type note directly.");
+        return;
+      }
+      const rec = new SR();
+      rec.lang = "en-IN";
+      rec.interimResults = false;
+      btn.classList.add("is-listening");
+      btn.textContent = "🎙 Listening...";
+      rec.onresult = (e) => {
+        const spoken = String(e.results?.[0]?.[0]?.transcript || "").trim();
+        if (spoken) textarea.value = textarea.value ? `${textarea.value.trim()} · ${spoken}` : spoken;
+      };
+      rec.onerror = () => showToast("Could not hear clearly — try again or type note.");
+      rec.onend = () => {
+        btn.classList.remove("is-listening");
+        btn.textContent = "🎤 Speak Note";
+      };
+      rec.start();
       return;
     }
 
@@ -6038,6 +6460,57 @@
       return;
     }
 
+    if (form.id === "portfolio-upload-form" && currentUser === "barber") {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/barbers/${encodeURIComponent(signedInBarberId)}/portfolio`, {
+            method: "POST",
+            body: {
+              afterPhoto: String(data.get("afterPhoto") || "").trim(),
+              beforePhoto: String(data.get("beforePhoto") || "").trim(),
+              caption: String(data.get("caption") || "").trim(),
+              serviceId: String(data.get("serviceId") || ""),
+              appointmentId: form.dataset.appointmentId || "",
+              hideFace: data.get("hideFace") === "1",
+            },
+          }),
+        );
+        closeSecondaryModal();
+        render();
+        showToast("📸 Cut transformation published to shop Lookbook!");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "shop-pricing-rules-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/shops/${encodeURIComponent(String(data.get("shop")))}/pricing-rules`, {
+            method: "PUT",
+            body: {
+              tierPricingEnabled: String(data.get("tierPricingEnabled")) === "1",
+              tierSurchargeSpecialist: Number(data.get("tierSurchargeSpecialist") ?? 100),
+              peakTokenEnabled: String(data.get("peakTokenEnabled")) === "1",
+              peakTokenAmount: Number(data.get("peakTokenAmount") ?? 50),
+              homeVisitEnabled: String(data.get("homeVisitEnabled")) === "1",
+              homeVisitFee: Number(data.get("homeVisitFee") ?? 299),
+            },
+          }),
+        );
+        render();
+        showToast("Dynamic pricing, Peak Token & Home Visit rules saved ✓");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
     if (form.id === "shop-happyhour-form" && isOwner()) {
       event.preventDefault();
       const data = new FormData(form);
@@ -6517,6 +6990,15 @@
       membershipBenefit:
         String(data.get("benefit") || "") === "use" ? bookingCart.serviceIds[0] : null,
       useLoyaltyReward: String(data.get("useLoyaltyReward") || "") === "1",
+      packId: String(data.get("packId") || "").trim(),
+      splitChair:
+        Number(data.get("guestCount") || 1) === 2 &&
+        Boolean(document.getElementById("booking-split-chair")?.checked),
+      secondBarberId: String(data.get("secondBarberId") || "").trim(),
+      isHomeVisit: Boolean(document.getElementById("booking-home-visit")?.checked),
+      homeAddress: String(data.get("homeAddress") || "").trim(),
+      referenceLabel: String(data.get("referenceLabel") || "").trim(),
+      referencePhoto: String(data.get("referencePhoto") || "").trim(),
       note: String(data.get("note") || "").trim(),
     };
     try {

@@ -1288,6 +1288,7 @@ h1 {
   padding: 34px;
   background:
     radial-gradient(ellipse at 50% 30%, #e8ebdd, transparent 55%), #f7f5f0;
+  animation: lobbyFade 0.4s ease both;
 }
 .login-layout {
   display: grid;
@@ -1296,10 +1297,11 @@ h1 {
   min-height: 690px;
   grid-template-columns: minmax(0, 1.15fr) minmax(390px, 0.85fr);
   overflow: hidden;
-  border: 1px solid rgba(32, 35, 31, 0.08);
+  border: 1px solid rgba(201, 162, 39, 0.22);
   border-radius: 26px;
   background: #fff;
   box-shadow: 0 32px 85px rgba(30, 55, 39, 0.16);
+  animation: lobbyEnter 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .login-showcase {
   position: relative;
@@ -1316,6 +1318,16 @@ h1 {
       center/cover,
     #111827;
 }
+.login-showcase::before {
+  position: absolute;
+  inset: -40%;
+  background:
+    radial-gradient(circle at 25% 25%, rgba(232, 198, 104, 0.22), transparent 42%),
+    radial-gradient(circle at 78% 72%, rgba(232, 198, 104, 0.14), transparent 48%);
+  pointer-events: none;
+  content: "";
+  animation: lobbyAura 11s ease-in-out infinite alternate;
+}
 .login-showcase::after {
   position: absolute;
   inset: 0;
@@ -1328,6 +1340,66 @@ h1 {
 .showcase-features {
   position: relative;
   z-index: 1;
+}
+.showcase-top {
+  animation: lobbySlideUp 0.55s 0.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.showcase-copy .eyebrow {
+  animation: lobbySlideUp 0.55s 0.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.showcase-copy h2 {
+  animation: lobbySlideUp 0.65s 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.showcase-copy p {
+  animation: lobbySlideUp 0.65s 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.showcase-feature:nth-child(1) {
+  animation: lobbySlideUp 0.55s 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.showcase-feature:nth-child(2) {
+  animation: lobbySlideUp 0.55s 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.showcase-feature:nth-child(3) {
+  animation: lobbySlideUp 0.55s 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.showcase-feature {
+  transition: transform 0.25s ease, border-color 0.25s ease, background 0.25s ease;
+}
+.showcase-feature:hover {
+  transform: translateY(-3px);
+  border-color: rgba(232, 198, 104, 0.58);
+  background: rgba(20, 24, 34, 0.54);
+}
+.login-card {
+  animation: lobbySlideUp 0.6s 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes lobbyFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes lobbyEnter {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes lobbySlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes lobbyAura {
+  0% { transform: translate(-4%, -3%) scale(1); }
+  100% { transform: translate(5%, 4%) scale(1.08); }
 }
 .showcase-top .brand {
   color: #fff;
@@ -2785,7 +2857,20 @@ button:active {
     width: 100%;
   }
   .login-showcase {
-    display: none;
+    min-height: auto;
+    padding: 24px 22px;
+    gap: 14px;
+  }
+  .showcase-copy h2 {
+    font-size: 28px;
+  }
+  .showcase-features {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .showcase-feature {
+    min-height: auto;
+    padding: 10px 12px;
   }
   .login-shell {
     display: block;
@@ -5528,6 +5613,162 @@ html[data-theme="dark"] .speed-badge.is-detail {
   margin: 6px 0 0;
   font-size: 11px;
   color: var(--muted);
+}
+.hygiene-badge,
+.home-visit-badge,
+.pack-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.hygiene-badge {
+  background: rgba(14, 165, 233, 0.12);
+  color: #0369a1;
+}
+.home-visit-badge {
+  background: rgba(139, 92, 246, 0.12);
+  color: #6d28d9;
+}
+.pack-badge {
+  background: rgba(201, 162, 39, 0.16);
+  color: #8a640e;
+}
+.portfolio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.portfolio-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.portfolio-photos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.portfolio-photos img {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 9px;
+  background: var(--surface-soft);
+}
+.portfolio-photos.single {
+  grid-template-columns: 1fr;
+}
+.portfolio-photos img.blur-face {
+  object-position: center bottom;
+}
+.punch-dots {
+  display: inline-flex;
+  gap: 6px;
+  margin: 6px 0;
+}
+.punch-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+.punch-dot.used {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+.tip-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.voice-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.voice-mic-btn.is-listening {
+  border-color: #dc2626;
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+.ref-look-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+.referral-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px dashed rgba(201, 162, 39, 0.5);
+  border-radius: 12px;
+  background: rgba(201, 162, 39, 0.08);
+  margin-bottom: 14px;
+}
+html[data-theme="dark"] .hygiene-badge {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+html[data-theme="dark"] .home-visit-badge {
+  background: rgba(167, 139, 250, 0.18);
+  color: #ddd6fe;
+}
+html[data-theme="dark"] .pack-badge {
+  background: rgba(232, 198, 104, 0.18);
+  color: #e8c668;
+}
+html[data-theme="dark"] .voice-mic-btn.is-listening {
+  color: #fca5a5;
+}
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.checkbox-inline input[type="checkbox"] {
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  flex: 0 0 auto;
+  accent-color: var(--gold);
 }
 @media (max-width: 480px) {
   .qr-poster-code {

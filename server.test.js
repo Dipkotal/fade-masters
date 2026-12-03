@@ -9,7 +9,7 @@ const path = require("node:path");
 const testDir = fs.mkdtempSync(path.join(os.tmpdir(), "fade-masters-api-"));
 process.env.DB_PATH = path.join(testDir, "test.sqlite");
 delete process.env.GOOGLE_MAPS_API_KEY;
-const { createServer, db, setMailTransport, setGeoFetcher, pushCloudBackup } = require("./server");
+const { createServer, db, setMailTransport, setGeoFetcher, pushCloudBackup, clearRateLimits } = require("./server");
 const { pullBackup } = require("./scripts/cloud-sync");
 const server = createServer();
 let origin;
@@ -2212,6 +2212,267 @@ test("Partner Commission Ledger, Credit-Limit Auto-Pause, Settlement, Pro Pass, 
   );
   assert.equal(proRes.state.ownerBilling.billingPlan, "monthly_pro");
   assert.equal(proRes.state.ownerBilling.rate, 0);
+});
+
+async function testSignup(role, name, email, password, extra = {}) {
+  const res = await request("/api/auth/signup", {
+    method: "POST",
+    body: { role, name, email, password, ...extra },
+  });
+  const body = await json(res);
+  assert.equal(res.status, 201, `Expected 201 signup for ${email}: ${JSON.stringify(body)}`);
+  return { cookie: sessionCookie(res), body };
+}
+
+async function testLogin(role, identifier, password) {
+  const res = await request("/api/auth/login", {
+    method: "POST",
+    body: { role, identifier, password },
+  });
+  assert.equal(res.status, 200);
+  return sessionCookie(res);
+}
+
+async function testCreateShop(ownerCookie, ownerBoot, id, name) {
+  const nextState = structuredClone(ownerBoot.state);
+  nextState.shops.push({
+    id,
+    ownerId: ownerBoot.user.id,
+    name,
+    city: "Jaipur",
+    area: "Vaishali Nagar",
+    region: "Rajasthan",
+    address: "Saket Market, Jaipur",
+    phone: "9811002233",
+    description: `${name} flagship studio.`,
+    photo: "",
+    workPhotos: [],
+    lat: 26.9124,
+    lng: 75.7873,
+    open: "09:00–21:00",
+    openTime: "09:00",
+    closeTime: "21:00",
+    closedDays: [],
+    services: ["haircut", "beardshape", "layercut"],
+    servicePrices: {},
+    barberIds: [],
+  });
+  nextState.shopStaff[id] = [];
+  const res = await request("/api/state", { method: "PUT", cookie: ownerCookie, body: { state: nextState } });
+  const body = await json(res);
+  assert.equal(res.status, 200, `Expected 200 shop create for ${id}: ${JSON.stringify(body)}`);
+  return body.state;
+}
+
+async function testCreateBarber(ownerCookie, shopId, name, email, password, opts = {}) {
+  const employeeId = `FM-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  const res = await request(`/api/shops/${shopId}/barbers`, {
+    method: "POST",
+    cookie: ownerCookie,
+    body: {
+      name,
+      email,
+      employeeId,
+      password,
+      specialty: "Skin Fades",
+      gender: opts.gender || "male",
+      tier: opts.tier || "regular",
+      base: 18000,
+      commission: 3000,
+    },
+  });
+  const body = await json(res);
+  assert.equal(res.status, 201, `Expected 201 barber for ${email}: ${JSON.stringify(body)}`);
+  return body.barber;
+}
+
+test("22. Double-sided referral, 1-tap tip jar, EOD register & overdue nudge", async () => {
+  clearRateLimits();
+  const { cookie: oCookie, body: oBoot } = await testSignup("owner", "EOD Refer Owner", "eod.owner@test.example", "StrongPass1!");
+  await testCreateShop(oCookie, oBoot, "shop-eod-ref", "EOD Studio");
+  const barber = await testCreateBarber(oCookie, "shop-eod-ref", "EOD Barber", "eod.barber@test.example", "BarberPass1!");
+  const bCookie = await testLogin("barber", barber.employeeId, "BarberPass1!");
+
+  const { cookie: refCookie, body: refBoot } = await testSignup("customer", "Referrer Raj", "raj.ref@test.example", "CustomerPass1!", {
+    gender: "male",
+    location: "Delhi NCR",
+  });
+  const refCode = refBoot.user.referralCode;
+  assert.ok(refCode && refCode.length >= 6, "Referrer must get unique referral code");
+
+  const { cookie: friendCookie, body: friendBoot } = await testSignup("customer", "Referred Amit", "amit.ref@test.example", "CustomerPass1!", {
+    gender: "male",
+    location: "Delhi NCR",
+    referralCode: refCode,
+  });
+  assert.equal(friendBoot.user.loyaltyPoints, 0, "Points must NOT unlock before first QR/chair verified visit");
+
+  const today = new Date().toISOString().slice(0, 10);
+  const slotRes = await json(await request(`/api/shops/shop-eod-ref/slots?barberId=${barber.id}&date=${today}&duration=30`, { cookie: friendCookie }));
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const pickDate = (slotRes.slots || []).length ? today : tomorrow;
+  const pickSlots = (slotRes.slots || []).length
+    ? slotRes.slots
+    : (await json(await request(`/api/shops/shop-eod-ref/slots?barberId=${barber.id}&date=${tomorrow}&duration=30`, { cookie: friendCookie }))).slots;
+  assert.ok(pickSlots.length > 0);
+
+  const bookRes = await json(await request("/api/bookings", {
+    method: "POST",
+    cookie: friendCookie,
+    body: { shopId: "shop-eod-ref", barberId: barber.id, serviceIds: ["haircut"], date: pickDate, time: pickSlots[0], paymentMethod: "at_salon" },
+  }));
+  const appt = bookRes.state.appointments.find((a) => a.id === bookRes.id);
+
+  await request(`/api/bookings/${bookRes.id}`, { method: "PATCH", cookie: bCookie, body: { status: "confirmed" } });
+  await request(`/api/bookings/${bookRes.id}/checkin`, { method: "POST", cookie: bCookie, body: { code: appt.checkinCode } });
+  const completedRes = await json(await request(`/api/bookings/${bookRes.id}`, {
+    method: "PATCH",
+    cookie: bCookie,
+    body: { status: "completed", paymentStatus: "paid" },
+  }));
+  assert.ok(completedRes.state, `Expected state on complete: ${JSON.stringify(completedRes)}`);
+  assert.equal(completedRes.state.appointments.find((a) => a.id === bookRes.id).status, "completed");
+
+  const friendAfter = await json(await request("/api/bootstrap", { cookie: friendCookie }));
+  const refAfter = await json(await request("/api/bootstrap", { cookie: refCookie }));
+  assert.ok(friendAfter.user.loyaltyPoints >= 120, "Referred customer gets +20 visit pts + +100 referral pts");
+  assert.ok(refAfter.user.loyaltyPoints >= 100, "Referrer gets +100 pts after friend completes verified cut");
+
+  // 1-Tap Digital Tip Jar
+  const tipRes = await json(await request(`/api/bookings/${bookRes.id}/tip`, { method: "POST", cookie: friendCookie, body: { amount: 50 } }));
+  const tippedAppt = tipRes.state.appointments.find((a) => a.id === bookRes.id);
+  assert.equal(tippedAppt.tipAmount, 50);
+
+  // Overdue trim nudge (simulate 30 days ago completion)
+  const oldDate = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  db.prepare("UPDATE appointments SET date=? WHERE id=?").run(oldDate, bookRes.id);
+  const friendNudge = await json(await request("/api/bootstrap", { cookie: friendCookie }));
+  assert.ok(friendNudge.state.overdueNudge && friendNudge.state.overdueNudge.daysSince >= 25, "Customer sees 25+ day overdue nudge");
+  const barberOverdue = await json(await request("/api/bootstrap", { cookie: bCookie }));
+  assert.ok((barberOverdue.state.overdueClients || []).some((c) => c.customerName === "Referred Amit"), "Barber sees overdue regular");
+
+  // EOD Register
+  db.prepare("UPDATE appointments SET date=? WHERE id=?").run(today, bookRes.id);
+  const eodRes = await json(await request(`/api/owner/eod-register?date=${today}`, { cookie: oCookie }));
+  assert.equal(eodRes.eodRegister.tipsTotal, 50);
+  assert.ok(eodRes.eodRegister.cashCollected >= 199);
+});
+
+test("23. Split-Chair 2-barber express, Prepaid 5-Visit Pack, Tier & Home Visit", async () => {
+  const { cookie: oCookie, body: oBoot } = await testSignup("owner", "Dynamic Owner", "dyn.owner@test.example", "StrongPass1!");
+  await testCreateShop(oCookie, oBoot, "shop-dyn-pack", "Dyn Studio");
+  const barber1 = await testCreateBarber(oCookie, "shop-dyn-pack", "Senior Vicky", "vicky.dyn@test.example", "BarberPass1!", { tier: "specialist" });
+  const barber2 = await testCreateBarber(oCookie, "shop-dyn-pack", "Regular Sam", "sam.dyn@test.example", "BarberPass1!", { tier: "regular" });
+
+  await request("/api/shops/shop-dyn-pack/pricing-rules", {
+    method: "PUT",
+    cookie: oCookie,
+    body: { tierPricingEnabled: true, tierSurchargeSpecialist: 100, peakTokenEnabled: true, peakTokenAmount: 50, homeVisitEnabled: true, homeVisitFee: 299 },
+  });
+
+  const { cookie: cCookie } = await testSignup("customer", "Pack Buyer", "pack.buyer@test.example", "CustomerPass1!", { gender: "male", location: "Delhi NCR" });
+  const packRes = await json(await request("/api/packs/buy", { method: "POST", cookie: cCookie, body: { shopId: "shop-dyn-pack", serviceId: "haircut" } }));
+  const pack = packRes.state.visitPacks.find((p) => p.id === packRes.id);
+  assert.ok(pack);
+  assert.equal(pack.totalVisits, 5);
+  assert.equal(pack.remainingVisits, 5);
+
+  const date1 = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const slots1 = (await json(await request(`/api/shops/shop-dyn-pack/slots?barberId=${barber1.id}&date=${date1}&duration=30`, { cookie: cCookie }))).slots;
+  const pickSlot = slots1.find((s) => s >= "17:00") || slots1[0];
+
+  // Redeem Pack + Tier Specialist + Home Visit + Reference Look
+  const packBook = await json(await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: {
+      shopId: "shop-dyn-pack",
+      barberId: barber1.id,
+      serviceIds: ["haircut"],
+      date: date1,
+      time: pickSlot,
+      packId: pack.id,
+      isHomeVisit: true,
+      homeAddress: "Flat 402, Saket Block D, New Delhi",
+      referenceLabel: "Low Drop Fade",
+      referencePhoto: "https://example.com/look.jpg",
+    },
+  }));
+  const bookedPackAppt = packBook.state.appointments.find((a) => a.id === packBook.id);
+  assert.equal(bookedPackAppt.packId, pack.id);
+  assert.equal(bookedPackAppt.isHomeVisit, true);
+  assert.equal(bookedPackAppt.referenceLabel, "Low Drop Fade");
+  assert.equal(packBook.state.visitPacks.find((p) => p.id === pack.id).remainingVisits, 4);
+
+  // Split-Chair simultaneous 2 barbers at the next date + verify Tier Surcharge on specialist without pack
+  const date2 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  const s1 = (await json(await request(`/api/shops/shop-dyn-pack/slots?barberId=${barber1.id}&date=${date2}&duration=30`, { cookie: cCookie }))).slots;
+  const s2 = (await json(await request(`/api/shops/shop-dyn-pack/slots?barberId=${barber2.id}&date=${date2}&duration=30`, { cookie: cCookie }))).slots;
+  const commonSlot = s1.find((t) => s2.includes(t));
+  assert.ok(commonSlot);
+
+  const splitRes = await json(await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: {
+      shopId: "shop-dyn-pack",
+      barberId: barber1.id,
+      secondBarberId: barber2.id,
+      guestCount: 2,
+      splitChair: true,
+      serviceIds: ["haircut"],
+      date: date2,
+      time: commonSlot,
+      paymentMethod: "at_salon",
+    },
+  }));
+  const specAppt = splitRes.state.appointments.find((a) => a.id === splitRes.id);
+  assert.ok(specAppt.splitGroupId, "Expected shared splitGroupId");
+  const childTwin = splitRes.state.appointments.filter((a) => a.splitGroupId === specAppt.splitGroupId);
+  assert.equal(childTwin.length, 2, "Split-Chair creates paired simultaneous bookings across 2 barbers");
+  assert.equal(childTwin[0].time, childTwin[1].time);
+  assert.notEqual(childTwin[0].barberId, childTwin[1].barberId);
+  assert.equal(specAppt.tierSurcharge, 100, "Specialist Seat 1 gets ₹100 surcharge while Regular Seat 2 gets ₹0");
+  const seat2Appt = childTwin.find((a) => a.id !== splitRes.id);
+  assert.equal(seat2Appt.tierSurcharge, 0);
+});
+
+test("24. Hygiene verified check & Barber Before/After Portfolio CRUD + auth", async () => {
+  const { cookie: oCookie, body: oBoot } = await testSignup("owner", "Portfolio Owner", "port.owner@test.example", "StrongPass1!");
+  await testCreateShop(oCookie, oBoot, "shop-port-hyg", "Portfolio Studio");
+  const barber = await testCreateBarber(oCookie, "shop-port-hyg", "Look Barber", "look.barber@test.example", "BarberPass1!");
+  const bCookie = await testLogin("barber", barber.employeeId, "BarberPass1!");
+  const { cookie: cCookie } = await testSignup("customer", "Look Viewer", "viewer@test.example", "CustomerPass1!", { gender: "male", location: "Delhi NCR" });
+
+  // Customer cannot trigger hygiene check
+  const cHyg = await request("/api/shops/shop-port-hyg/hygiene-check", { method: "POST", cookie: cCookie, body: {} });
+  assert.equal(cHyg.status, 403);
+
+  const bHyg = await json(await request("/api/shops/shop-port-hyg/hygiene-check", { method: "POST", cookie: bCookie, body: {} }));
+  assert.equal(bHyg.state.shops.find((s) => s.id === "shop-port-hyg").hygieneVerifiedToday, true);
+
+  // Portfolio post upload + face blur flag
+  const portRes = await json(await request(`/api/barbers/${barber.id}/portfolio`, {
+    method: "POST",
+    cookie: bCookie,
+    body: {
+      afterPhoto: "https://example.com/after-cut.jpg",
+      beforePhoto: "https://example.com/before-cut.jpg",
+      caption: "Razor Sharp Burst Fade",
+      serviceId: "haircut",
+      hideFace: true,
+    },
+  }));
+  const portPost = portRes.state.portfolioPosts.find((p) => p.id === portRes.id);
+  assert.ok(portPost);
+  assert.equal(portPost.hideFace, true);
+
+  // Customer cannot delete portfolio item
+  const cDel = await request(`/api/portfolio/${portPost.id}`, { method: "DELETE", cookie: cCookie });
+  assert.equal(cDel.status, 403);
+
+  const bDel = await json(await request(`/api/portfolio/${portPost.id}`, { method: "DELETE", cookie: bCookie }));
+  assert.ok(!bDel.state.portfolioPosts.some((p) => p.id === portPost.id));
 });
 
 after(async () => {

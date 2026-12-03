@@ -231,6 +231,10 @@
                 <label for="signup-state">State / Union Territory</label
                 ><select id="signup-state" name="state"></select>
               </div>
+              <div class="field full">
+                <label for="signup-referral">Referral code (Give ₹50, Get ₹50)</label>
+                <input id="signup-referral" name="referralCode" placeholder="Optional — e.g. ROHAN1234" maxlength="24" />
+              </div>
             </div>
             <div class="field" id="owner-name-field" hidden>
               <label for="owner-name">Owner name</label
@@ -665,6 +669,33 @@
               <option value="">Save my points for later</option>
               <option value="1">Redeem 100 pts for ₹50 off this visit</option>
             </select>
+          </div>
+          <div class="field full" id="pack-use-field" hidden>
+            <label for="booking-pack">Prepaid 5-Visit Punch Card</label>
+            <select id="booking-pack" name="packId">
+              <option value="">Don't use a prepaid pass</option>
+            </select>
+          </div>
+          <div class="field full" id="split-chair-field" hidden>
+            <label class="checkbox-inline" for="booking-split-chair">
+              <input type="checkbox" id="booking-split-chair" name="splitChair" />
+              <span>⚡ Split-Chair Express (Assign 2 barbers at the same slot — finish in half the time)</span>
+            </label>
+            <select id="booking-second-barber" name="secondBarberId" hidden style="margin-top:8px"></select>
+          </div>
+          <div class="field full" id="home-visit-field" hidden>
+            <label class="checkbox-inline" for="booking-home-visit">
+              <input type="checkbox" id="booking-home-visit" name="isHomeVisit" />
+              <span>🏠 Request At-Home / Bridal Service (<span id="home-visit-fee-label">+₹299</span>)</span>
+            </label>
+            <input id="booking-home-address" name="homeAddress" placeholder="Full flat, street & landmark for stylist home visit" hidden style="margin-top:8px" />
+          </div>
+          <div class="field full" id="reference-look-field">
+            <label for="booking-ref-label">Desired Look / Style Reference <span style="font-weight: 400">(optional)</span></label>
+            <div class="form-grid" style="gap:8px;grid-template-columns:1fr 1fr">
+              <input id="booking-ref-label" name="referenceLabel" placeholder="e.g. Low Drop Fade + Textured Crop" maxlength="80" />
+              <input id="booking-ref-photo" name="referencePhoto" placeholder="Reference photo URL (optional)" maxlength="400" />
+            </div>
           </div>
           <div class="field full" id="booking-usual-style" hidden></div>
           <div class="field">

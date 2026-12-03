@@ -961,6 +961,60 @@ ensureColumn("razorpay_orders", "booking_payload", "TEXT NOT NULL DEFAULT '{}'")
     );
     CREATE INDEX IF NOT EXISTS ledger_owner ON commission_ledger(owner_id, created_at DESC);
   `);
+
+  ensureColumn("shops", "hygiene_verified_at", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("shops", "hygiene_checklist_json", "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn("shops", "peak_token_enabled", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("shops", "peak_token_amount", "INTEGER NOT NULL DEFAULT 50");
+  ensureColumn("shops", "home_visit_enabled", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("shops", "home_visit_fee", "INTEGER NOT NULL DEFAULT 299");
+  ensureColumn("shops", "tier_pricing_enabled", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("shops", "tier_surcharge_specialist", "INTEGER NOT NULL DEFAULT 100");
+
+  ensureColumn("users", "referral_code", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("users", "referred_by", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("users", "referral_rewarded", "INTEGER NOT NULL DEFAULT 0");
+
+  ensureColumn("appointments", "split_group_id", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "reference_photo", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "reference_label", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "tip_amount", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "is_home_visit", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "home_address", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "travel_fee", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "peak_token_amount", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "tier_surcharge", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "pack_id", "TEXT NOT NULL DEFAULT ''");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS portfolio_posts (
+      id TEXT PRIMARY KEY,
+      shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+      barber_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      appointment_id TEXT NOT NULL DEFAULT '',
+      service_id TEXT NOT NULL DEFAULT '',
+      caption TEXT NOT NULL DEFAULT '',
+      before_photo TEXT NOT NULL DEFAULT '',
+      after_photo TEXT NOT NULL DEFAULT '',
+      hide_face INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS portfolio_shop ON portfolio_posts(shop_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS visit_packs (
+      id TEXT PRIMARY KEY,
+      shop_id TEXT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+      customer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      service_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      total_visits INTEGER NOT NULL DEFAULT 5,
+      remaining_visits INTEGER NOT NULL DEFAULT 5,
+      price INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'active',
+      purchased_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS packs_customer ON visit_packs(customer_id, shop_id);
+  `);
 })();
 
 const insertCatalog = db.prepare(`
@@ -1784,6 +1838,16 @@ function verifyPassword(password, saltHex, hashHex) {
   );
 }
 
+function ensureReferralCode(row) {
+  if (!row?.id) return "";
+  if (row.referral_code) return row.referral_code;
+  const cleanName = String(row.name || "FM").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4) || "FM";
+  const code = `${cleanName}${crypto.randomInt(1000, 9999)}`;
+  db.prepare("UPDATE users SET referral_code=? WHERE id=?").run(code, row.id);
+  row.referral_code = code;
+  return code;
+}
+
 function createUser({
   id = null,
   role,
@@ -1797,14 +1861,17 @@ function createUser({
   region = "",
   employeeId = null,
   ownerId = null,
+  referredBy = "",
   profile = {},
 }) {
   const record = passwordRecord(validPassword(password));
   const userId = id || randomId(role);
+  const cleanName = String(name || "FM").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 4) || "FM";
+  const referralCode = `${cleanName}${crypto.randomInt(1000, 9999)}`;
   db.prepare(
     `
-    INSERT INTO users (id,role,name,email,email_lc,phone,password_salt,password_hash,gender,barber_preference,location,region,employee_id,owner_id,profile_json,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    INSERT INTO users (id,role,name,email,email_lc,phone,password_salt,password_hash,gender,barber_preference,location,region,employee_id,owner_id,referral_code,referred_by,profile_json,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `,
   ).run(
     userId,
@@ -1821,6 +1888,8 @@ function createUser({
     region,
     employeeId,
     ownerId,
+    referralCode,
+    referredBy || "",
     JSON.stringify(profile),
     nowIso(),
   );
@@ -1845,6 +1914,7 @@ function userView(row) {
     ownerId: row.owner_id,
     active: Boolean(row.active),
     loyaltyPoints: Number(row.loyalty_points) || 0,
+    referralCode: ensureReferralCode(row),
     delayBufferMinutes:
       row.delay_buffer_date === localTodayIso() ? Number(row.delay_buffer_minutes) || 0 : 0,
     ...profile,
@@ -2280,6 +2350,17 @@ function shopView(row) {
       start: row.happy_hour_start || "12:00",
       end: row.happy_hour_end || "16:00",
     },
+    hygieneVerifiedAt: row.hygiene_verified_at || "",
+    hygieneVerifiedToday: String(row.hygiene_verified_at || "").slice(0, 10) === localTodayIso(),
+    hygieneChecklist: parseJsonArray(row.hygiene_checklist_json),
+    pricingRules: {
+      tierPricingEnabled: Boolean(row.tier_pricing_enabled),
+      tierSurchargeSpecialist: Number(row.tier_surcharge_specialist ?? 100),
+      peakTokenEnabled: Boolean(row.peak_token_enabled),
+      peakTokenAmount: Number(row.peak_token_amount ?? 50),
+      homeVisitEnabled: Boolean(row.home_visit_enabled),
+      homeVisitFee: Number(row.home_visit_fee ?? 299),
+    },
     services: serviceRows.map((service) => service.id),
     servicePrices: priceMap,
     barberIds: staff,
@@ -2424,6 +2505,16 @@ function appointmentRows(user) {
       loyaltyPointsAwarded: Number(row.loyalty_points_awarded) || 0,
       loyaltyDiscountUsed: Number(row.loyalty_discount_used) || 0,
       happyHourDiscount: Number(row.happy_hour_discount) || 0,
+      splitGroupId: row.split_group_id || "",
+      referencePhoto: row.reference_photo || "",
+      referenceLabel: row.reference_label || "",
+      tipAmount: Number(row.tip_amount) || 0,
+      isHomeVisit: Boolean(row.is_home_visit),
+      homeAddress: row.home_address || "",
+      travelFee: Number(row.travel_fee) || 0,
+      peakTokenAmount: Number(row.peak_token_amount) || 0,
+      tierSurcharge: Number(row.tier_surcharge) || 0,
+      packId: row.pack_id || "",
       queueInfo:
         user.role === "customer" && row.status === "confirmed"
           ? computeLiveQueueForAppointment(row)
@@ -2746,6 +2837,23 @@ function recordCompletionEffects(appointment, shop) {
       kind: "loyalty",
       bookingId: appointment.id,
     });
+    const cust = sqlUser.get(appointment.customer_id);
+    if (cust && cust.referred_by && !cust.referral_rewarded) {
+      db.prepare("UPDATE users SET referral_rewarded=1, loyalty_points = COALESCE(loyalty_points, 0) + 100 WHERE id=?").run(cust.id);
+      db.prepare("UPDATE users SET loyalty_points = COALESCE(loyalty_points, 0) + 100 WHERE id=?").run(cust.referred_by);
+      pushNotification(cust.id, {
+        title: "Referral Bonus Unlocked (+₹50)!",
+        body: "First verified salon visit complete — you earned +100 bonus loyalty points (₹50 value)!",
+        kind: "loyalty",
+        bookingId: appointment.id,
+      });
+      pushNotification(cust.referred_by, {
+        title: "Friend Completed First Visit (+₹50)!",
+        body: `${cust.name} completed their verified salon visit — you both earned +100 loyalty points (₹50)!`,
+        kind: "loyalty",
+        bookingId: appointment.id,
+      });
+    }
   }
 }
 
@@ -2788,6 +2896,61 @@ function computeShopQueueInsights(shops) {
     insights[shop.id] = { status: "wait", waitMinutes: waitMins, label: `Next chair ~${waitMins}m` };
   }
   return insights;
+}
+
+function computeEodRegister(ownerId, dateStr = localTodayIso()) {
+  if (!ownerId) return null;
+  const rows = db
+    .prepare(
+      `
+      SELECT a.*, u.name AS barber_name
+      FROM appointments a
+      JOIN shops s ON s.id=a.shop_id
+      JOIN users u ON u.id=a.barber_id
+      WHERE s.owner_id=? AND a.date=? AND a.status='completed'
+    `,
+    )
+    .all(ownerId, dateStr);
+  let completedCount = 0;
+  let walkinCount = 0;
+  let cashCollected = 0;
+  let onlineCollected = 0;
+  let tipsTotal = 0;
+  const byBarber = new Map();
+  for (const r of rows) {
+    completedCount += 1;
+    if (r.is_walkin) walkinCount += 1;
+    const amt = Number(r.price) || 0;
+    const tip = Number(r.tip_amount) || 0;
+    tipsTotal += tip;
+    if (r.payment_method === "razorpay" || r.payment_method === "upi_intent") onlineCollected += amt;
+    else if (!r.membership_benefit && r.payment_method !== "pack") cashCollected += amt;
+    if (!byBarber.has(r.barber_id)) {
+      byBarber.set(r.barber_id, { barberId: r.barber_id, name: r.barber_name, barberName: r.barber_name, visits: 0, cuts: 0, revenue: 0, tips: 0 });
+    }
+    const b = byBarber.get(r.barber_id);
+    b.visits += 1;
+    b.cuts += 1;
+    b.revenue += amt;
+    b.tips += tip;
+  }
+  const billing = computeOwnerBilling(ownerId);
+  const feeToday = billing && billing.billingPlan === "per_booking"
+    ? Math.round(((cashCollected + onlineCollected) * billing.rate) / 100)
+    : 0;
+  return {
+    date: dateStr,
+    completedCount,
+    totalBookings: completedCount,
+    walkinCount,
+    cashCollected,
+    onlineCollected,
+    tipsTotal,
+    commissionToday: feeToday,
+    platformFeesToday: feeToday,
+    netToShop: cashCollected + onlineCollected - feeToday,
+    byBarber: [...byBarber.values()],
+  };
 }
 
 function stateFor(user) {
@@ -3019,6 +3182,123 @@ function stateFor(user) {
   const { byBarberService, barberSummary } = computeBarberServiceStats();
   const shopQueueInsights = computeShopQueueInsights(shops);
   const ownerBilling = user?.role === "owner" ? computeOwnerBilling(user.id) : null;
+  const eodRegister = user?.role === "owner" ? computeEodRegister(user.id) : null;
+  const portfolioPosts = db
+    .prepare(
+      `
+      SELECT p.*, u.name AS barber_name
+      FROM portfolio_posts p
+      JOIN users u ON u.id=p.barber_id
+      ORDER BY p.created_at DESC LIMIT 60
+    `,
+    )
+    .all()
+    .map((p) => ({
+      id: p.id,
+      shopId: p.shop_id,
+      barberId: p.barber_id,
+      barberName: p.barber_name,
+      appointmentId: p.appointment_id,
+      serviceId: p.service_id,
+      caption: p.caption,
+      beforePhoto: p.before_photo,
+      afterPhoto: p.after_photo,
+      hideFace: Boolean(p.hide_face),
+      createdAt: p.created_at,
+    }));
+  const visitPacks = user
+    ? (user.role === "customer"
+        ? db.prepare("SELECT * FROM visit_packs WHERE customer_id=? ORDER BY purchased_at DESC").all(user.id)
+        : user.role === "owner"
+          ? db
+              .prepare("SELECT vp.*, u.name AS customer_name FROM visit_packs vp JOIN shops s ON s.id=vp.shop_id JOIN users u ON u.id=vp.customer_id WHERE s.owner_id=? ORDER BY vp.purchased_at DESC LIMIT 40")
+              .all(user.id)
+          : []
+      ).map((pk) => {
+        const pkSvc = serviceRecord(pk.service_id, pk.shop_id);
+        const pkShop = shops.find((s) => s.id === pk.shop_id);
+        return {
+          id: pk.id,
+          shopId: pk.shop_id,
+          shopName: pkShop?.name || "Partner Studio",
+          customerId: pk.customer_id,
+          customerName: pk.customer_name || "",
+          serviceId: pk.service_id,
+          serviceName: pkSvc?.name || pk.title || "Grooming Visit",
+          title: pk.title,
+          totalVisits: Number(pk.total_visits) || 5,
+          remainingVisits: Number(pk.remaining_visits) || 0,
+          price: Number(pk.price) || 0,
+          status: pk.status,
+          purchasedAt: pk.purchased_at,
+        };
+      })
+    : [];
+
+  let overdueNudge = null;
+  let overdueClients = [];
+  if (user?.role === "customer") {
+    const hasFuture = db
+      .prepare("SELECT 1 FROM appointments WHERE customer_id=? AND status IN ('pending','confirmed','in_progress') LIMIT 1")
+      .get(user.id);
+    if (!hasFuture) {
+      const lastDone = db
+        .prepare("SELECT shop_id, barber_id, service_id, date FROM appointments WHERE customer_id=? AND status='completed' ORDER BY date DESC LIMIT 1")
+        .get(user.id);
+      if (lastDone) {
+        const days = Math.floor((Date.now() - Date.parse(`${lastDone.date}T12:00:00`)) / 86400000);
+        if (days >= 25) {
+          const nudgeShop = shops.find((s) => s.id === lastDone.shop_id);
+          const nudgeSvc = serviceRecord(lastDone.service_id, lastDone.shop_id);
+          overdueNudge = {
+            daysSinceLast: days,
+            daysSince: days,
+            shopId: lastDone.shop_id,
+            shopName: nudgeShop?.name || "your salon",
+            barberId: lastDone.barber_id,
+            serviceId: lastDone.service_id,
+            serviceName: nudgeSvc?.name || "trim",
+          };
+        }
+      }
+    }
+  } else if (user && (user.role === "barber" || user.role === "owner")) {
+    const cutoff = new Date(Date.now() - 25 * 86400000).toISOString().slice(0, 10);
+    overdueClients = db
+      .prepare(
+        user.role === "barber"
+          ? `
+            SELECT u.id AS customer_id, u.name, u.phone, MAX(a.date) AS last_date
+            FROM appointments a JOIN users u ON u.id=a.customer_id
+            WHERE a.barber_id=? AND a.status='completed' AND a.is_walkin=0
+            GROUP BY u.id HAVING MAX(a.date) <= ?
+            ORDER BY last_date DESC LIMIT 12
+          `
+          : `
+            SELECT u.id AS customer_id, u.name, u.phone, MAX(a.date) AS last_date
+            FROM appointments a JOIN users u ON u.id=a.customer_id JOIN shops s ON s.id=a.shop_id
+            WHERE s.owner_id=? AND a.status='completed' AND a.is_walkin=0
+            GROUP BY u.id HAVING MAX(a.date) <= ?
+            ORDER BY last_date DESC LIMIT 12
+          `,
+      )
+      .all(user.id, cutoff)
+      .map((c) => {
+        const days = Math.max(25, Math.floor((Date.now() - Date.parse(`${c.last_date}T12:00:00`)) / 86400000));
+        return {
+          customerId: c.customer_id,
+          name: c.name,
+          customerName: c.name,
+          phone: c.phone || "",
+          customerPhone: c.phone || "",
+          lastDate: c.last_date,
+          serviceName: "haircut / trim",
+          daysSinceLast: days,
+          daysSince: days,
+        };
+      });
+  }
+
   const shopBillingStatus = {};
   for (const s of shops) {
     const b = computeOwnerBilling(s.ownerId);
@@ -3069,6 +3349,11 @@ function stateFor(user) {
       incentiveTarget: 20,
       commissionSummary,
       ownerBilling,
+      eodRegister,
+      portfolioPosts,
+      visitPacks,
+      overdueNudge,
+      overdueClients,
       shopBillingStatus,
       shopQueueInsights,
       barberServiceStats: byBarberService,
@@ -3522,23 +3807,38 @@ function calculateBookingCheckout(customer, body) {
   }
 
   const rawGuestCount = Number(body.guestCount);
+  const splitChair = Boolean(body.splitChair && rawGuestCount === 2 && body.secondBarberId && body.secondBarberId !== barber.id);
   const guestCount =
     Number.isFinite(rawGuestCount) && rawGuestCount >= 1
       ? Math.min(5, Math.max(1, Math.trunc(rawGuestCount)))
       : 1;
+  const effectiveGuests = splitChair ? 1 : guestCount;
   const groupLabel = optionalText(body.groupLabel, "Group occasion", 60);
 
   const perGuestDuration = Math.max(
     15,
     selectedServices.reduce((sum, s) => sum + (Number(s.duration) || 30), 0),
   );
-  const totalDuration = Math.min(480, Math.max(15, perGuestDuration * guestCount));
+  const totalDuration = Math.min(480, Math.max(15, perGuestDuration * effectiveGuests));
   const freeSlots = computeAvailableSlots(shop, barber, date, totalDuration);
   if (!freeSlots.includes(time)) {
     throw new HttpError(
       409,
       "That slot does not fit the selected service duration or is unavailable.",
     );
+  }
+  let secondBarber = null;
+  if (splitChair) {
+    secondBarber = db
+      .prepare(
+        "SELECT u.* FROM users u JOIN barber_shops bs ON bs.barber_id=u.id WHERE u.id=? AND bs.shop_id=? AND u.role='barber' AND u.active=1",
+      )
+      .get(String(body.secondBarberId), shop.id);
+    if (!secondBarber) throw new HttpError(400, "Choose an active second barber for Split-Chair booking.");
+    const secondSlots = computeAvailableSlots(shop, secondBarber, date, totalDuration);
+    if (!secondSlots.includes(time)) {
+      throw new HttpError(409, `${secondBarber.name} is not free at ${time} for Split-Chair booking.`);
+    }
   }
 
   const membershipBenefit = body.membershipBenefit
@@ -3591,17 +3891,55 @@ function calculateBookingCheckout(customer, body) {
       );
   }
 
+  const packId = body.packId ? String(body.packId).trim() : "";
+  let activePack = null;
+  if (packId) {
+    activePack = db
+      .prepare("SELECT * FROM visit_packs WHERE id=? AND customer_id=? AND shop_id=? AND status='active' AND remaining_visits > 0")
+      .get(packId, customer.id, shop.id);
+    if (!activePack) throw new HttpError(400, "Prepaid visit pack is empty or invalid.");
+    if (membershipBenefit) throw new HttpError(400, "Cannot combine Monthly Plan and Prepaid Pack in one visit.");
+    if (!selectedServices.some((s) => s.id === activePack.service_id)) {
+      throw new HttpError(400, `This prepaid pack applies to ${activePack.title}.`);
+    }
+  }
+
+  const barberProfile = JSON.parse(barber.profile_json || "{}");
+  const secondProfile = secondBarber ? JSON.parse(secondBarber.profile_json || "{}") : {};
+  const specRate = !membershipBenefit && !activePack && shop.tier_pricing_enabled
+    ? Math.max(0, Number(shop.tier_surcharge_specialist ?? 100))
+    : 0;
+  const seat1Surcharge = barberProfile.tier === "specialist" ? specRate : 0;
+  const seat2Surcharge = secondBarber && secondProfile.tier === "specialist" ? specRate : 0;
+  const tierSurcharge = splitChair && secondBarber ? seat1Surcharge + seat2Surcharge : seat1Surcharge * guestCount;
+  const isHomeVisit = Boolean(body.isHomeVisit);
+  const homeAddress = isHomeVisit ? requireText(body.homeAddress, "Home visit address", 240, 5) : "";
+  const travelFee = isHomeVisit
+    ? (() => {
+        if (!shop.home_visit_enabled) throw new HttpError(400, "This studio does not offer Home Visits.");
+        return Math.max(0, Number(shop.home_visit_fee ?? 299));
+      })()
+    : 0;
+  const peakDay = ["sat", "sun"].includes(
+    new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase(),
+  );
+  const peakHour = time >= "17:00" && time <= "21:00";
+  const peakTokenAmount =
+    shop.peak_token_enabled && (peakDay || peakHour)
+      ? Math.max(20, Math.min(500, Number(shop.peak_token_amount ?? 50)))
+      : 0;
+
   const perGuestSubtotal = selectedServices.reduce((sum, s) => sum + s.price, 0);
-  const subtotal = perGuestSubtotal * guestCount;
-  const groupDiscount = !membershipBenefit && guestCount >= 3 ? Math.round(subtotal * 0.1) : 0;
+  const subtotal = perGuestSubtotal * guestCount + tierSurcharge + travelFee;
+  const groupDiscount = !membershipBenefit && !activePack && guestCount >= 3 ? Math.round(subtotal * 0.1) : 0;
   let requestedPromoCode = "";
   let promoCode = groupDiscount ? `SQUAD${guestCount}` : "";
   let promoDiscount = 0;
-  const hh = !membershipBenefit ? happyHourMatch(shop, date, time) : null;
+  const hh = !membershipBenefit && !activePack ? happyHourMatch(shop, date, time) : null;
   const happyHourDiscount = hh
     ? Math.round(((subtotal - groupDiscount) * hh.discount) / 100)
     : 0;
-  if (!membershipBenefit && !happyHourDiscount && body.promoCode) {
+  if (!membershipBenefit && !activePack && !happyHourDiscount && body.promoCode) {
     const requestedCode = String(body.promoCode).trim().toUpperCase();
     const promo = db
       .prepare(
@@ -3627,18 +3965,19 @@ function calculateBookingCheckout(customer, body) {
   const availablePoints = Number(customer.loyalty_points) || 0;
   const priceBeforeLoyalty = Math.max(0, subtotal - groupDiscount - promoDiscount - happyHourDiscount);
   const loyaltyDiscountUsed =
-    !membershipBenefit && body.useLoyaltyReward && availablePoints >= 100 && priceBeforeLoyalty > 0
+    !membershipBenefit && !activePack && body.useLoyaltyReward && availablePoints >= 100 && priceBeforeLoyalty > 0
       ? Math.min(50, priceBeforeLoyalty)
       : 0;
   const discountAmount = groupDiscount + promoDiscount + happyHourDiscount + loyaltyDiscountUsed;
 
-  const finalPrice = membershipBenefit
-    ? 0
-    : Math.max(0, subtotal - discountAmount);
+  const finalPrice =
+    membershipBenefit || activePack ? 0 : Math.max(0, subtotal - discountAmount);
 
   return {
     shop,
     barber,
+    secondBarber,
+    splitChair,
     selectedServices,
     primaryService,
     date,
@@ -3647,6 +3986,12 @@ function calculateBookingCheckout(customer, body) {
     groupLabel,
     totalDuration,
     membershipBenefit,
+    packId: activePack?.id || "",
+    tierSurcharge,
+    isHomeVisit,
+    homeAddress,
+    travelFee,
+    peakTokenAmount,
     subtotal,
     requestedPromoCode,
     promoCode,
@@ -3661,6 +4006,8 @@ function createAppointment(customer, body, paymentOverride = null) {
   const {
     shop,
     barber,
+    secondBarber,
+    splitChair,
     selectedServices,
     primaryService,
     date,
@@ -3669,6 +4016,12 @@ function createAppointment(customer, body, paymentOverride = null) {
     groupLabel,
     totalDuration,
     membershipBenefit,
+    packId,
+    tierSurcharge,
+    isHomeVisit,
+    homeAddress,
+    travelFee,
+    peakTokenAmount,
     subtotal,
     promoCode,
     discountAmount,
@@ -3678,14 +4031,17 @@ function createAppointment(customer, body, paymentOverride = null) {
   } = calculateBookingCheckout(customer, body);
 
   const id = randomId("visit");
+  const splitGroupId = splitChair && secondBarber ? randomId("split") : "";
   const paymentMethod = paymentOverride?.method
     ? paymentOverride.method
     : membershipBenefit
       ? "membership"
-      : ["at_salon", "upi_intent"].includes(body.paymentMethod)
-        ? body.paymentMethod
-        : "at_salon";
-  if (!paymentOverride && !membershipBenefit && paymentMethod === "at_salon") {
+      : packId
+        ? "pack"
+        : ["at_salon", "upi_intent"].includes(body.paymentMethod)
+          ? body.paymentMethod
+          : "at_salon";
+  if (!paymentOverride && !membershipBenefit && !packId && paymentMethod === "at_salon") {
     const ownerBilling = computeOwnerBilling(shop.owner_id);
     if (ownerBilling?.payAtSalonPaused) {
       throw new HttpError(
@@ -3696,7 +4052,7 @@ function createAppointment(customer, body, paymentOverride = null) {
   }
   const paymentStatus = paymentOverride?.status
     ? paymentOverride.status
-    : membershipBenefit
+    : membershipBenefit || packId
       ? "included"
       : "unpaid";
   const paymentRef = paymentOverride?.ref
@@ -3707,38 +4063,62 @@ function createAppointment(customer, body, paymentOverride = null) {
       : "";
   const checkinCode = String(Math.floor(1000 + Math.random() * 9000));
   const note = optionalText(body.note, "Appointment note", 500);
+  const referencePhoto = body.referencePhoto ? cleanImage(body.referencePhoto, "Reference look photo") : "";
+  const referenceLabel = optionalText(body.referenceLabel, "Reference style label", 80);
 
-  db.prepare(
+  const insertStmt = db.prepare(
     `
-    INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,guest_count,group_label,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,happy_hour_discount,loyalty_discount_used,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?)
+    INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,guest_count,group_label,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,happy_hour_discount,loyalty_discount_used,split_group_id,reference_photo,reference_label,is_home_visit,home_address,travel_fee,peak_token_amount,tier_surcharge,pack_id,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `,
-  ).run(
-    id,
-    shop.id,
-    customer.id,
-    barber.id,
-    primaryService.id,
-    JSON.stringify(selectedServices.map((s) => s.id)),
-    totalDuration,
-    guestCount,
-    groupLabel,
-    date,
-    time,
-    paymentStatus,
-    paymentMethod,
-    paymentRef,
-    subtotal,
-    discountAmount,
-    promoCode,
-    finalPrice,
-    membershipBenefit,
-    note,
-    checkinCode,
-    happyHourDiscount,
-    loyaltyDiscountUsed,
-    nowIso(),
   );
+
+  if (splitChair && secondBarber) {
+    const halfSubtotal = Math.round(subtotal / 2);
+    const halfDiscount = Math.round(discountAmount / 2);
+    const halfPrice = Math.max(0, halfSubtotal - halfDiscount);
+    const id2 = randomId("visit");
+    const pin2 = String(Math.floor(1000 + Math.random() * 9000));
+    const bar1Spec = JSON.parse(barber.profile_json || "{}").tier === "specialist" && !membershipBenefit && !packId && shop.tier_pricing_enabled
+      ? Math.max(0, Number(shop.tier_surcharge_specialist ?? 100))
+      : 0;
+    const bar2Spec = JSON.parse(secondBarber.profile_json || "{}").tier === "specialist" && !membershipBenefit && !packId && shop.tier_pricing_enabled
+      ? Math.max(0, Number(shop.tier_surcharge_specialist ?? 100))
+      : 0;
+    insertStmt.run(
+      id, shop.id, customer.id, barber.id, primaryService.id, JSON.stringify(selectedServices.map((s) => s.id)),
+      totalDuration, 1, groupLabel || "Split-Chair Express (Seat 1)", date, time,
+      paymentStatus, paymentMethod, paymentRef, halfSubtotal, halfDiscount, promoCode, halfPrice,
+      membershipBenefit, note, checkinCode, Math.round(happyHourDiscount / 2), Math.round(loyaltyDiscountUsed / 2),
+      splitGroupId, referencePhoto, referenceLabel, isHomeVisit ? 1 : 0, homeAddress, travelFee, peakTokenAmount, bar1Spec, packId, nowIso(),
+    );
+    insertStmt.run(
+      id2, shop.id, customer.id, secondBarber.id, primaryService.id, JSON.stringify(selectedServices.map((s) => s.id)),
+      totalDuration, 1, groupLabel || "Split-Chair Express (Seat 2)", date, time,
+      paymentStatus, paymentMethod, paymentRef, subtotal - halfSubtotal, discountAmount - halfDiscount, promoCode, Math.max(0, finalPrice - halfPrice),
+      null, note, pin2, happyHourDiscount - Math.round(happyHourDiscount / 2), loyaltyDiscountUsed - Math.round(loyaltyDiscountUsed / 2),
+      splitGroupId, referencePhoto, referenceLabel, isHomeVisit ? 1 : 0, homeAddress, 0, 0, bar2Spec, "", nowIso(),
+    );
+    pushNotification(secondBarber.id, {
+      title: "Split-Chair partner booking",
+      body: `${customer.name} booked twin simultaneous chairs with ${barber.name} & you at ${time}.`,
+      kind: "booking",
+      bookingId: id2,
+    });
+  } else {
+    insertStmt.run(
+      id, shop.id, customer.id, barber.id, primaryService.id, JSON.stringify(selectedServices.map((s) => s.id)),
+      totalDuration, guestCount, groupLabel, date, time,
+      paymentStatus, paymentMethod, paymentRef, subtotal, discountAmount, promoCode, finalPrice,
+      membershipBenefit, note, checkinCode, happyHourDiscount, loyaltyDiscountUsed,
+      "", referencePhoto, referenceLabel, isHomeVisit ? 1 : 0, homeAddress, travelFee, peakTokenAmount, tierSurcharge, packId, nowIso(),
+    );
+  }
+  if (packId) {
+    db.prepare(
+      "UPDATE visit_packs SET remaining_visits = MAX(0, remaining_visits - 1), status = CASE WHEN remaining_visits - 1 <= 0 THEN 'completed' ELSE 'active' END WHERE id=?",
+    ).run(packId);
+  }
   if (loyaltyDiscountUsed > 0) {
     db.prepare(
       "UPDATE users SET loyalty_points = MAX(0, COALESCE(loyalty_points, 0) - 100) WHERE id=?",
@@ -5656,6 +6036,11 @@ async function apiRoute(req, res, url) {
     const gender = role === "customer" ? validateGender(body.gender) : "";
     const region =
       body.state && INDIA_REGIONS.has(body.state) ? body.state : "";
+    const refInput = String(body.referralCode || "").trim().toUpperCase();
+    const referrer =
+      role === "customer" && refInput
+        ? db.prepare("SELECT id FROM users WHERE role='customer' AND upper(referral_code)=?").get(refInput)
+        : null;
     const account = transaction(() =>
       createUser({
         role,
@@ -5671,6 +6056,7 @@ async function apiRoute(req, res, url) {
           : "any",
         location: optionalText(body.location, "City", 100),
         region,
+        referredBy: referrer?.id || "",
       }),
     );
     createSession(account, res, req);
@@ -6156,6 +6542,84 @@ async function apiRoute(req, res, url) {
     requireRole(user, ["owner"]);
     return sendJson(res, 200, { ownerBilling: computeOwnerBilling(user.id) });
   }
+  if (route === "GET /api/owner/eod-register") {
+    requireRole(user, ["owner"]);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(url.searchParams.get("date") || ""))
+      ? String(url.searchParams.get("date"))
+      : localTodayIso();
+    return sendJson(res, 200, { eodRegister: computeEodRegister(user.id, date) });
+  }
+  if (route === "POST /api/packs/buy") {
+    requireRole(user, ["customer"]);
+    const body = await readJson(req);
+    const shopId = requireText(body.shopId, "Shop ID", 100);
+    const serviceId = requireText(body.serviceId, "Service ID", 100);
+    const shopRow = db.prepare("SELECT * FROM shops WHERE id=?").get(shopId);
+    if (!shopRow) throw new HttpError(404, "Shop not found.");
+    const svc = serviceRecord(serviceId, shopId);
+    if (!svc) throw new HttpError(400, "Choose a valid service from this shop.");
+    const packPrice = Math.max(0, svc.price * 4); // Buy 4 get 1 free -> 5 visits!
+    const packId = randomId("pack");
+    db.prepare(
+      "INSERT INTO visit_packs (id,shop_id,customer_id,service_id,title,total_visits,remaining_visits,price,status,purchased_at) VALUES (?,?,?,?,?,5,5,?,'active',?)",
+    ).run(packId, shopId, user.id, serviceId, `${svc.name} · 5-Visit Pass`, packPrice, nowIso());
+    pushNotification(shopRow.owner_id, {
+      title: `Prepaid 5-Visit Pack Sold (₹${packPrice})`,
+      body: `${user.name} bought a 5-visit pass for ${svc.name} at ${shopRow.name}.`,
+      kind: "booking",
+    });
+    return sendJson(res, 201, { id: packId, ...bootstrap(user) });
+  }
+  const portfolioDelMatch = url.pathname.match(/^\/api\/portfolio\/([^/]+)$/);
+  if (req.method === "DELETE" && portfolioDelMatch) {
+    requireRole(user, ["barber", "owner"]);
+    const pid = decodeURIComponent(portfolioDelMatch[1]);
+    const post = db.prepare("SELECT * FROM portfolio_posts WHERE id=?").get(pid);
+    if (!post) throw new HttpError(404, "Portfolio item not found.");
+    const shopRow = db.prepare("SELECT owner_id FROM shops WHERE id=?").get(post.shop_id);
+    if (user.role === "barber" && post.barber_id !== user.id) throw new HttpError(403, "Forbidden.");
+    if (user.role === "owner" && shopRow?.owner_id !== user.id) throw new HttpError(403, "Forbidden.");
+    db.prepare("DELETE FROM portfolio_posts WHERE id=?").run(pid);
+    return sendJson(res, 200, bootstrap(user));
+  }
+  const barberPortfolioMatch = url.pathname.match(/^\/api\/barbers\/([^/]+)\/portfolio$/);
+  if (req.method === "POST" && barberPortfolioMatch) {
+    requireRole(user, ["barber", "owner"]);
+    const barberId = decodeURIComponent(barberPortfolioMatch[1]);
+    const barber =
+      user.role === "barber"
+        ? barberId === user.id
+          ? user
+          : null
+        : db.prepare("SELECT * FROM users WHERE id=? AND role='barber' AND owner_id=?").get(barberId, user.id);
+    if (!barber) throw new HttpError(404, "Barber not found.");
+    const body = await readJson(req);
+    const shopRow = db
+      .prepare("SELECT s.id FROM shops s JOIN barber_shops bs ON bs.shop_id=s.id WHERE bs.barber_id=? LIMIT 1")
+      .get(barber.id);
+    if (!shopRow) throw new HttpError(400, "Barber is not assigned to a shop.");
+    const afterPhoto = cleanImage(body.afterPhoto, "After cut photo");
+    if (!afterPhoto) throw new HttpError(400, "Provide a valid After cut photo URL or image.");
+    const beforePhoto = body.beforePhoto ? cleanImage(body.beforePhoto, "Before photo") : "";
+    const caption = requireText(body.caption || "Signature cut", "Style caption", 140, 2);
+    const serviceId = optionalText(body.serviceId, "Service ID", 100) || "haircut";
+    const postId = randomId("look");
+    db.prepare(
+      "INSERT INTO portfolio_posts (id,shop_id,barber_id,appointment_id,service_id,caption,before_photo,after_photo,hide_face,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    ).run(
+      postId,
+      shopRow.id,
+      barber.id,
+      optionalText(body.appointmentId, "Appointment ID", 100),
+      serviceId,
+      caption,
+      beforePhoto,
+      afterPhoto,
+      body.hideFace ? 1 : 0,
+      nowIso(),
+    );
+    return sendJson(res, 201, { id: postId, ...bootstrap(user) });
+  }
   if (route === "POST /api/owner/commission/settle") {
     requireRole(user, ["owner"]);
     const body = await readJson(req);
@@ -6490,7 +6954,7 @@ async function apiRoute(req, res, url) {
   }
 
   const shopMatch = url.pathname.match(
-    /^\/api\/shops\/([^/]+)(?:\/(services|barbers|slots|promotions|schedule|reset-qr|happy-hour|walkin))?$/,
+    /^\/api\/shops\/([^/]+)(?:\/(services|barbers|slots|promotions|schedule|reset-qr|happy-hour|walkin|hygiene-check|pricing-rules))?$/,
   );
   if (shopMatch) {
     const shopId = decodeURIComponent(shopMatch[1]);
@@ -6641,6 +7105,42 @@ async function apiRoute(req, res, url) {
         }
         setShopServices(user, shopId, body.services, body.servicePrices || {});
       });
+      return sendJson(res, 200, bootstrap(user));
+    }
+    if (req.method === "POST" && shopMatch[2] === "hygiene-check") {
+      requireRole(user, ["barber", "owner"]);
+      const shopRow = db.prepare("SELECT * FROM shops WHERE id=?").get(shopId);
+      if (!shopRow) throw new HttpError(404, "Shop not found.");
+      const isStaff =
+        user.role === "owner"
+          ? shopRow.owner_id === user.id
+          : Boolean(db.prepare("SELECT 1 FROM barber_shops WHERE shop_id=? AND barber_id=?").get(shopId, user.id));
+      if (!isStaff) throw new HttpError(403, "Not authorized for this shop.");
+      const body = await readJson(req);
+      const items = Array.isArray(body.checklist) && body.checklist.length
+        ? body.checklist.map((i) => optionalText(String(i), "Checklist item", 60)).filter(Boolean).slice(0, 8)
+        : ["UV Sterilizer On", "Fresh Blades", "Sanitized Chairs"];
+      db.prepare("UPDATE shops SET hygiene_verified_at=?, hygiene_checklist_json=? WHERE id=?").run(
+        nowIso(),
+        JSON.stringify(items),
+        shopId,
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+    if (req.method === "PUT" && shopMatch[2] === "pricing-rules") {
+      requireRole(user, ["owner"]);
+      const shopRow = db.prepare("SELECT * FROM shops WHERE id=? AND owner_id=?").get(shopId, user.id);
+      if (!shopRow) throw new HttpError(404, "Shop not found in your account.");
+      const body = await readJson(req);
+      const tierPricingEnabled = body.tierPricingEnabled ? 1 : 0;
+      const tierSurchargeSpecialist = Math.max(0, Math.min(2000, Math.round(Number(body.tierSurchargeSpecialist ?? 100))));
+      const peakTokenEnabled = body.peakTokenEnabled ? 1 : 0;
+      const peakTokenAmount = Math.max(20, Math.min(500, Math.round(Number(body.peakTokenAmount ?? 50))));
+      const homeVisitEnabled = body.homeVisitEnabled ? 1 : 0;
+      const homeVisitFee = Math.max(0, Math.min(2000, Math.round(Number(body.homeVisitFee ?? 299))));
+      db.prepare(
+        "UPDATE shops SET tier_pricing_enabled=?, tier_surcharge_specialist=?, peak_token_enabled=?, peak_token_amount=?, home_visit_enabled=?, home_visit_fee=? WHERE id=?",
+      ).run(tierPricingEnabled, tierSurchargeSpecialist, peakTokenEnabled, peakTokenAmount, homeVisitEnabled, homeVisitFee, shopId);
       return sendJson(res, 200, bootstrap(user));
     }
     if (req.method === "POST" && shopMatch[2] === "reset-qr") {
@@ -6905,7 +7405,7 @@ async function apiRoute(req, res, url) {
   }
 
   const bookingSubMatch = url.pathname.match(
-    /^\/api\/bookings\/([^/]+)\/(checkin|reschedule|receipt|arrive|on-my-way|hold|no-show|bump-next|recover-late|accept-recovery)$/,
+    /^\/api\/bookings\/([^/]+)\/(checkin|reschedule|receipt|arrive|on-my-way|hold|no-show|bump-next|recover-late|accept-recovery|tip)$/,
   );
   if (bookingSubMatch) {
     requireRole(user, ["customer", "barber", "owner"]);
@@ -7167,6 +7667,33 @@ async function apiRoute(req, res, url) {
         "booking.updated",
         { id, lateRecoveryStatus: "requested" },
       );
+      return sendJson(res, 200, bootstrap(user));
+    }
+
+    if (req.method === "POST" && action === "tip") {
+      if (!isBookingCustomer)
+        throw new HttpError(403, "Only the booked customer can tip the barber.");
+      if (appointment.status !== "completed")
+        throw new HttpError(400, "You can tip once your session is completed.");
+      const body = await readJson(req);
+      const amount = Math.round(Number(body.amount) || 0);
+      if (!Number.isInteger(amount) || amount < 10 || amount > 2000) {
+        throw new HttpError(400, "Tip must be between ₹10 and ₹2,000.");
+      }
+      db.prepare("UPDATE appointments SET tip_amount = COALESCE(tip_amount, 0) + ? WHERE id=?").run(
+        amount,
+        id,
+      );
+      pushNotification(appointment.barber_id, {
+        title: `You received a ₹${amount} tip! ★`,
+        body: `${user.name} added a ₹${amount} digital tip for your session at ${shop?.name || "the salon"}.`,
+        kind: "loyalty",
+        bookingId: id,
+      });
+      emitEvent([appointment.customer_id, appointment.barber_id, shop?.owner_id], "booking.updated", {
+        id,
+        tipAdded: amount,
+      });
       return sendJson(res, 200, bootstrap(user));
     }
 
@@ -7963,4 +8490,4 @@ if (require.main === module) {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
-module.exports = { createServer, db, DB_PATH, setMailTransport, setGeoFetcher, pushCloudBackup };
+module.exports = { createServer, db, DB_PATH, setMailTransport, setGeoFetcher, pushCloudBackup, clearRateLimits: () => apiRateLimits.clear() };
