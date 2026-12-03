@@ -2475,6 +2475,126 @@ test("24. Hygiene verified check & Barber Before/After Portfolio CRUD + auth", a
   assert.ok(!bDel.state.portfolioPosts.some((p) => p.id === portPost.id));
 });
 
+test("25. Custom Cut uploaded photo -> Barber quotes price -> Customer accepts OR declines", async () => {
+  const { cookie: oCookie, body: oBoot } = await testSignup("owner", "Custom Cut Owner", "custom.owner@test.example", "StrongPass1!");
+  await testCreateShop(oCookie, oBoot, "shop-custom-cut", "Custom Fade Studio");
+  const barber = await testCreateBarber(oCookie, "shop-custom-cut", "Quote Barber", "quote.barber@test.example", "BarberPass1!");
+  const bCookie = await testLogin("barber", barber.employeeId, "BarberPass1!");
+  const { cookie: cCookie } = await testSignup("customer", "Custom Client", "custom.client@test.example", "CustomerPass1!", {
+    gender: "male",
+    location: "Jaipur",
+  });
+
+  // Customer uploads a valid 1x1 PNG photo of the cut they want
+  const png1x1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const uploadRes = await json(await request("/api/uploads", {
+    method: "POST",
+    cookie: cCookie,
+    body: { filename: "my-custom-cut.png", dataUrl: png1x1 },
+  }));
+  assert.ok(uploadRes.url && uploadRes.url.startsWith("/uploads/"));
+
+  const bookDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const slots = (await json(await request(`/api/shops/shop-custom-cut/slots?barberId=${barber.id}&date=${bookDate}&duration=45`, { cookie: cCookie }))).slots;
+  assert.ok(slots.length >= 3);
+
+  // Booking 1: Customer accepts quote -> confirms -> completes at quoted price ₹650
+  const req1 = await json(await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: {
+      shopId: "shop-custom-cut",
+      barberId: barber.id,
+      serviceIds: ["haircut"],
+      date: bookDate,
+      time: slots[0],
+      isCustomCut: true,
+      referencePhoto: uploadRes.url,
+      referenceLabel: "Burst Taper + Razor Design",
+    },
+  }));
+  const appt1 = req1.state.appointments.find((a) => a.id === req1.id);
+  assert.equal(appt1.isCustomCut, true);
+  assert.equal(appt1.customPriceStatus, "awaiting_quote");
+  assert.equal(appt1.price, 0);
+
+  // Barber cannot blindly confirm without quoting custom price
+  const blindConfirm = await request(`/api/bookings/${req1.id}`, {
+    method: "PATCH",
+    cookie: bCookie,
+    body: { status: "confirmed" },
+  });
+  assert.equal(blindConfirm.status, 400);
+
+  // Barber quotes ₹650
+  const quoted1 = await json(await request(`/api/bookings/${req1.id}/quote`, {
+    method: "POST",
+    cookie: bCookie,
+    body: { customPrice: 650, durationMinutes: 45, customQuoteNote: "Includes scissor taper + side art" },
+  }));
+  const quotedAppt = quoted1.state.appointments.find((a) => a.id === req1.id);
+  assert.equal(quotedAppt.status, "pending");
+  assert.equal(quotedAppt.customPriceStatus, "quoted_pending_customer");
+  assert.equal(quotedAppt.price, 650);
+
+  // Barber cannot check in before customer accepts
+  const earlyCheckin = await request(`/api/bookings/${req1.id}/checkin`, {
+    method: "POST",
+    cookie: bCookie,
+    body: { code: quotedAppt.checkinCode },
+  });
+  assert.equal(earlyCheckin.status, 400);
+
+  // Customer accepts custom quote
+  const accepted1 = await json(await request(`/api/bookings/${req1.id}/accept-quote`, {
+    method: "POST",
+    cookie: cCookie,
+    body: { paymentMethod: "at_salon" },
+  }));
+  const acceptedAppt = accepted1.state.appointments.find((a) => a.id === req1.id);
+  assert.equal(acceptedAppt.status, "confirmed");
+  assert.equal(acceptedAppt.customPriceStatus, "accepted");
+  assert.equal(acceptedAppt.price, 650);
+
+  // Check in & complete
+  await request(`/api/bookings/${req1.id}/checkin`, { method: "POST", cookie: bCookie, body: { code: acceptedAppt.checkinCode } });
+  const done1 = await json(await request(`/api/bookings/${req1.id}`, { method: "PATCH", cookie: bCookie, body: { status: "completed", paymentStatus: "paid" } }));
+  assert.equal(done1.state.appointments.find((a) => a.id === req1.id).status, "completed");
+
+  // Booking 2: Customer declines ₹999 quote -> cancels & slot freed
+  const slot2 = slots[2];
+  const req2 = await json(await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: {
+      shopId: "shop-custom-cut",
+      barberId: barber.id,
+      serviceIds: ["haircut"],
+      date: bookDate,
+      time: slot2,
+      isCustomCut: true,
+      referencePhoto: uploadRes.url,
+      referenceLabel: "Full Blonde Transformation",
+    },
+  }));
+  assert.ok(req2.id, `Expected req2 created: ${JSON.stringify(req2)}`);
+  await request(`/api/bookings/${req2.id}/quote`, {
+    method: "POST",
+    cookie: bCookie,
+    body: { customPrice: 999, customQuoteNote: "Complex color + cut" },
+  });
+  const declined = await json(await request(`/api/bookings/${req2.id}`, {
+    method: "PATCH",
+    cookie: cCookie,
+    body: { status: "cancelled" },
+  }));
+  const declinedAppt = declined.state.appointments.find((a) => a.id === req2.id);
+  assert.equal(declinedAppt.status, "cancelled");
+  assert.equal(declinedAppt.customPriceStatus, "declined");
+  const freedSlots = (await json(await request(`/api/shops/shop-custom-cut/slots?barberId=${barber.id}&date=${bookDate}&duration=45`, { cookie: cCookie }))).slots;
+  assert.ok(freedSlots.includes(slot2), "Slot must reopen after customer declines quote");
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);

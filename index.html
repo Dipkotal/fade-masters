@@ -691,11 +691,21 @@
             <input id="booking-home-address" name="homeAddress" placeholder="Full flat, street & landmark for stylist home visit" hidden style="margin-top:8px" />
           </div>
           <div class="field full" id="reference-look-field">
-            <label for="booking-ref-label">Desired Look / Style Reference <span style="font-weight: 400">(optional)</span></label>
-            <div class="form-grid" style="gap:8px;grid-template-columns:1fr 1fr">
+            <label for="booking-ref-label">Desired Cut Photo / Reference <span style="font-weight: 400">(upload photo or paste link)</span></label>
+            <div class="form-grid" style="gap:8px;grid-template-columns:1fr">
               <input id="booking-ref-label" name="referenceLabel" placeholder="e.g. Low Drop Fade + Textured Crop" maxlength="80" />
-              <input id="booking-ref-photo" name="referencePhoto" placeholder="Reference photo URL (optional)" maxlength="400" />
+              <div class="upload-row" style="display:flex;gap:8px;align-items:center">
+                <input id="booking-ref-photo" name="referencePhoto" placeholder="Reference photo URL (or upload →)" maxlength="400" />
+                <label class="upload-btn">📷 Upload Photo<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="referencePhoto" hidden /></label>
+                <img id="booking-ref-preview" class="ref-look-thumb" alt="Uploaded look preview" hidden />
+              </div>
             </div>
+          </div>
+          <div class="field full" id="custom-cut-field">
+            <label class="checkbox-inline" for="booking-custom-cut">
+              <input type="checkbox" id="booking-custom-cut" name="isCustomCut" />
+              <span>✂ Custom Cut (Barber decides exact price on confirmation — you confirm price before continuing)</span>
+            </label>
           </div>
           <div class="field full" id="booking-usual-style" hidden></div>
           <div class="field">

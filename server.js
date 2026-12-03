@@ -985,6 +985,9 @@ ensureColumn("razorpay_orders", "booking_payload", "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn("appointments", "peak_token_amount", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("appointments", "tier_surcharge", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("appointments", "pack_id", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "is_custom_cut", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("appointments", "custom_price_status", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("appointments", "custom_quote_note", "TEXT NOT NULL DEFAULT ''");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS portfolio_posts (
@@ -2515,6 +2518,9 @@ function appointmentRows(user) {
       peakTokenAmount: Number(row.peak_token_amount) || 0,
       tierSurcharge: Number(row.tier_surcharge) || 0,
       packId: row.pack_id || "",
+      isCustomCut: Boolean(row.is_custom_cut),
+      customPriceStatus: row.custom_price_status || "",
+      customQuoteNote: row.custom_quote_note || "",
       queueInfo:
         user.role === "customer" && row.status === "confirmed"
           ? computeLiveQueueForAppointment(row)
@@ -3930,16 +3936,27 @@ function calculateBookingCheckout(customer, body) {
       : 0;
 
   const perGuestSubtotal = selectedServices.reduce((sum, s) => sum + s.price, 0);
-  const subtotal = perGuestSubtotal * guestCount + tierSurcharge + travelFee;
-  const groupDiscount = !membershipBenefit && !activePack && guestCount >= 3 ? Math.round(subtotal * 0.1) : 0;
+  const isCustomCut = Boolean(body.isCustomCut);
+  if (isCustomCut) {
+    const hasPhoto = Boolean(String(body.referencePhoto || "").trim());
+    const hasDesc = Boolean(String(body.referenceLabel || "").trim() || String(body.note || "").trim());
+    if (!hasPhoto && !hasDesc) {
+      throw new HttpError(400, "Upload a cut reference photo or describe your custom look first.");
+    }
+    if (membershipBenefit || activePack || splitChair) {
+      throw new HttpError(400, "Custom-quoted cuts cannot be combined with memberships, prepaid passes, or Split-Chair booking.");
+    }
+  }
+  const subtotal = isCustomCut ? 0 : perGuestSubtotal * guestCount + tierSurcharge + travelFee;
+  const groupDiscount = !isCustomCut && !membershipBenefit && !activePack && guestCount >= 3 ? Math.round(subtotal * 0.1) : 0;
   let requestedPromoCode = "";
   let promoCode = groupDiscount ? `SQUAD${guestCount}` : "";
   let promoDiscount = 0;
-  const hh = !membershipBenefit && !activePack ? happyHourMatch(shop, date, time) : null;
+  const hh = !isCustomCut && !membershipBenefit && !activePack ? happyHourMatch(shop, date, time) : null;
   const happyHourDiscount = hh
     ? Math.round(((subtotal - groupDiscount) * hh.discount) / 100)
     : 0;
-  if (!membershipBenefit && !activePack && !happyHourDiscount && body.promoCode) {
+  if (!isCustomCut && !membershipBenefit && !activePack && !happyHourDiscount && body.promoCode) {
     const requestedCode = String(body.promoCode).trim().toUpperCase();
     const promo = db
       .prepare(
@@ -3965,13 +3982,13 @@ function calculateBookingCheckout(customer, body) {
   const availablePoints = Number(customer.loyalty_points) || 0;
   const priceBeforeLoyalty = Math.max(0, subtotal - groupDiscount - promoDiscount - happyHourDiscount);
   const loyaltyDiscountUsed =
-    !membershipBenefit && !activePack && body.useLoyaltyReward && availablePoints >= 100 && priceBeforeLoyalty > 0
+    !isCustomCut && !membershipBenefit && !activePack && body.useLoyaltyReward && availablePoints >= 100 && priceBeforeLoyalty > 0
       ? Math.min(50, priceBeforeLoyalty)
       : 0;
   const discountAmount = groupDiscount + promoDiscount + happyHourDiscount + loyaltyDiscountUsed;
 
   const finalPrice =
-    membershipBenefit || activePack ? 0 : Math.max(0, subtotal - discountAmount);
+    isCustomCut || membershipBenefit || activePack ? 0 : Math.max(0, subtotal - discountAmount);
 
   return {
     shop,
@@ -3987,11 +4004,12 @@ function calculateBookingCheckout(customer, body) {
     totalDuration,
     membershipBenefit,
     packId: activePack?.id || "",
-    tierSurcharge,
+    tierSurcharge: isCustomCut ? 0 : tierSurcharge,
     isHomeVisit,
     homeAddress,
-    travelFee,
+    travelFee: isCustomCut ? 0 : travelFee,
     peakTokenAmount,
+    isCustomCut,
     subtotal,
     requestedPromoCode,
     promoCode,
@@ -4022,6 +4040,7 @@ function createAppointment(customer, body, paymentOverride = null) {
     homeAddress,
     travelFee,
     peakTokenAmount,
+    isCustomCut,
     subtotal,
     promoCode,
     discountAmount,
@@ -4066,10 +4085,11 @@ function createAppointment(customer, body, paymentOverride = null) {
   const referencePhoto = body.referencePhoto ? cleanImage(body.referencePhoto, "Reference look photo") : "";
   const referenceLabel = optionalText(body.referenceLabel, "Reference style label", 80);
 
+  const customPriceStatus = isCustomCut ? "awaiting_quote" : "";
   const insertStmt = db.prepare(
     `
-    INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,guest_count,group_label,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,happy_hour_discount,loyalty_discount_used,split_group_id,reference_photo,reference_label,is_home_visit,home_address,travel_fee,peak_token_amount,tier_surcharge,pack_id,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    INSERT INTO appointments (id,shop_id,customer_id,barber_id,service_id,services_json,duration_minutes,guest_count,group_label,date,time,status,payment_status,payment_method,payment_ref,subtotal,discount_amount,promo_code,price,membership_benefit,note,checkin_code,happy_hour_discount,loyalty_discount_used,split_group_id,reference_photo,reference_label,is_home_visit,home_address,travel_fee,peak_token_amount,tier_surcharge,pack_id,is_custom_cut,custom_price_status,custom_quote_note,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `,
   );
 
@@ -4090,14 +4110,14 @@ function createAppointment(customer, body, paymentOverride = null) {
       totalDuration, 1, groupLabel || "Split-Chair Express (Seat 1)", date, time,
       paymentStatus, paymentMethod, paymentRef, halfSubtotal, halfDiscount, promoCode, halfPrice,
       membershipBenefit, note, checkinCode, Math.round(happyHourDiscount / 2), Math.round(loyaltyDiscountUsed / 2),
-      splitGroupId, referencePhoto, referenceLabel, isHomeVisit ? 1 : 0, homeAddress, travelFee, peakTokenAmount, bar1Spec, packId, nowIso(),
+      splitGroupId, referencePhoto, referenceLabel, isHomeVisit ? 1 : 0, homeAddress, travelFee, peakTokenAmount, bar1Spec, packId, 0, "", "", nowIso(),
     );
     insertStmt.run(
       id2, shop.id, customer.id, secondBarber.id, primaryService.id, JSON.stringify(selectedServices.map((s) => s.id)),
       totalDuration, 1, groupLabel || "Split-Chair Express (Seat 2)", date, time,
       paymentStatus, paymentMethod, paymentRef, subtotal - halfSubtotal, discountAmount - halfDiscount, promoCode, Math.max(0, finalPrice - halfPrice),
       null, note, pin2, happyHourDiscount - Math.round(happyHourDiscount / 2), loyaltyDiscountUsed - Math.round(loyaltyDiscountUsed / 2),
-      splitGroupId, referencePhoto, referenceLabel, isHomeVisit ? 1 : 0, homeAddress, 0, 0, bar2Spec, "", nowIso(),
+      splitGroupId, referencePhoto, referenceLabel, isHomeVisit ? 1 : 0, homeAddress, 0, 0, bar2Spec, "", 0, "", "", nowIso(),
     );
     pushNotification(secondBarber.id, {
       title: "Split-Chair partner booking",
@@ -4111,7 +4131,7 @@ function createAppointment(customer, body, paymentOverride = null) {
       totalDuration, guestCount, groupLabel, date, time,
       paymentStatus, paymentMethod, paymentRef, subtotal, discountAmount, promoCode, finalPrice,
       membershipBenefit, note, checkinCode, happyHourDiscount, loyaltyDiscountUsed,
-      "", referencePhoto, referenceLabel, isHomeVisit ? 1 : 0, homeAddress, travelFee, peakTokenAmount, tierSurcharge, packId, nowIso(),
+      "", referencePhoto, referenceLabel, isHomeVisit ? 1 : 0, homeAddress, travelFee, peakTokenAmount, tierSurcharge, packId, isCustomCut ? 1 : 0, customPriceStatus, "", nowIso(),
     );
   }
   if (packId) {
@@ -4125,14 +4145,22 @@ function createAppointment(customer, body, paymentOverride = null) {
     ).run(customer.id);
   }
 
-  const summaryNames = selectedServices.map((s) => s.name).join(" + ");
+  const summaryNames = isCustomCut
+    ? `Custom Cut (${referenceLabel || "Photo Look"})`
+    : selectedServices.map((s) => s.name).join(" + ");
   const groupCopy =
     guestCount > 1
       ? ` (${guestCount} guests${groupLabel ? ` · ${groupLabel}` : ""})`
       : "";
   pushNotification(barber.id, {
-    title: guestCount > 1 ? `New ${guestCount}-guest group request` : "New booking request",
-    body: `${customer.name} requested ${summaryNames}${groupCopy} on ${date} at ${time}.`,
+    title: isCustomCut
+      ? "📸 New Custom Cut Quote Request"
+      : guestCount > 1
+        ? `New ${guestCount}-guest group request`
+        : "New booking request",
+    body: isCustomCut
+      ? `${customer.name} uploaded a custom style request on ${date} at ${time}. Review photo & send your price quote.`
+      : `${customer.name} requested ${summaryNames}${groupCopy} on ${date} at ${time}.`,
     kind: "booking",
     bookingId: id,
   });
@@ -6431,6 +6459,9 @@ async function apiRoute(req, res, url) {
       throw new HttpError(503, "Online payments are not configured yet. Please choose Pay at salon.");
     }
     const checkout = calculateBookingCheckout(user, body);
+    if (checkout.isCustomCut) {
+      throw new HttpError(400, "Custom cuts wait for the barber's price quote before payment.");
+    }
     if (checkout.finalPrice <= 0) {
       throw new HttpError(400, "No online charge needed for ₹0 membership bookings.");
     }
@@ -7405,7 +7436,7 @@ async function apiRoute(req, res, url) {
   }
 
   const bookingSubMatch = url.pathname.match(
-    /^\/api\/bookings\/([^/]+)\/(checkin|reschedule|receipt|arrive|on-my-way|hold|no-show|bump-next|recover-late|accept-recovery|tip)$/,
+    /^\/api\/bookings\/([^/]+)\/(checkin|reschedule|receipt|arrive|on-my-way|hold|no-show|bump-next|recover-late|accept-recovery|tip|quote|accept-quote)$/,
   );
   if (bookingSubMatch) {
     requireRole(user, ["customer", "barber", "owner"]);
@@ -7768,6 +7799,71 @@ async function apiRoute(req, res, url) {
       return sendJson(res, 200, bootstrap(user));
     }
 
+    if (req.method === "POST" && action === "quote") {
+      if (!isBookingBarber && !isBookingOwner)
+        throw new HttpError(403, "Only the assigned barber or shop owner can quote a custom cut.");
+      if (!appointment.is_custom_cut)
+        throw new HttpError(400, "Price quoting only applies to custom-cut bookings.");
+      if (appointment.status !== "pending")
+        throw new HttpError(400, "Cannot update custom price after booking confirmation or cancellation.");
+      const body = await readJson(req);
+      const customPrice = Math.round(Number(body.customPrice));
+      if (!Number.isFinite(customPrice) || customPrice < 1 || customPrice > 50000) {
+        throw new HttpError(400, "Enter a valid custom cut price between ₹1 and ₹50,000.");
+      }
+      const durationMinutes = body.durationMinutes !== undefined && body.durationMinutes !== ""
+        ? Math.max(15, Math.min(240, Math.round(Number(body.durationMinutes) || Number(appointment.duration_minutes) || 30)))
+        : (Number(appointment.duration_minutes) || 30);
+      const customQuoteNote = optionalText(body.customQuoteNote, "Quote note", 240);
+      db.prepare(
+        "UPDATE appointments SET subtotal=?, discount_amount=0, price=?, duration_minutes=?, custom_price_status='quoted_pending_customer', custom_quote_note=? WHERE id=?",
+      ).run(customPrice, customPrice, durationMinutes, customQuoteNote, id);
+      pushNotification(appointment.customer_id, {
+        title: `Custom Cut Quote: ₹${customPrice}`,
+        body: `${shop?.name || "Your salon"} quoted ₹${customPrice} (${durationMinutes} min)${customQuoteNote ? ` — "${customQuoteNote}"` : ""}. Open My Bookings to accept or decline.`,
+        kind: "status",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, status: "pending", customPriceStatus: "quoted_pending_customer", price: customPrice },
+      );
+      return sendJson(res, 200, bootstrap(user));
+    }
+
+    if (req.method === "POST" && action === "accept-quote") {
+      if (!isBookingCustomer)
+        throw new HttpError(403, "Only the booking customer can accept this quote.");
+      if (!appointment.is_custom_cut || appointment.status !== "pending" || appointment.custom_price_status !== "quoted_pending_customer") {
+        throw new HttpError(400, "No pending custom price quote to accept for this visit.");
+      }
+      const body = await readJson(req);
+      const paymentMethod = ["at_salon", "upi_intent"].includes(body.paymentMethod) ? body.paymentMethod : "at_salon";
+      if (paymentMethod === "at_salon") {
+        const ownerBilling = computeOwnerBilling(shop?.owner_id);
+        if (ownerBilling?.payAtSalonPaused) {
+          throw new HttpError(400, "Pay at salon is paused for this studio. Choose online UPI option.");
+        }
+      }
+      db.prepare(
+        "UPDATE appointments SET status='confirmed', custom_price_status='accepted', payment_method=? WHERE id=?",
+      ).run(paymentMethod, id);
+      pushNotification(appointment.barber_id, {
+        title: `Custom Price Accepted (₹${appointment.price}) ✓`,
+        body: `${user.name} accepted your ₹${appointment.price} quote for ${appointment.date} at ${appointment.time}. Slot confirmed!`,
+        kind: "status",
+        bookingId: id,
+      });
+      emitEvent(
+        [appointment.customer_id, appointment.barber_id, shop?.owner_id],
+        "booking.updated",
+        { id, status: "confirmed", customPriceStatus: "accepted" },
+      );
+      await sendBookingStatusEmail(id, "confirmed");
+      return sendJson(res, 200, bootstrap(user));
+    }
+
     if (req.method === "POST" && action === "reschedule") {
       if (!isBookingCustomer)
         throw new HttpError(403, "Only the customer can reschedule this booking.");
@@ -7831,9 +7927,9 @@ async function apiRoute(req, res, url) {
         ["cancelled", "completed", "in_progress"].includes(appointment.status)
       )
         throw new HttpError(403, "You cannot make that appointment change.");
-      db.prepare("UPDATE appointments SET status='cancelled' WHERE id=?").run(
-        id,
-      );
+      db.prepare(
+        "UPDATE appointments SET status='cancelled', custom_price_status=CASE WHEN is_custom_cut=1 AND custom_price_status IN ('awaiting_quote','quoted_pending_customer') THEN 'declined' ELSE custom_price_status END WHERE id=?",
+      ).run(id);
       pushNotification(appointment.barber_id, {
         title: "Booking cancelled",
         body: `${user.name} cancelled their ${appointment.date} (${appointment.time}) appointment.`,
@@ -7851,9 +7947,13 @@ async function apiRoute(req, res, url) {
         throw new HttpError(403, "This appointment belongs to another barber.");
       if (user.role === "owner" && shop?.owner_id !== user.id)
         throw new HttpError(403, "This appointment belongs to another shop.");
+      if (appointment.is_custom_cut && appointment.status === "pending" && body.status === "confirmed") {
+        throw new HttpError(400, "Set and send a custom cut price quote first so the customer can confirm.");
+      }
       const allowed =
         (appointment.status === "pending" &&
           ["confirmed", "cancelled"].includes(body.status)) ||
+        (appointment.status === "quote_sent" && body.status === "cancelled") ||
         (appointment.status === "confirmed" &&
           ["in_progress", "completed", "cancelled"].includes(body.status)) ||
         (appointment.status === "in_progress" && body.status === "completed");

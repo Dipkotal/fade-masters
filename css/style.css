@@ -610,6 +610,10 @@ h1 {
   color: #a66a30;
   background: #fbf0df;
 }
+.status-quote_sent {
+  color: #6d28d9;
+  background: #ede9fe;
+}
 .status-confirmed {
   color: #4c7846;
   background: #edf4e8;
@@ -4534,6 +4538,10 @@ html[data-theme="dark"] .status-pending {
   background: rgba(245, 158, 11, 0.18);
   color: #fcd34d;
 }
+html[data-theme="dark"] .status-quote_sent {
+  background: rgba(167, 139, 250, 0.2);
+  color: #ddd6fe;
+}
 html[data-theme="dark"] .status-confirmed {
   background: rgba(34, 197, 94, 0.18);
   color: #86efac;
@@ -5769,6 +5777,27 @@ html[data-theme="dark"] .voice-mic-btn.is-listening {
   padding: 0;
   flex: 0 0 auto;
   accent-color: var(--gold);
+}
+.custom-quote-box {
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(109, 40, 217, 0.28);
+  border-radius: 12px;
+  background: rgba(109, 40, 217, 0.06);
+  text-align: left;
+}
+.custom-quote-box strong {
+  display: block;
+  font-size: 13px;
+  color: #5b21b6;
+}
+html[data-theme="dark"] .custom-quote-box {
+  border-color: rgba(167, 139, 250, 0.35);
+  background: rgba(167, 139, 250, 0.12);
+}
+html[data-theme="dark"] .custom-quote-box strong {
+  color: #ddd6fe;
 }
 @media (max-width: 480px) {
   .qr-poster-code {
