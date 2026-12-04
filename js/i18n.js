@@ -33,7 +33,7 @@
       "mobile.bookings": "Bookings",
       "auth.browseSalons": "← Browse salons",
       "auth.loginTitle": "Find your next great salon.",
-      "auth.loginIntro": "Sign in or create a customer account to discover independent salons and barber shops across India.",
+      "auth.loginIntro": "Book nearby salons, share custom cut looks & track live chairs.",
       "auth.findLocation": "Find my location",
       "auth.email": "Email",
       "auth.password": "Password",

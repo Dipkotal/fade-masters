@@ -17,10 +17,9 @@
     <link rel="stylesheet" href="./css/style.css" />
   </head>
   <body>
-    <main class="login-shell anim-play" id="login-shell">
+    <section class="login-shell anim-play" id="login-shell" aria-label="Sign in and welcome">
       <div class="login-layout">
         <section class="login-showcase" aria-label="Fade Masters features">
-          <div class="showcase-watermark" aria-hidden="true">FM</div>
           <div class="showcase-top seq-top">
             <a class="brand login-brand" href="#" aria-label="Fade Masters home"
               ><span class="brand-mark" aria-hidden="true"
@@ -42,12 +41,6 @@
             >
           </div>
           <div class="showcase-hero-stage">
-            <div class="showcase-rail seq-rail" id="lobby-look-rail" role="listbox" aria-label="Showcase highlights">
-              <button type="button" class="look-rail-btn active" data-lobby-look="0"><b>01</b><span>Fade</span></button>
-              <button type="button" class="look-rail-btn" data-lobby-look="1"><b>02</b><span>Photo</span></button>
-              <button type="button" class="look-rail-btn" data-lobby-look="2"><b>03</b><span>Beard</span></button>
-              <button type="button" class="look-rail-btn" data-lobby-look="3"><b>04</b><span>VIP</span></button>
-            </div>
             <div class="showcase-spine seq-spine" id="lobby-spine-word" aria-hidden="true">FADE MASTERS</div>
             <div class="showcase-copy seq-copy">
               <div class="eyebrow">Good grooming, all in one place</div>
@@ -72,20 +65,6 @@
                 <span id="lobby-hero-sub">Instant Quote Ready</span>
               </div>
               <div class="showcase-sculpture-shadow seq-shadow" aria-hidden="true"></div>
-            </div>
-          </div>
-          <div class="showcase-features seq-rail">
-            <div class="showcase-feature">
-              <strong>Live slot search</strong
-              ><span>Explore nearby teams, ratings, and open chairs.</span>
-            </div>
-            <div class="showcase-feature">
-              <strong>Multi-service cart</strong
-              ><span>Bundle cuts, beard care &amp; offers in ₹.</span>
-            </div>
-            <div class="showcase-feature">
-              <strong>Real-time tracking</strong
-              ><span>Check-in PIN, live status &amp; verified reviews.</span>
             </div>
           </div>
         </section>
@@ -148,34 +127,8 @@
           </div>
           <h1 id="login-title" data-i18n="auth.loginTitle">Find your next great salon.</h1>
           <p class="login-intro" id="login-intro" data-i18n="auth.loginIntro">
-            Sign in or create a customer account to discover independent salons
-            and barber shops across India.
+            Book nearby salons, share custom cut looks &amp; track live chairs.
           </p>
-          <div class="login-location-action" id="login-location-action">
-            <button
-              class="button-secondary"
-              data-login-locate
-              data-i18n="auth.findLocation"
-              type="button"
-              aria-describedby="login-location-status"
-            >
-              Find my location
-            </button>
-            <p
-              class="login-location-status"
-              id="login-location-status"
-              role="status"
-              aria-live="polite"
-            >
-              Share your location to find nearby registered shops. Browser
-              permission is required; results may be approximate. Location is
-              used for this search only, not saved to your account.
-            </p>
-            <p class="login-location-note">
-              Requires device location and a secure connection (HTTPS or
-              localhost).
-            </p>
-          </div>
           <div
             class="login-roles"
             role="group"
@@ -244,19 +197,12 @@
                 </select>
               </div>
               <div class="field">
-                <label for="signup-location">Your city</label
-                ><select id="signup-location" name="location">
-                  <option>Delhi NCR</option>
-                  <option>Mumbai</option>
-                  <option>Bengaluru</option>
-                  <option>Chennai</option>
-                  <option>Hyderabad</option>
-                  <option>Pune</option>
-                </select>
-              </div>
-              <div class="field">
                 <label for="signup-state">State / Union Territory</label
                 ><select id="signup-state" name="state"></select>
+              </div>
+              <div class="field">
+                <label for="signup-location">District</label
+                ><select id="signup-location" name="location"></select>
               </div>
               <div class="field full">
                 <label for="signup-referral">Referral code (Give ₹50, Get ₹50)</label>
@@ -325,17 +271,9 @@
             </button>
           </form>
           <div class="demo-credentials" id="demo-credentials" hidden></div>
-          <p class="login-platform-note">
-            Fade Masters is the platform. Independent shop owners register their
-            own shops and services; platform fees are estimates only.
-          </p>
-          <p class="login-disclaimer">
-            Passwords are stored as salted hashes on the local server. No shop
-            listings, employee credentials, or payment accounts are pre-seeded.
-          </p>
         </section>
       </div>
-    </main>
+    </section>
 
     <div class="app" id="shop-app" hidden>
       <aside class="sidebar">
@@ -348,8 +286,8 @@
                 stroke-width="1.8"
                 stroke-linecap="round"
               />
-              <circle cx="7" cy="8" r="2.1" fill="#e8c668" />
-              <circle cx="17" cy="16" r="2.1" fill="#e8c668" /></svg
+              <circle cx="7" cy="8" r="2.1" fill="#fffaf5" />
+              <circle cx="17" cy="16" r="2.1" fill="#fffaf5" /></svg
           ></span>
           <span
             ><span class="brand-name">Fade Masters</span
@@ -583,11 +521,8 @@
                 />
               </svg>
             </button>
-            <button class="button-quiet" id="partner-login-button" type="button" data-i18n="topbar.partner">
-              Partner / Barber
-            </button>
-            <button class="button-primary" id="signin-cta-button" type="button" data-i18n="topbar.signInJoin">
-              Sign in / Join
+            <button class="button-primary" id="signin-cta-button" type="button" data-i18n="topbar.signIn">
+              Sign in
             </button>
             <button class="button-secondary" id="logout-button" type="button" data-i18n="topbar.signOut">
               Sign out
@@ -828,6 +763,11 @@
             autocomplete="off"
           />
           <kbd>Esc</kbd>
+        </div>
+        <div class="cmdk-scope-row" id="cmdk-scope-row" role="group" aria-label="Search type">
+          <button type="button" class="search-mode-pill active" data-cmdk-mode="all">All</button>
+          <button type="button" class="search-mode-pill" data-cmdk-mode="shop">Search for shop</button>
+          <button type="button" class="search-mode-pill" data-cmdk-mode="service">Search for service</button>
         </div>
         <div class="cmdk-results" id="cmdk-results"></div>
       </div>

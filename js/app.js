@@ -152,6 +152,58 @@
     "Ladakh", "Lakshadweep", "Delhi", "Puducherry",
   ];
 
+  const indiaDistrictsByState = {
+    "Andhra Pradesh": ["Alluri Sitharama Raju", "Anakapalli", "Ananthapuramu", "Annamayya", "Bapatla", "Chittoor", "Dr. B.R. Ambedkar Konaseema", "East Godavari", "Eluru", "Guntur", "Kakinada", "Krishna", "Kurnool", "Nandyal", "NTR", "Palnadu", "Parvathipuram Manyam", "Prakasam", "Sri Potti Sriramulu Nellore", "Sri Sathya Sai", "Srikakulam", "Tirupati", "Visakhapatnam", "Vizianagaram", "West Godavari", "YSR Kadapa"],
+    "Arunachal Pradesh": ["Anjaw", "Bichom", "Changlang", "Dibang Valley", "East Kameng", "East Siang", "Kamle", "Keyi Panyor", "Kra Daadi", "Kurung Kumey", "Lepa Rada", "Lohit", "Longding", "Lower Dibang Valley", "Lower Siang", "Lower Subansiri", "Namsai", "Pakke Kessang", "Papum Pare", "Shi Yomi", "Siang", "Tawang", "Tirap", "Upper Siang", "Upper Subansiri", "West Kameng", "West Siang"],
+    "Assam": ["Baksa", "Bajali", "Barpeta", "Biswanath", "Bongaigaon", "Cachar", "Charaideo", "Chirang", "Darrang", "Dhemaji", "Dhubri", "Dibrugarh", "Dima Hasao", "Goalpara", "Golaghat", "Hailakandi", "Hojai", "Jorhat", "Kamrup", "Kamrup Metropolitan", "Karbi Anglong", "Karimganj", "Kokrajhar", "Lakhimpur", "Majuli", "Morigaon", "Nagaon", "Nalbari", "Sivasagar", "Sonitpur", "South Salmara-Mankachar", "Tamulpur", "Tinsukia", "Udalguri", "West Karbi Anglong"],
+    "Bihar": ["Araria", "Arwal", "Aurangabad", "Banka", "Begusarai", "Bhagalpur", "Bhojpur", "Buxar", "Darbhanga", "East Champaran", "Gaya", "Gopalganj", "Jamui", "Jehanabad", "Kaimur", "Katihar", "Khagaria", "Kishanganj", "Lakhisarai", "Madhepura", "Madhubani", "Munger", "Muzaffarpur", "Nalanda", "Nawada", "Patna", "Purnia", "Rohtas", "Saharsa", "Samastipur", "Saran", "Sheikhpura", "Sheohar", "Sitamarhi", "Siwan", "Supaul", "Vaishali", "West Champaran"],
+    "Chhattisgarh": ["Balod", "Baloda Bazar", "Balrampur", "Bastar", "Bemetara", "Bijapur", "Bilaspur", "Dantewada", "Dhamtari", "Durg", "Gariaband", "Gaurela-Pendra-Marwahi", "Janjgir-Champa", "Jashpur", "Kabirdham", "Kanker", "Khairagarh-Chhuikhadan-Gandai", "Kondagaon", "Korba", "Korea", "Mahasamund", "Manendragarh-Chirmiri-Bharatpur", "Mohla-Manpur-Ambagarh Chowki", "Mungeli", "Narayanpur", "Raigarh", "Raipur", "Rajnandgaon", "Sakti", "Sarangarh-Bilaigarh", "Sukma", "Surajpur", "Surguja"],
+    "Goa": ["North Goa", "South Goa"],
+    "Gujarat": ["Ahmedabad", "Amreli", "Anand", "Aravalli", "Banaskantha", "Bharuch", "Bhavnagar", "Botad", "Chhota Udaipur", "Dahod", "Dang", "Devbhoomi Dwarka", "Gandhinagar", "Gir Somnath", "Jamnagar", "Junagadh", "Kheda", "Kutch", "Mahisagar", "Mehsana", "Morbi", "Narmada", "Navsari", "Panchmahal", "Patan", "Porbandar", "Rajkot", "Sabarkantha", "Surat", "Surendranagar", "Tapi", "Vadodara", "Valsad"],
+    "Haryana": ["Ambala", "Bhiwani", "Charkhi Dadri", "Faridabad", "Fatehabad", "Gurugram", "Hisar", "Jhajjar", "Jind", "Kaithal", "Karnal", "Kurukshetra", "Mahendragarh", "Nuh", "Palwal", "Panchkula", "Panipat", "Rewari", "Rohtak", "Sirsa", "Sonipat", "Yamunanagar"],
+    "Himachal Pradesh": ["Bilaspur", "Chamba", "Hamirpur", "Kangra", "Kinnaur", "Kullu", "Lahaul and Spiti", "Mandi", "Shimla", "Sirmaur", "Solan", "Una"],
+    "Jharkhand": ["Bokaro", "Chatra", "Deoghar", "Dhanbad", "Dumka", "East Singhbhum", "Garhwa", "Giridih", "Godda", "Gumla", "Hazaribagh", "Jamtara", "Khunti", "Koderma", "Latehar", "Lohardaga", "Pakur", "Palamu", "Ramgarh", "Ranchi", "Sahibganj", "Seraikela Kharsawan", "Simdega", "West Singhbhum"],
+    "Karnataka": ["Bagalkot", "Ballari", "Belagavi", "Bengaluru Rural", "Bengaluru Urban", "Bidar", "Chamarajanagar", "Chikkaballapura", "Chikkamagaluru", "Chitradurga", "Dakshina Kannada", "Davanagere", "Dharwad", "Gadag", "Hassan", "Haveri", "Kalaburagi", "Kodagu", "Kolar", "Koppal", "Mandya", "Mysuru", "Raichur", "Ramanagara", "Shivamogga", "Tumakuru", "Udupi", "Uttara Kannada", "Vijayanagara", "Vijayapura", "Yadgir"],
+    "Kerala": ["Alappuzha", "Ernakulam", "Idukki", "Kannur", "Kasaragod", "Kollam", "Kottayam", "Kozhikode", "Malappuram", "Palakkad", "Pathanamthitta", "Thiruvananthapuram", "Thrissur", "Wayanad"],
+    "Madhya Pradesh": ["Agar Malwa", "Alirajpur", "Anuppur", "Ashoknagar", "Balaghat", "Barwani", "Betul", "Bhind", "Bhopal", "Burhanpur", "Chhatarpur", "Chhindwara", "Damoh", "Datia", "Dewas", "Dhar", "Dindori", "Guna", "Gwalior", "Harda", "Indore", "Jabalpur", "Jhabua", "Katni", "Khandwa", "Khargone", "Maihar", "Mandla", "Mandsaur", "Mauganj", "Morena", "Narmadapuram", "Narsinghpur", "Neemuch", "Niwari", "Pandhurna", "Panna", "Raisen", "Rajgarh", "Ratlam", "Rewa", "Sagar", "Satna", "Sehore", "Seoni", "Shahdol", "Shajapur", "Sheopur", "Shivpuri", "Sidhi", "Singrauli", "Tikamgarh", "Ujjain", "Umaria", "Vidisha"],
+    "Maharashtra": ["Ahmednagar", "Akola", "Amravati", "Aurangabad (Chhatrapati Sambhajinagar)", "Beed", "Bhandara", "Buldhana", "Chandrapur", "Dhule", "Gadchiroli", "Gondia", "Hingoli", "Jalgaon", "Jalna", "Kolhapur", "Latur", "Mumbai City", "Mumbai Suburban", "Nagpur", "Nanded", "Nandurbar", "Nashik", "Osmanabad (Dharashiv)", "Palghar", "Parbhani", "Pune", "Raigad", "Ratnagiri", "Sangli", "Satara", "Sindhudurg", "Solapur", "Thane", "Wardha", "Washim", "Yavatmal"],
+    "Manipur": ["Bishnupur", "Chandel", "Churachandpur", "Imphal East", "Imphal West", "Jiribam", "Kakching", "Kamjong", "Kangpokpi", "Noney", "Pherzawl", "Senapati", "Tamenglong", "Tengnoupal", "Thoubal", "Ukhrul"],
+    "Meghalaya": ["East Garo Hills", "East Jaintia Hills", "East Khasi Hills", "Eastern West Khasi Hills", "North Garo Hills", "Ri Bhoi", "South Garo Hills", "South West Garo Hills", "South West Khasi Hills", "West Garo Hills", "West Jaintia Hills", "West Khasi Hills"],
+    "Mizoram": ["Aizawl", "Champhai", "Hnahthial", "Khawzawl", "Kolasib", "Lawngtlai", "Lunglei", "Mamit", "Saitual", "Serchhip", "Siaha"],
+    "Nagaland": ["Chumoukedima", "Dimapur", "Kiphire", "Kohima", "Longleng", "Mokokchung", "Mon", "Niuland", "Noklak", "Peren", "Phek", "Shamator", "Tseminyu", "Tuensang", "Wokha", "Zunheboto"],
+    "Odisha": ["Angul", "Balangir", "Balasore", "Bargarh", "Bhadrak", "Boudh", "Cuttack", "Deogarh", "Dhenkanal", "Gajapati", "Ganjam", "Jagatsinghpur", "Jajpur", "Jharsuguda", "Kalahandi", "Kandhamal", "Kendrapara", "Kendujhar", "Khordha", "Koraput", "Malkangiri", "Mayurbhanj", "Nabarangpur", "Nayagarh", "Nuapada", "Puri", "Rayagada", "Sambalpur", "Subarnapur", "Sundargarh"],
+    "Punjab": ["Amritsar", "Barnala", "Bathinda", "Faridkot", "Fatehgarh Sahib", "Fazilka", "Ferozepur", "Gurdaspur", "Hoshiarpur", "Jalandhar", "Kapurthala", "Ludhiana", "Malerkotla", "Mansa", "Moga", "Pathankot", "Patiala", "Rupnagar", "Sahibzada Ajit Singh Nagar", "Sangrur", "Shahid Bhagat Singh Nagar", "Sri Muktsar Sahib", "Tarn Taran"],
+    "Rajasthan": ["Ajmer", "Alwar", "Anupgarh", "Balotra", "Banswara", "Baran", "Barmer", "Beawar", "Bharatpur", "Bhilwara", "Bikaner", "Bundi", "Chittorgarh", "Churu", "Dausa", "Deeg", "Dholpur", "Didwana-Kuchaman", "Dudu", "Dungarpur", "Gangapur City", "Hanumangarh", "Jaipur", "Jaipur Rural", "Jaisalmer", "Jalore", "Jhalawar", "Jhunjhunu", "Jodhpur", "Jodhpur Rural", "Karauli", "Kekri", "Khairthal-Tijara", "Kota", "Kotputli-Behror", "Nagaur", "Neem Ka Thana", "Pali", "Phalodi", "Pratapgarh", "Rajsamand", "Salumbar", "Sanchore", "Sawai Madhopur", "Shahpura", "Sikar", "Sirohi", "Sri Ganganagar", "Tonk", "Udaipur"],
+    "Sikkim": ["Gangtok", "Gyalshing", "Mangan", "Namchi", "Pakyong", "Soreng"],
+    "Tamil Nadu": ["Ariyalur", "Chengalpattu", "Chennai", "Coimbatore", "Cuddalore", "Dharmapuri", "Dindigul", "Erode", "Kallakurichi", "Kanchipuram", "Kanyakumari", "Karur", "Krishnagiri", "Madurai", "Mayiladuthurai", "Nagapattinam", "Namakkal", "Nilgiris", "Perambalur", "Pudukkottai", "Ramanathapuram", "Ranipet", "Salem", "Sivaganga", "Tenkasi", "Thanjavur", "Theni", "Thoothukudi", "Tiruchirappalli", "Tirunelveli", "Tirupathur", "Tiruppur", "Tiruvallur", "Tiruvannamalai", "Tiruvarur", "Vellore", "Viluppuram", "Virudhunagar"],
+    "Telangana": ["Adilabad", "Bhadradri Kothagudem", "Hanumakonda", "Hyderabad", "Jagtial", "Jangaon", "Jayashankar Bhupalpally", "Jogulamba Gadwal", "Kamareddy", "Karimnagar", "Khammam", "Kumuram Bheem Asifabad", "Mahabubabad", "Mahabubnagar", "Mancherial", "Medak", "Medchal-Malkajgiri", "Mulugu", "Nagarkurnool", "Nalgonda", "Narayanpet", "Nirmal", "Nizamabad", "Peddapalli", "Rajanna Sircilla", "Rangareddy", "Sangareddy", "Siddipet", "Suryapet", "Vikarabad", "Wanaparthy", "Warangal", "Yadadri Bhuvanagiri"],
+    "Tripura": ["Dhalai", "Gomati", "Khowai", "North Tripura", "Sepahijala", "South Tripura", "Unakoti", "West Tripura"],
+    "Uttar Pradesh": ["Agra", "Aligarh", "Ambedkar Nagar", "Amethi", "Amroha", "Auraiya", "Ayodhya", "Azamgarh", "Baghpat", "Bahraich", "Ballia", "Balrampur", "Banda", "Barabanki", "Bareilly", "Basti", "Bhadohi", "Bijnor", "Budaun", "Bulandshahr", "Chandauli", "Chitrakoot", "Deoria", "Etah", "Etawah", "Farrukhabad", "Fatehpur", "Firozabad", "Gautam Buddha Nagar", "Ghaziabad", "Ghazipur", "Gonda", "Gorakhpur", "Hamirpur", "Hapur", "Hardoi", "Hathras", "Jalaun", "Jaunpur", "Jhansi", "Kannauj", "Kanpur Dehat", "Kanpur Nagar", "Kasganj", "Kaushambi", "Kushinagar", "Lakhimpur Kheri", "Lalitpur", "Lucknow", "Maharajganj", "Mahoba", "Mainpuri", "Mathura", "Mau", "Meerut", "Mirzapur", "Moradabad", "Muzaffarnagar", "Pilibhit", "Pratapgarh", "Prayagraj", "Raebareli", "Rampur", "Saharanpur", "Sambhal", "Sant Kabir Nagar", "Shahjahanpur", "Shamli", "Shravasti", "Siddharthnagar", "Sitapur", "Sonbhadra", "Sultanpur", "Unnao", "Varanasi"],
+    "Uttarakhand": ["Almora", "Bageshwar", "Chamoli", "Champawat", "Dehradun", "Haridwar", "Nainital", "Pauri Garhwal", "Pithoragarh", "Rudraprayag", "Tehri Garhwal", "Udham Singh Nagar", "Uttarkashi"],
+    "West Bengal": ["Alipurduar", "Bankura", "Birbhum", "Cooch Behar", "Dakshin Dinajpur", "Darjeeling", "Hooghly", "Howrah", "Jalpaiguri", "Jhargram", "Kalimpong", "Kolkata", "Malda", "Murshidabad", "Nadia", "North 24 Parganas", "Paschim Bardhaman", "Paschim Medinipur", "Purba Bardhaman", "Purba Medinipur", "Purulia", "South 24 Parganas", "Uttar Dinajpur"],
+    "Andaman and Nicobar Islands": ["Nicobar", "North and Middle Andaman", "South Andaman"],
+    "Chandigarh": ["Chandigarh"],
+    "Dadra and Nagar Haveli and Daman and Diu": ["Dadra and Nagar Haveli", "Daman", "Diu"],
+    "Jammu and Kashmir": ["Anantnag", "Bandipora", "Baramulla", "Budgam", "Doda", "Ganderbal", "Jammu", "Kathua", "Kishtwar", "Kulgam", "Kupwara", "Poonch", "Pulwama", "Rajouri", "Ramban", "Reasi", "Samba", "Shopian", "Srinagar", "Udhampur"],
+    "Ladakh": ["Kargil", "Leh"],
+    "Lakshadweep": ["Lakshadweep"],
+    "Delhi": ["Central Delhi", "East Delhi", "New Delhi", "North Delhi", "North East Delhi", "North West Delhi", "Shahdara", "South Delhi", "South East Delhi", "South West Delhi", "West Delhi"],
+    "Puducherry": ["Karaikal", "Mahe", "Puducherry", "Yanam"],
+  };
+
+  const districtsForState = (stateName) =>
+    indiaDistrictsByState[stateName] || [stateName || "Central District"];
+
+  function populateDistrictSelect(stateName, districtSelectEl, preferredValue = "") {
+    if (!districtSelectEl) return;
+    const list = districtsForState(stateName);
+    const matched = preferredValue && list.includes(preferredValue) ? preferredValue : list[0];
+    districtSelectEl.innerHTML = list
+      .map((d) => `<option value="${escapeHtml(d)}" ${d === matched ? "selected" : ""}>${escapeHtml(d)}</option>`)
+      .join("");
+    districtSelectEl.value = matched;
+  }
+
   const cityPresets = {
     "Delhi NCR": { lat: 28.6139, lng: 77.209, region: "Delhi" },
     Mumbai: { lat: 19.076, lng: 72.8777, region: "Maharashtra" },
@@ -242,6 +294,8 @@
   let lastCheckoutBillTotal = 0;
   let savedServicesBeforeCustom = null;
   let activeSegment = "all";
+  let searchScope = "all";
+  let cmdkScope = "all";
   let themeMode = (() => {
     try {
       return localStorage.getItem("fm_theme") === "light" ? "light" : "dark";
@@ -590,9 +644,15 @@
           ownerShops().some((shop) => shopBarberIds(shop).includes(barber.id))),
     );
 
-  document.getElementById("signup-state").innerHTML = indiaRegions
-    .map((region) => `<option value="${escapeHtml(region)}">${escapeHtml(region)}</option>`)
-    .join("");
+  const signupStateEl = document.getElementById("signup-state");
+  const signupDistrictEl = document.getElementById("signup-location");
+  if (signupStateEl) {
+    signupStateEl.innerHTML = indiaRegions
+      .map((region) => `<option value="${escapeHtml(region)}">${escapeHtml(region)}</option>`)
+      .join("");
+    signupStateEl.value = "West Bengal";
+    populateDistrictSelect(signupStateEl.value, signupDistrictEl, "Kolkata");
+  }
 
   const serviceFor = (id, shopId) => {
     const service = services.find((item) => item.id === id) || services[0] || {
@@ -728,14 +788,15 @@
       id: "", name: "Registered shop", city: "",
     };
 
-  const regionForCity = (city) =>
-    ({
+  const regionForCity = (city) => {
+    const preset = {
       "Delhi NCR": "Delhi", Mumbai: "Maharashtra", Bengaluru: "Karnataka",
       Chennai: "Tamil Nadu", Hyderabad: "Telangana", Pune: "Maharashtra",
-    }[city] || "Delhi");
-  document.getElementById("signup-state").value = regionForCity(
-    document.getElementById("signup-location").value,
-  );
+    }[city];
+    if (preset) return preset;
+    const found = indiaRegions.find((stateName) => districtsForState(stateName).includes(city));
+    return found || "Delhi";
+  };
 
   const isOwner = () => currentUser === "owner" || currentUser === "admin";
   const currentRoleLabel = () =>
@@ -1016,7 +1077,7 @@
       button.classList.toggle("active", button.dataset.view === currentView),
     );
     render();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo(0, 0);
   }
 
   function render() {
@@ -1073,8 +1134,10 @@
     document.getElementById("logout-button").hidden = !signedIn;
     document.getElementById("notif-wrap").hidden = !signedIn;
     document.getElementById("live-sync-pill").hidden = !signedIn;
-    document.getElementById("signin-cta-button").hidden = signedIn;
-    document.getElementById("partner-login-button").hidden = signedIn;
+    const signInCtaBtn = document.getElementById("signin-cta-button");
+    const partnerLoginBtn = document.getElementById("partner-login-button");
+    if (signInCtaBtn) signInCtaBtn.hidden = signedIn;
+    if (partnerLoginBtn) partnerLoginBtn.hidden = signedIn;
 
     const mobileBookingsBtn = document.getElementById("mobile-bookings-btn");
     const mobileAccountLabel = document.getElementById("mobile-account-label");
@@ -1641,16 +1704,22 @@
         if (!matchesDiscoveryShortcut(blob, seg, discoveryShortcut)) return false;
       }
       if (!query) return true;
-      const blob = [
+      const shopBlob = [
         shop.name, shop.area, shop.city, shop.region, shop.address, shop.tag,
         "salon", "parlour", "barber shop", "grooming",
-        ...svcs.map((s) => `${s.name} ${s.category}`),
       ].join(" ");
-      return fuzzyContains(blob, query);
+      const svcBlob = svcs.map((s) => `${s.name} ${s.category} ${s.description || ""}`).join(" ");
+      if (searchScope === "shop") return fuzzyContains(shopBlob, query);
+      if (searchScope === "service") return svcs.some((s) => fuzzyContains(`${s.name} ${s.category} ${s.description || ""}`, query));
+      return fuzzyContains(`${shopBlob} ${svcBlob}`, query);
     });
 
     results = results.map((shop) => {
       const svcs = servicesForCustomer(shop).map((s) => serviceFor(s.id, shop.id));
+      const matchedServices =
+        query && searchScope !== "shop"
+          ? svcs.filter((s) => fuzzyContains(`${s.name} ${s.category} ${s.description || ""}`, query))
+          : [];
       const minPrice = svcs.length ? Math.min(...svcs.map((s) => s.price)) : 999999;
       const distanceKm =
         locationCoordinates && Number.isFinite(shop.lat) && Number.isFinite(shop.lng)
@@ -1661,7 +1730,7 @@
               shop.lng,
             )
           : shop.distanceKm ?? null;
-      return { ...shop, minPrice, distanceKm };
+      return { ...shop, minPrice, distanceKm, matchedServices };
     });
 
     if (locationCoordinates) {
@@ -1736,16 +1805,17 @@
           (openNow
             ? `⚡ Book today · ${staffCount} ${staffCount === 1 ? "chair" : "chairs"}`
             : `Opens ${escapeHtml(shop.openTime || "09:00")}`)
-        : "No chairs active";
+        : "Setting up chairs";
 
     const qInsight = state?.shopQueueInsights?.[shop.id];
-    const qPill = qInsight
-      ? qInsight.status === "free_now"
-        ? `<span class="eta-badge">🟢 Chair free now</span>`
-        : qInsight.status === "wait"
-          ? `<span class="next-slot-badge">⏱ ${escapeHtml(qInsight.label)}</span>`
-          : ""
-      : "";
+    const qPill =
+      staffCount > 0 && qInsight
+        ? qInsight.status === "free_now"
+          ? `<span class="eta-badge">🟢 Chair free now</span>`
+          : qInsight.status === "wait"
+            ? `<span class="next-slot-badge">⏱ ${escapeHtml(qInsight.label)}</span>`
+            : ""
+        : "";
     const hhPill = shop.happyHour?.enabled
       ? `<span class="squad-badge">🌙 Happy Hour -${Number(shop.happyHour.discount || 20)}%</span>`
       : "";
@@ -1782,6 +1852,14 @@
           <span class="rating-pill">★ ${escapeHtml(shop.rating || "New")} <span style="font-weight:400">(${shop.reviews ? shop.reviews : "new"})</span></span>
         </div>
         <p class="shop-blurb">${escapeHtml(customerShopDescription(shop))}</p>
+        ${
+          shop.matchedServices?.length
+            ? `<div class="service-match-pill">Matches menu: ${shop.matchedServices
+                .slice(0, 3)
+                .map((s) => `${escapeHtml(s.name)} (${money(s.price)})`)
+                .join(" · ")}</div>`
+            : ""
+        }
         <div class="shop-meta">
           <span>${staffCount} ${staffCount === 1 ? "barber" : "barbers"}</span>
           ${serviceNames.map((n) => `<span>${escapeHtml(n)}</span>`).join("")}
@@ -2136,8 +2214,16 @@
           if (!r || r.avg < discoveryFilters.minRating) continue;
         }
         if (discoveryFilters.offersOnly || discoveryFilters.maxPrice > 0 || discoveryFilters.favoritesOnly) continue;
-        const textBlob = `${dir.name} ${dir.typeLabel} ${dir.address} ${dir.area} ${dir.city} ${dir.region} ${dir.pincode} ${dir.phone || ""}`;
-        if (query && !fuzzyContains(textBlob, query)) continue;
+        const shopDirBlob = `${dir.name} ${dir.typeLabel} ${dir.address} ${dir.area} ${dir.city} ${dir.region} ${dir.pincode} ${dir.phone || ""}`;
+        const svcDirBlob = `${dir.typeLabel} ${dir.audience === "female" ? "womens beauty parlour hair facial threading waxing bridal makeup nails spa" : dir.audience === "male" ? "mens barber haircut fade shave beard trim grooming" : "unisex salon haircut hair styling facial grooming"}`;
+        const textBlob = shopDirBlob;
+        if (query) {
+          if (searchScope === "service") {
+            if (!fuzzyContains(svcDirBlob, query)) continue;
+          } else if (!fuzzyContains(shopDirBlob, query)) {
+            continue;
+          }
+        }
         if (discoveryFilters.specialtyChip === "bridal") {
           const lower = textBlob.toLowerCase();
           if (dir.audience === "male" || (!/(bridal|ladies|women|beauty|parlour|parlor|glow|facial|nail|makeup)/.test(lower) && dir.audience !== "female")) continue;
@@ -2411,7 +2497,7 @@
           <label for="missing-hours">Hours (optional)</label>
           <input id="missing-hours" name="open" value="09:30–20:30" maxlength="60" />
         </div>
-        <div class="field">
+        <div class="field full">
           <label for="missing-photo">Shop photo (optional · upload real image)</label>
           <div class="upload-row" style="display:flex;gap:8px;align-items:center">
             <label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label>
@@ -2513,8 +2599,27 @@
           </div>
         </div>
         <div class="field">
-          <label for="shop-search">${escapeHtml(tr("search.query", "Search salons, parlours, areas"))}</label>
-          <input id="shop-search" type="search" value="${escapeHtml(shopSearch)}" placeholder="e.g. beauty parlour, fade, bridal, Keranitola..." />
+          <div class="search-field-head">
+            <label for="shop-search">${escapeHtml(
+              searchScope === "shop"
+                ? "Search for shop"
+                : searchScope === "service"
+                  ? "Search for service"
+                  : tr("search.query", "Search salons & services"),
+            )}</label>
+            <div class="search-mode-switch" role="group" aria-label="Search scope">
+              <button type="button" class="search-mode-pill ${searchScope === "all" ? "active" : ""}" data-search-scope="all">All</button>
+              <button type="button" class="search-mode-pill ${searchScope === "shop" ? "active" : ""}" data-search-scope="shop">Shop</button>
+              <button type="button" class="search-mode-pill ${searchScope === "service" ? "active" : ""}" data-search-scope="service">Service</button>
+            </div>
+          </div>
+          <input id="shop-search" type="search" value="${escapeHtml(shopSearch)}" placeholder="${escapeHtml(
+            searchScope === "shop"
+              ? "Search salon or parlour name, area, PIN..."
+              : searchScope === "service"
+                ? "Search haircut, fade, beard, facial, bridal..."
+                : "e.g. beauty parlour, fade, bridal, Keranitola...",
+          )}" />
         </div>
         <button class="button-secondary" data-locate type="button">${escapeHtml(tr("search.useGps", "◎ Use GPS"))}</button>
         <button class="button-primary" data-search-shops type="button">${escapeHtml(tr("search.findSalons", "Find salons"))}</button>
@@ -4168,7 +4273,11 @@
     const profileForm = document.createElement("form");
     profileForm.className = "modal";
     profileForm.id = "profile-form";
-    profileForm.innerHTML = `<div class="modal-header"><div><h2>Your details.</h2><p>Personalizes available services and barber matching.</p></div><button class="close-button" data-close-modal type="button" aria-label="Close">×</button></div><div class="form-grid"><div class="field full"><label>Your name</label><input name="name" required value="${escapeHtml(state.customer.name)}" /></div><div class="field full"><label>Email</label><input name="email" type="email" required value="${escapeHtml(state.customer.email)}" /></div><div class="field full"><label>Mobile number</label><input name="phone" type="tel" value="${escapeHtml(state.customer.phone || "")}" /></div><div class="field"><label>Gender</label><select name="gender"><option value="" ${!state.customer.gender ? "selected" : ""}>Not selected</option><option value="female" ${state.customer.gender === "female" ? "selected" : ""}>Female</option><option value="male" ${state.customer.gender === "male" ? "selected" : ""}>Male</option><option value="nonbinary" ${state.customer.gender === "nonbinary" ? "selected" : ""}>Non-binary</option><option value="unspecified" ${state.customer.gender === "unspecified" ? "selected" : ""}>Prefer not to say</option></select></div><div class="field"><label>Preferred barber gender</label><select name="barberPreference"><option value="any" ${!state.customer.preferredBarberGender || state.customer.preferredBarberGender === "any" ? "selected" : ""}>Any gender</option><option value="female" ${state.customer.preferredBarberGender === "female" ? "selected" : ""}>Women barbers</option><option value="male" ${state.customer.preferredBarberGender === "male" ? "selected" : ""}>Men barbers</option><option value="nonbinary" ${state.customer.preferredBarberGender === "nonbinary" ? "selected" : ""}>Non-binary barbers</option></select></div><div class="field full"><label>Preferred city</label><select name="location">${["Delhi NCR", "Mumbai", "Bengaluru", "Chennai", "Hyderabad", "Pune"].map((c) => `<option ${state.customer.location === c ? "selected" : ""}>${c}</option>`).join("")}</select></div><div class="field full"><label>State / Union Territory</label><select name="state">${indiaRegions.map((r) => `<option value="${escapeHtml(r)}" ${state.customer.state === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></div></div><div class="modal-actions"><button class="button-secondary" data-close-modal type="button">Cancel</button><button class="button-primary" type="submit">Save details</button></div>`;
+    const initialState = indiaRegions.includes(state.customer.state) ? state.customer.state : "West Bengal";
+    const districtOpts = districtsForState(initialState)
+      .map((d) => `<option value="${escapeHtml(d)}" ${state.customer.location === d ? "selected" : ""}>${escapeHtml(d)}</option>`)
+      .join("");
+    profileForm.innerHTML = `<div class="modal-header"><div><h2>Your details.</h2><p>Personalizes available services and barber matching.</p></div><button class="close-button" data-close-modal type="button" aria-label="Close">×</button></div><div class="form-grid"><div class="field full"><label>Your name</label><input name="name" required value="${escapeHtml(state.customer.name)}" /></div><div class="field full"><label>Email</label><input name="email" type="email" required value="${escapeHtml(state.customer.email)}" /></div><div class="field full"><label>Mobile number</label><input name="phone" type="tel" value="${escapeHtml(state.customer.phone || "")}" /></div><div class="field"><label>Gender</label><select name="gender"><option value="" ${!state.customer.gender ? "selected" : ""}>Not selected</option><option value="female" ${state.customer.gender === "female" ? "selected" : ""}>Female</option><option value="male" ${state.customer.gender === "male" ? "selected" : ""}>Male</option><option value="nonbinary" ${state.customer.gender === "nonbinary" ? "selected" : ""}>Non-binary</option><option value="unspecified" ${state.customer.gender === "unspecified" ? "selected" : ""}>Prefer not to say</option></select></div><div class="field"><label>Preferred barber gender</label><select name="barberPreference"><option value="any" ${!state.customer.preferredBarberGender || state.customer.preferredBarberGender === "any" ? "selected" : ""}>Any gender</option><option value="female" ${state.customer.preferredBarberGender === "female" ? "selected" : ""}>Women barbers</option><option value="male" ${state.customer.preferredBarberGender === "male" ? "selected" : ""}>Men barbers</option><option value="nonbinary" ${state.customer.preferredBarberGender === "nonbinary" ? "selected" : ""}>Non-binary barbers</option></select></div><div class="field"><label>State / Union Territory</label><select name="state" id="profile-state-select">${indiaRegions.map((r) => `<option value="${escapeHtml(r)}" ${initialState === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></div><div class="field"><label>District</label><select name="location" id="profile-location-select">${districtOpts}</select></div></div><div class="modal-actions"><button class="button-secondary" data-close-modal type="button">Cancel</button><button class="button-primary" type="submit">Save details</button></div>`;
     modal.appendChild(profileForm);
     modal.hidden = false;
   }
@@ -4646,10 +4755,10 @@
 
   function syncAuthCopyForRole(role = loginRole) {
     const roleCopy = {
-      customer: ["Find your next great salon.", "Sign in or create a customer account to book salons across India."],
+      customer: ["Find your next great salon.", "Book nearby salons, share custom cut looks & track live chairs."],
       barber: ["Welcome back to the chair.", "Sign in with the employee ID or email assigned by your shop owner."],
       owner: ["Bring your shop to Fade Masters.", "Create an owner account or sign in to manage shops, orders & staff."],
-    }[role] || ["Find your next great salon.", "Sign in or create a customer account to book salons across India."];
+    }[role] || ["Find your next great salon.", "Book nearby salons, share custom cut looks & track live chairs."];
     const ownerCreating = authMode === "owner-signup" && role === "owner";
     const creating = authMode === "signup" || ownerCreating;
     if (role !== "customer") {
@@ -4680,7 +4789,8 @@
   function selectLoginRole(role) {
     loginRole = role;
     const customer = role === "customer";
-    document.getElementById("login-location-action").hidden = !customer;
+    const loginLocAction = document.getElementById("login-location-action");
+    if (loginLocAction) loginLocAction.hidden = !customer;
     if (!customer) {
       locationCoordinates = null;
       nearbyShopIds = null;
@@ -4747,20 +4857,28 @@
   function updateLoginLocationStatus(message, st) {
     const status = document.getElementById("login-location-status");
     const button = document.querySelector("[data-login-locate]");
-    status.textContent = message;
-    status.dataset.state = st;
-    button.disabled = st === "loading";
-    button.textContent = st === "loading" ? "Finding your location…" : "Find my location";
+    if (status) {
+      status.textContent = message;
+      status.dataset.state = st;
+    }
+    if (button) {
+      button.disabled = st === "loading";
+      button.textContent = st === "loading" ? "Finding your location…" : "Find my location";
+    }
   }
 
   function resetLoginLocationStatus() {
     const status = document.getElementById("login-location-status");
     const button = document.querySelector("[data-login-locate]");
-    status.textContent =
-      "Share your location to find nearby registered shops. Location is used for this search only.";
-    status.removeAttribute("data-state");
-    button.disabled = false;
-    button.textContent = "Find my location";
+    if (status) {
+      status.textContent =
+        "Share your location to find nearby registered shops. Location is used for this search only.";
+      status.removeAttribute("data-state");
+    }
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Find my location";
+    }
   }
 
   async function loadNearbyShops() {
@@ -5043,10 +5161,10 @@
     applyTheme(themeMode === "dark" ? "light" : "dark");
   });
   document.getElementById("back-to-browse-btn").addEventListener("click", closeAuthScreen);
-  document.getElementById("signin-cta-button").addEventListener("click", () => {
+  document.getElementById("signin-cta-button")?.addEventListener("click", () => {
     openAuthScreen("customer", "signin");
   });
-  document.getElementById("partner-login-button").addEventListener("click", () => {
+  document.getElementById("partner-login-button")?.addEventListener("click", () => {
     openAuthScreen("owner", "signin");
   });
   document.getElementById("mobile-account-btn").addEventListener("click", () => {
@@ -5371,12 +5489,23 @@
           ? "UPI / Online preview selected: complete payment via UPI QR or at studio desk (no live money charged in prototype)."
           : "Your booking generates a 4-digit check-in PIN for the barber. Pay at the salon.";
       renderCheckoutCart();
-    } else if (event.target.id === "signup-location") {
-      document.getElementById("signup-state").value = regionForCity(event.target.value);
+    } else if (event.target.id === "signup-state") {
+      populateDistrictSelect(event.target.value, document.getElementById("signup-location"));
+    } else if (event.target.id === "profile-state-select") {
+      populateDistrictSelect(event.target.value, document.getElementById("profile-location-select"));
     }
   });
 
   document.addEventListener("click", async (event) => {
+    const scopeBtn = event.target.closest("[data-search-scope]");
+    if (scopeBtn && (!currentUser || currentUser === "customer")) {
+      const inputEl = document.getElementById("shop-search");
+      if (inputEl) shopSearch = inputEl.value || "";
+      searchScope = scopeBtn.dataset.searchScope || "all";
+      render();
+      document.getElementById("shop-search")?.focus();
+      return;
+    }
     const roleMenu = document.getElementById("role-menu");
     if (roleMenu?.open && !event.target.closest("#role-menu")) roleMenu.open = false;
 
@@ -5813,7 +5942,7 @@
       selectedShopDetailId = selectedShopId;
       currentView = "shops";
       render();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo(0, 0);
       return;
     }
 
@@ -7370,27 +7499,33 @@
     const q = String(query || "").trim().toLowerCase();
     const items = [];
     if (!currentUser || currentUser === "customer") {
-      items.push({ kind: "View", title: "Explore Salons", sub: "Browse nearby shops, offers & map", action: "view:shops" });
-      items.push({ kind: "View", title: "Men's & Women's Facilities", sub: "Explore curated grooming & beauty suites with photos", action: "view:facilities" });
-      if (currentUser === "customer") {
-        items.push({ kind: "View", title: "My Bookings", sub: "Live tracker & check-in PINs", action: "view:customer" });
-        items.push({ kind: "Action", title: "Edit Customer Profile", sub: "Update gender, location & barber preference", action: "profile" });
+      if (cmdkScope === "all") {
+        items.push({ kind: "View", title: "Explore Salons", sub: "Browse nearby shops, offers & map", action: "view:shops" });
+        items.push({ kind: "View", title: "Men's & Women's Facilities", sub: "Explore curated grooming & beauty suites with photos", action: "view:facilities" });
+        if (currentUser === "customer") {
+          items.push({ kind: "View", title: "My Bookings", sub: "Live tracker & check-in PINs", action: "view:customer" });
+          items.push({ kind: "Action", title: "Edit Customer Profile", sub: "Update gender, location & barber preference", action: "profile" });
+        }
       }
-      for (const s of customerShopListings()) {
-        items.push({
-          kind: "Salon",
-          title: s.name,
-          sub: `${s.area}, ${s.city} · ★ ${s.rating || "New"}`,
-          action: `shop:${s.id}`,
-        });
+      if (cmdkScope === "all" || cmdkScope === "shop") {
+        for (const s of customerShopListings()) {
+          items.push({
+            kind: "Salon",
+            title: s.name,
+            sub: `${s.area}, ${s.city} · ★ ${s.rating || "New"}`,
+            action: `shop:${s.id}`,
+          });
+        }
       }
-      for (const svc of servicesForGender(services)) {
-        items.push({
-          kind: "Service",
-          title: svc.name,
-          sub: `${svc.category} · ${money(svc.price)} · ${svc.duration} min`,
-          action: `service:${svc.name}`,
-        });
+      if (cmdkScope === "all" || cmdkScope === "service") {
+        for (const svc of servicesForGender(services)) {
+          items.push({
+            kind: "Service",
+            title: svc.name,
+            sub: `${svc.category} · ${money(svc.price)} · ${svc.duration} min`,
+            action: `service:${svc.name}`,
+          });
+        }
       }
     } else {
       items.push({ kind: "View", title: "Dashboard", sub: "Active orders & schedule", action: "view:barber" });
@@ -7409,7 +7544,7 @@
             </button>`,
           )
           .join("")
-      : `<div class="empty-state" style="padding:18px">No matching salons or actions.</div>`;
+      : `<div class="empty-state" style="padding:18px">No matching ${cmdkScope === "shop" ? "shops" : cmdkScope === "service" ? "services" : "salons or actions"}.</div>`;
   }
 
   function runCmdkAction(act) {
@@ -7428,8 +7563,9 @@
       selectedShopDetailId = selectedShopId;
       currentView = "shops";
       render();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo(0, 0);
     } else if (act.startsWith("service:")) {
+      searchScope = "service";
       shopSearch = act.slice(8);
       selectedShopDetailId = null;
       currentView = "shops";
@@ -7449,6 +7585,22 @@
   cmdkInput.addEventListener("input", () => renderCmdk(cmdkInput.value));
   cmdkModal.addEventListener("click", (e) => {
     if (e.target === cmdkModal) closeCmdk();
+    const modeBtn = e.target.closest("[data-cmdk-mode]");
+    if (modeBtn) {
+      cmdkScope = modeBtn.dataset.cmdkMode || "all";
+      cmdkModal.querySelectorAll("[data-cmdk-mode]").forEach((btn) =>
+        btn.classList.toggle("active", btn.dataset.cmdkMode === cmdkScope),
+      );
+      cmdkInput.placeholder =
+        cmdkScope === "shop"
+          ? "Search salon or parlour name, city..."
+          : cmdkScope === "service"
+            ? "Search haircut, fade, beard, facial..."
+            : "Jump to a salon, service, or action…";
+      renderCmdk(cmdkInput.value);
+      cmdkInput.focus();
+      return;
+    }
     const item = e.target.closest("[data-cmdk-action]");
     if (item) runCmdkAction(item.dataset.cmdkAction);
   });
@@ -7480,6 +7632,12 @@
     }
   });
 
+  initLanguageSwitchers();
+  initLobbyShowcase();
+  initPremium3DDepth();
+  initGlobal3DClickEffects();
+  render();
+
   try {
     const bootParams = new URLSearchParams(window.location.search);
     const qrShopId = bootParams.get("arrivalShop");
@@ -7489,12 +7647,13 @@
     }
     const hadSavedLoc = loadSavedLocationPrefs();
     applyBootstrap(await apiRequest("/api/bootstrap"));
+    render();
     if (!currentUser || currentUser === "customer") {
       if (hadSavedLoc && locationCoordinates) {
         discoveryFilters.sort = "distance";
-        await Promise.all([loadNearbyShops().catch(() => {}), loadDirectoryListings()]);
+        Promise.all([loadNearbyShops().catch(() => {}), loadDirectoryListings()]).then(() => render());
       } else {
-        await loadDirectoryListings();
+        loadDirectoryListings().then(() => render());
       }
     }
   } catch (error) {
@@ -7547,7 +7706,7 @@
     const copyEl = document.getElementById("lobby-hero-copy");
     const priceEl = document.getElementById("lobby-hero-price");
     const subEl = document.getElementById("lobby-hero-sub");
-    if (!shell || !rail || !heroCard) return;
+    if (!shell || !heroCard) return;
 
     let activeIndex = 0;
     let swapTimer = 0;
@@ -7556,11 +7715,13 @@
       const idx = ((Number(nextIdx) || 0) % LOBBY_LOOKS.length + LOBBY_LOOKS.length) % LOBBY_LOOKS.length;
       const item = LOBBY_LOOKS[idx];
       activeIndex = idx;
-      rail.querySelectorAll(".look-rail-btn").forEach((btn) => {
-        const match = Number(btn.dataset.lobbyLook) === idx;
-        btn.classList.toggle("active", match);
-        btn.setAttribute("aria-selected", String(match));
-      });
+      if (rail) {
+        rail.querySelectorAll(".look-rail-btn").forEach((btn) => {
+          const match = Number(btn.dataset.lobbyLook) === idx;
+          btn.classList.toggle("active", match);
+          btn.setAttribute("aria-selected", String(match));
+        });
+      }
       if (swapTimer) window.clearTimeout(swapTimer);
       heroCard.classList.add("hero-swapping");
       if (heroCopy) heroCopy.classList.add("hero-swapping");
@@ -7576,11 +7737,13 @@
       }, 150);
     }
 
-    rail.addEventListener("click", (event) => {
-      const btn = event.target.closest(".look-rail-btn");
-      if (!btn) return;
-      selectLook(btn.dataset.lobbyLook);
-    });
+    if (rail) {
+      rail.addEventListener("click", (event) => {
+        const btn = event.target.closest(".look-rail-btn");
+        if (!btn) return;
+        selectLook(btn.dataset.lobbyLook);
+      });
+    }
 
     heroCard.addEventListener("click", () => {
       selectLook(activeIndex + 1);
@@ -7782,10 +7945,6 @@
     );
   }
 
-  initLanguageSwitchers();
-  initLobbyShowcase();
-  initPremium3DDepth();
-  initGlobal3DClickEffects();
   if (pendingArrivalScan) {
     if (currentUser === "customer") {
       await processPendingArrivalScan();
