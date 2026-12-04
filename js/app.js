@@ -244,9 +244,9 @@
   let activeSegment = "all";
   let themeMode = (() => {
     try {
-      return localStorage.getItem("fm_theme") === "dark" ? "dark" : "light";
+      return localStorage.getItem("fm_theme") === "light" ? "light" : "dark";
     } catch {
-      return "light";
+      return "dark";
     }
   })();
   let appointmentFilter = "all";
@@ -432,6 +432,12 @@
       setAuthMode(mode);
     }
     render();
+    const shell = document.getElementById("login-shell");
+    if (shell) {
+      shell.classList.remove("anim-play");
+      void shell.offsetWidth;
+      shell.classList.add("anim-play");
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (toastMessage) showToast(toastMessage);
   }
@@ -7282,7 +7288,7 @@
             email: order.customerEmail,
             contact: order.customerPhone,
           },
-          theme: { color: "#153d2c" },
+          theme: { color: "#cd5516" },
           handler: async (rzRes) => {
             try {
               const verified = await apiRequest("/api/payments/razorpay/verify", {
@@ -7495,7 +7501,291 @@
     backendReady = false;
     backendError = error.message || "Fade Masters server is unavailable.";
   }
+  function initLobbyShowcase() {
+    const LOBBY_LOOKS = [
+      {
+        badge: "✂ CUSTOM CUT",
+        spine: "FADE MASTERS",
+        heading: "Your city.<br />Your style.<br />Your salon.",
+        copy: "Discover independent salons and barber shops, build multi-service bookings with live slot checks, and track your visit in real time.",
+        price: "₹299 · 35 min",
+        sub: "Instant Quote Ready",
+      },
+      {
+        badge: "📸 PHOTO UPLOAD",
+        spine: "CUSTOM LOOK",
+        heading: "Upload cut.<br />Get price.<br />Skip guesses.",
+        copy: "Share a haircut or beard reference photo before booking so your barber locks in the exact style, time, and transparent ₹ quote.",
+        price: "₹349 · 40 min",
+        sub: "Photo-Matched Cut",
+      },
+      {
+        badge: "🔥 ROYAL BEARD",
+        spine: "RAZOR CRAFT",
+        heading: "Hot towel.<br />Razor edge.<br />Zero wait.",
+        copy: "Reserve sculpted beard fades, steam towel rituals, and precision line-ups with live chair availability across every pincode.",
+        price: "₹249 · 25 min",
+        sub: "Zero-Queue Chair",
+      },
+      {
+        badge: "👑 VIP CLUB",
+        spine: "EMBER PASS",
+        heading: "Priority slot.<br />25% off.<br />VIP glow.",
+        copy: "Unlock Monthly Obsidian Pass perks: guaranteed priority chairs, festive grooming bundles, and instant UPI or cash checkout.",
+        price: "₹499 / mo",
+        sub: "Member Priority Pass",
+      },
+    ];
+
+    const shell = document.getElementById("login-shell");
+    const rail = document.getElementById("lobby-look-rail");
+    const heroCard = document.getElementById("lobby-hero-card");
+    const heroCopy = document.querySelector(".showcase-copy");
+    const spineEl = document.getElementById("lobby-spine-word");
+    const badgeEl = document.getElementById("lobby-hero-badge");
+    const headingEl = document.getElementById("lobby-hero-heading");
+    const copyEl = document.getElementById("lobby-hero-copy");
+    const priceEl = document.getElementById("lobby-hero-price");
+    const subEl = document.getElementById("lobby-hero-sub");
+    if (!shell || !rail || !heroCard) return;
+
+    let activeIndex = 0;
+    let swapTimer = 0;
+
+    function selectLook(nextIdx) {
+      const idx = ((Number(nextIdx) || 0) % LOBBY_LOOKS.length + LOBBY_LOOKS.length) % LOBBY_LOOKS.length;
+      const item = LOBBY_LOOKS[idx];
+      activeIndex = idx;
+      rail.querySelectorAll(".look-rail-btn").forEach((btn) => {
+        const match = Number(btn.dataset.lobbyLook) === idx;
+        btn.classList.toggle("active", match);
+        btn.setAttribute("aria-selected", String(match));
+      });
+      if (swapTimer) window.clearTimeout(swapTimer);
+      heroCard.classList.add("hero-swapping");
+      if (heroCopy) heroCopy.classList.add("hero-swapping");
+      swapTimer = window.setTimeout(() => {
+        if (badgeEl) badgeEl.textContent = item.badge;
+        if (spineEl) spineEl.textContent = item.spine;
+        if (headingEl) headingEl.innerHTML = item.heading;
+        if (copyEl) copyEl.textContent = item.copy;
+        if (priceEl) priceEl.textContent = item.price;
+        if (subEl) subEl.textContent = item.sub;
+        heroCard.classList.remove("hero-swapping");
+        if (heroCopy) heroCopy.classList.remove("hero-swapping");
+      }, 150);
+    }
+
+    rail.addEventListener("click", (event) => {
+      const btn = event.target.closest(".look-rail-btn");
+      if (!btn) return;
+      selectLook(btn.dataset.lobbyLook);
+    });
+
+    heroCard.addEventListener("click", () => {
+      selectLook(activeIndex + 1);
+    });
+    heroCard.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectLook(activeIndex + 1);
+      }
+    });
+  }
+
+  function initPremium3DDepth() {
+    const finePointer = window.matchMedia
+      ? window.matchMedia("(hover: hover) and (pointer: fine)").matches
+      : false;
+    const motionQuery = window.matchMedia
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+    if (!finePointer || (motionQuery && motionQuery.matches)) return;
+
+    const CARD_SELECTOR = ".shop-card, .stat-card, .service-card, .membership-card, .staff-card, .showcase-feature";
+    let activeCard = null;
+    let rafId = 0;
+    let lastEvent = null;
+
+    function resetCard(card) {
+      if (!card) return;
+      card.style.removeProperty("--rx");
+      card.style.removeProperty("--ry");
+      card.style.removeProperty("--mx");
+      card.style.removeProperty("--my");
+      card.style.removeProperty("--glow-alpha");
+    }
+
+    function updateTiltFrame() {
+      rafId = 0;
+      const ev = lastEvent;
+      if (!ev) return;
+
+      const showcase = ev.target && ev.target.closest ? ev.target.closest(".login-showcase") : null;
+      const heroCard = document.getElementById("lobby-hero-card");
+      if (showcase && heroCard) {
+        const sr = showcase.getBoundingClientRect();
+        if (sr.width && sr.height) {
+          const sx = (ev.clientX - sr.left) / sr.width - 0.5;
+          const sy = (ev.clientY - sr.top) / sr.height - 0.5;
+          heroCard.style.setProperty("--rx", `${(-sy * 16 + 3).toFixed(2)}deg`);
+          heroCard.style.setProperty("--ry", `${(sx * 20 - 4).toFixed(2)}deg`);
+          heroCard.style.setProperty("--mx", `${((sx + 0.5) * 100).toFixed(1)}%`);
+          heroCard.style.setProperty("--my", `${((sy + 0.5) * 100).toFixed(1)}%`);
+        }
+      } else if (heroCard) {
+        heroCard.style.removeProperty("--rx");
+        heroCard.style.removeProperty("--ry");
+        heroCard.style.removeProperty("--mx");
+        heroCard.style.removeProperty("--my");
+      }
+
+      const card = ev.target && ev.target.closest ? ev.target.closest(CARD_SELECTOR) : null;
+      if (activeCard && activeCard !== card) {
+        resetCard(activeCard);
+      }
+      activeCard = card;
+      if (card) {
+        const rect = card.getBoundingClientRect();
+        if (rect.width && rect.height) {
+          const px = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+          const py = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+          const rx = (0.5 - py) * 9;
+          const ry = (px - 0.5) * 11;
+          card.style.setProperty("--rx", `${rx.toFixed(2)}deg`);
+          card.style.setProperty("--ry", `${ry.toFixed(2)}deg`);
+          card.style.setProperty("--mx", `${(px * 100).toFixed(1)}%`);
+          card.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
+          card.style.setProperty("--glow-alpha", "0.22");
+        }
+      }
+    }
+
+    document.addEventListener(
+      "pointermove",
+      (event) => {
+        if (motionQuery && motionQuery.matches) return;
+        lastEvent = event;
+        if (!rafId) rafId = window.requestAnimationFrame(updateTiltFrame);
+      },
+      { passive: true },
+    );
+
+    document.addEventListener(
+      "pointerleave",
+      () => {
+        if (activeCard) {
+          resetCard(activeCard);
+          activeCard = null;
+        }
+        const heroCard = document.getElementById("lobby-hero-card");
+        if (heroCard) resetCard(heroCard);
+      },
+      { passive: true },
+    );
+  }
+
+  function initGlobal3DClickEffects() {
+    const motionQuery = window.matchMedia
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+
+    document.addEventListener(
+      "click",
+      (event) => {
+        if (motionQuery && motionQuery.matches) return;
+        const btn = event.target && event.target.closest ? event.target.closest("button") : null;
+        if (!btn || btn.disabled) return;
+        if (typeof btn.animate !== "function") return;
+
+        const rect = btn.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+
+        const cx = event.clientX || rect.left + rect.width / 2;
+        const cy = event.clientY || rect.top + rect.height / 2;
+        const rx = ((cy - rect.top) / rect.height - 0.5) * -15;
+        const ry = ((cx - rect.left) / rect.width - 0.5) * 15;
+
+        btn.animate(
+          [
+            { transform: `perspective(420px) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg) translateZ(-10px) scale(0.95)` },
+            { transform: "perspective(420px) rotateX(0deg) rotateY(0deg) translateZ(6px) scale(1.025)" },
+            { transform: "none" },
+          ],
+          { duration: 290, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        );
+
+        const card = btn.closest(".panel, .shop-card, .stat-card, .service-card, .membership-card");
+        if (card && typeof card.animate === "function") {
+          card.animate(
+            [
+              { transform: "perspective(950px) translateZ(0px)" },
+              { transform: "perspective(950px) translateZ(10px) translateY(-3px)" },
+              { transform: "none" },
+            ],
+            { duration: 310, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+          );
+        }
+
+        const ring = document.createElement("span");
+        ring.className = "fx-ring-3d";
+        ring.style.left = `${cx}px`;
+        ring.style.top = `${cy}px`;
+        document.body.appendChild(ring);
+        const ringAnim = ring.animate(
+          [
+            { transform: "perspective(380px) rotateX(48deg) scale(0.42)", opacity: 0.96 },
+            { transform: "perspective(380px) rotateX(48deg) scale(3.25)", opacity: 0 },
+          ],
+          { duration: 420, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
+        );
+        ringAnim.onfinish = () => ring.remove();
+        window.setTimeout(() => ring.remove(), 500);
+
+        const outerRing = document.createElement("span");
+        outerRing.className = "fx-ring-3d-outer";
+        outerRing.style.left = `${cx}px`;
+        outerRing.style.top = `${cy}px`;
+        document.body.appendChild(outerRing);
+        const outerAnim = outerRing.animate(
+          [
+            { transform: "perspective(380px) rotateX(56deg) scale(0.7)", opacity: 0.72 },
+            { transform: "perspective(380px) rotateX(56deg) scale(4.4)", opacity: 0 },
+          ],
+          { duration: 540, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
+        );
+        outerAnim.onfinish = () => outerRing.remove();
+        window.setTimeout(() => outerRing.remove(), 620);
+
+        for (let i = 0; i < 6; i += 1) {
+          const spark = document.createElement("span");
+          spark.className = "fx-spark-3d";
+          spark.style.left = `${cx}px`;
+          spark.style.top = `${cy}px`;
+          document.body.appendChild(spark);
+          const angle = (Math.PI * 2 * i) / 6 + (Math.random() * 0.42 - 0.21);
+          const dist = 24 + Math.random() * 24;
+          const dx = Math.cos(angle) * dist;
+          const dy = Math.sin(angle) * dist;
+          const sparkAnim = spark.animate(
+            [
+              { transform: "translate(0, 0) scale(1.05)", opacity: 1 },
+              { transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.12)`, opacity: 0 },
+            ],
+            { duration: 400, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
+          );
+          sparkAnim.onfinish = () => spark.remove();
+          window.setTimeout(() => spark.remove(), 480);
+        }
+      },
+      { passive: true },
+    );
+  }
+
   initLanguageSwitchers();
+  initLobbyShowcase();
+  initPremium3DDepth();
+  initGlobal3DClickEffects();
   if (pendingArrivalScan) {
     if (currentUser === "customer") {
       await processPendingArrivalScan();
