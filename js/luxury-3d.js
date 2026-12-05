@@ -1,7 +1,7 @@
-/* Fade Masters — Luxury 3D Orchestrator (Queue #1–#85)
- * Clean modular UI layer with strict Profile Isolation (Men vs Women vs Owner/Barber),
- * deterministic SVG scissor/razor physics, pointer-anchored B+ zoom, living 3D widgets,
- * and zero form/table interference.
+/* Fade Masters — Luxury 3D Orchestrator
+ * Strict Profile Isolation (Men vs Women vs Owner/Barber),
+ * deterministic SVG scissor/razor physics, pointer-anchored B+ zoom,
+ * Slot Booking 3D Style & Comfort Blueprint, and zero form/table interference.
  */
 (() => {
   "use strict";
@@ -48,6 +48,9 @@
   function activeProfileMode(ctx = {}) {
     if (ctx.currentUser === "owner") return "owner";
     if (ctx.currentUser === "barber") return "barber";
+    const aud = String(ctx.shopAudience || "").toLowerCase();
+    if (aud === "female") return "female";
+    if (aud === "male") return "male";
     const seg = String(ctx.activeSegment || "all").toLowerCase();
     if (seg === "female") return "female";
     if (seg === "male") return "male";
@@ -264,7 +267,6 @@
       if (tile.classList.contains("cat-3d-enhanced")) enhancedVisible.push(tile);
     });
 
-    // Auto-play a staggered entrance showcase once per boot so users see living icons immediately
     if (!playedInitialCats && enhancedVisible.length && !prefersReducedMotion()) {
       playedInitialCats = true;
       enhancedVisible.slice(0, 5).forEach((tile, idx) => {
@@ -291,45 +293,7 @@
     }
   }
 
-  /* ==================== 5. EXPLORE VIEW: SONAR, ISOMETRIC SALON PINS & PERKS ==================== */
-  function attachBaSlider(wrap) {
-    if (!wrap || wrap.dataset.baReady) return;
-    const imgs = wrap.querySelectorAll("img");
-    const firstLayer = imgs[0] || wrap.querySelector(".ba-3d-before");
-    if (!firstLayer) return;
-    wrap.dataset.baReady = "1";
-    wrap.classList.add("ba-3d-frame");
-    if (imgs.length === 2) {
-      wrap.style.height = "190px";
-      imgs[0].style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;clip-path:inset(0 50% 0 0);z-index:2;";
-      imgs[1].style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;";
-    }
-    let div = wrap.querySelector(".ba-3d-div");
-    if (!div) {
-      div = document.createElement("div");
-      div.className = "ba-3d-div";
-      div.style.zIndex = "3";
-      div.innerHTML = `<div class="ba-3d-knob">↔</div>`;
-      wrap.appendChild(div);
-    }
-    let drag = false;
-    const move = (cx) => {
-      const r = wrap.getBoundingClientRect();
-      if (!r.width) return;
-      const pct = Math.max(8, Math.min(92, ((cx - r.left) / r.width) * 100));
-      firstLayer.style.clipPath = `inset(0 ${(100 - pct).toFixed(1)}% 0 0)`;
-      div.style.left = `${pct.toFixed(1)}%`;
-    };
-    wrap.addEventListener("pointerdown", (e) => {
-      drag = true;
-      try { wrap.setPointerCapture(e.pointerId); } catch {}
-      move(e.clientX);
-    });
-    wrap.addEventListener("pointermove", (e) => { if (drag) move(e.clientX); });
-    wrap.addEventListener("pointerup", () => { drag = false; });
-    wrap.addEventListener("pointercancel", () => { drag = false; });
-  }
-
+  /* ==================== 5. EXPLORE VIEW: LIVE RADIUS SONAR ONLY (NO MAIN-PAGE PREFS BOX) ==================== */
   function enhanceExplore(ctx) {
     const filterBar = document.querySelector(".filter-bar");
     if (filterBar && !document.getElementById("fm-sonar-badge")) {
@@ -339,144 +303,99 @@
       sonar.innerHTML = `<div class="fm-sonar-stage" title="Live 3D Radius Sonar"><span class="fm-sonar-beam"></span><div class="fm-sonar-ripple"></div><strong style="font-size:10px;z-index:2;text-shadow:0 1px 4px rgba(0,0,0,0.45)">${ctx.maxDistanceKm || 25}km</strong></div>`;
       filterBar.insertBefore(sonar, filterBar.firstChild);
     }
-
-    const summary = document.querySelector(".discovery-summary");
-    if (summary && !document.getElementById("fm-explore-lux-bar")) {
-      const regCards = Array.from(document.querySelectorAll(".unified-results-list .shop-card"));
-      const isoPinsHtml = regCards.length
-        ? `<div class="iso-board">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-              <strong style="font-size:12px">Isometric Live Studio Pins · ${regCards.length} Registered Nearby</strong>
-              <span style="font-size:11px;color:var(--muted)">Tap any elevated pin to jump to salon card</span>
-            </div>
-            <div class="iso-pin-grid">
-              ${regCards
-                .slice(0, 6)
-                .map((card, i) => {
-                  const name = esc(card.querySelector("h3")?.textContent?.trim() || `Studio ${i + 1}`);
-                  const badge = esc(card.querySelector(".shop-open-badge")?.textContent?.trim() || "Open");
-                  return `<button type="button" class="iso-pin" data-iso-idx="${i}"><span class="fm-live-hb-dot" style="margin-right:0"></span><span>${name}</span><small style="opacity:0.72">· ${badge}</small></button>`;
-                })
-                .join("")}
-            </div>
-          </div>`
-        : "";
-
-      const box = document.createElement("section");
-      box.id = "fm-explore-lux-bar";
-      box.className = "lux-module-box";
-      box.innerHTML = `
-        <div class="lux-module-head">
-          <div><div class="eyebrow">Live Discovery Suite</div><h3>Instant Studio Perks &amp; Comfort Preferences</h3></div>
-          <span class="lux-tag"><span class="fm-live-hb-dot"></span>Active Studios Nearby</span>
-        </div>
-        <div class="lux-pill-row" id="fm-amenity-pills">
-          <button type="button" class="lux-3d-btn ${selectedPrefs.get("Amenity") ? "on" : ""}" data-pref-k="Amenity" data-pref-v="Fast Wi-Fi">📶 Fast Wi-Fi</button>
-          <button type="button" class="lux-3d-btn ${selectedPrefs.get("Mood") ? "on" : ""}" data-pref-k="Mood" data-pref-v="Quiet Chair Mode">🤫 Quiet Chair</button>
-          <button type="button" class="lux-3d-btn ${selectedPrefs.get("Budget") ? "on" : ""}" data-pref-k="Budget" data-pref-v="₹50 Token Hold Only">🪙 Token Hold</button>
-          <button type="button" class="lux-3d-btn" id="fm-welcome-scratch">✨ Reveal First-Visit Pass</button>
-        </div>
-        ${isoPinsHtml}
-      `;
-      summary.parentNode.insertBefore(box, summary.nextSibling);
-      box.addEventListener("click", (e) => {
-        const pin = e.target.closest(".iso-pin[data-iso-idx]");
-        if (pin) {
-          const target = document.querySelectorAll(".unified-results-list .shop-card")[Number(pin.dataset.isoIdx)];
-          target?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-          return;
-        }
-        const b = e.target.closest(".lux-3d-btn");
-        if (!b) return;
-        if (b.id === "fm-welcome-scratch") {
-          b.classList.toggle("on");
-          b.textContent = b.classList.contains("on") ? "🎉 Code: WELCOME100 (₹100 Off)" : "✨ Reveal First-Visit Pass";
-          return;
-        }
-        const on = b.classList.toggle("on");
-        if (on) selectedPrefs.set(b.dataset.prefK, b.dataset.prefV);
-        else selectedPrefs.delete(b.dataset.prefK);
-      });
-    }
   }
 
-  /* ==================== 6. SHOP DETAIL 3D SUITE (STRICT MEN vs WOMEN ISOLATION) ==================== */
-  function enhanceShopDetail(profile) {
+  /* ==================== 6. SHOP DETAIL: CHAIR STATION PODIUMS ONLY (PREFERENCES MOVED TO SLOT BOOKING) ==================== */
+  function enhanceShopDetail() {
     const hero = document.querySelector(".shop-detail-hero");
     if (!hero) return;
-
-    // Queue #9: Barber Chair Station Podiums
     document.querySelectorAll(".staff-card, .barber-row").forEach((card) => {
       card.classList.add("chair-podium-3d");
     });
+  }
 
-    if (document.getElementById("fm-detail-customizer")) return;
-
-    // Queue #7: Upgrade Before/After portfolio frames when photos exist
-    const portfolioFrames = document.querySelectorAll(".portfolio-card .portfolio-photos");
-    let hasLiveSlider = false;
-    portfolioFrames.forEach((wrap) => {
-      if (wrap.querySelectorAll("img").length === 2) {
-        attachBaSlider(wrap);
-        hasLiveSlider = true;
-      }
+  /* ==================== 7. SLOT BOOKING MODAL: STYLE, GUARD DIAL & COMFORT BLUEPRINT ==================== */
+  function filteredPreferenceEntries(mode) {
+    return Array.from(selectedPrefs.entries()).filter(([k]) => {
+      if (mode === "female" && (k.startsWith("Men:") || k === "Guard")) return false;
+      if (mode === "male" && (k.startsWith("Women:") || k === "Shade" || k === "Suite")) return false;
+      return true;
     });
+  }
 
-    const cols = document.querySelector("#app-content > .columns");
-    if (!cols) return;
+  function syncPrefsToCheckoutNote(ctx = {}) {
+    const noteEl = document.getElementById("booking-note");
+    if (!noteEl) return;
+    const mode = ctx && Object.keys(ctx).length ? activeProfileMode(ctx) : lastRenderedProfile;
+    const entries = filteredPreferenceEntries(mode);
+    const summary = entries.map(([, v]) => v).join(", ");
+    const current = String(noteEl.value || "");
+    const stripped = current
+      .replace(/\s*\|\s*Preferences:[\s\S]*$/i, "")
+      .replace(/^Preferences:[\s\S]*$/i, "")
+      .trim();
+    if (!summary) {
+      noteEl.value = stripped;
+      return;
+    }
+    noteEl.value = stripped ? `${stripped} | Preferences: ${summary}` : `Preferences: ${summary}`;
+  }
 
-    const showWomen = profile === "female" || profile === "all";
-    const showMen = profile === "male" || profile === "all";
+  function renderSlotBookingBlueprint(ctx = {}) {
+    const form = document.getElementById("booking-form");
+    const grid = form?.querySelector(".form-grid");
+    const noteWrap = document.getElementById("booking-note")?.closest(".field");
+    if (!form || !grid || !noteWrap) return;
+
+    const existing = document.getElementById("fm-booking-customizer");
+    if (existing) existing.remove();
+
+    const mode = activeProfileMode(ctx);
+    lastRenderedProfile = mode;
+    const showWomen = mode === "female" || mode === "all";
+    const showMen = mode === "male" || mode === "all";
     const curGuard = GUARD_STEPS[activeGuardIdx] || GUARD_STEPS[1];
+    const activeCount = filteredPreferenceEntries(mode).length;
 
-    const fallbackSliderHtml = !hasLiveSlider
-      ? `<div style="margin-top:4px">
-          <strong style="font-size:12px;display:block;margin-bottom:8px">Interactive Before / After Studio Preview · Drag Slider ↔</strong>
-          <div class="ba-3d-frame" id="fm-preview-ba-slider">
-            <div class="ba-3d-layer ba-3d-after">${profile === "female" ? "After · Gloss Blowout & Soft Layers ✨" : "After · Precision Skin Drop Fade ✨"}</div>
-            <div class="ba-3d-layer ba-3d-before">${profile === "female" ? "Before · Grown-Out Texture" : "Before · Classic Unshaped Length"}</div>
-          </div>
-        </div>`
-      : "";
+    const details = document.createElement("details");
+    details.id = "fm-booking-customizer";
+    details.className = "field full lux-booking-blueprint";
+    if (activeCount > 0) details.open = true;
 
-    const section = document.createElement("section");
-    section.id = "fm-detail-customizer";
-    section.className = "lux-module-box";
-    section.innerHTML = `
-      <div class="lux-module-head">
+    details.innerHTML = `
+      <summary class="lux-bp-summary">
         <div>
-          <div class="eyebrow">3D Style Blueprint · Saved Automatically to Your Booking Note</div>
-          <h3>${profile === "female" ? "Women's Beauty, Bridal & Hair Preferences" : profile === "male" ? "Men's Grooming, Fade & Beard Blueprint" : "Unisex Studio & Grooming Preferences"}</h3>
+          <span class="lux-bp-eyebrow">Slot Style &amp; Comfort Preferences</span>
+          <strong>${mode === "female" ? "Women's Styling, Shades & Comfort Options" : mode === "male" ? "Men's Rotary Guard Dial, Fade & Comfort Options" : "Hair, Rotary Guard, Shade & Comfort Options"}</strong>
         </div>
-        <span class="lux-tag" id="fm-pref-summary-tag">${selectedPrefs.size ? `${selectedPrefs.size} Selected` : "Tap Options Below"}</span>
-      </div>
-      <div style="display:grid;gap:14px">
-        ${fallbackSliderHtml}
+        <span class="lux-tag" id="fm-pref-summary-tag">${activeCount ? `${activeCount} Selected` : "Optional · Tap"}</span>
+      </summary>
+      <div class="lux-bp-body">
         <div>
-          <strong style="font-size:12px;display:block;margin-bottom:8px">Universal Care &amp; Session Comfort</strong>
+          <strong class="lux-bp-sub">Universal Care &amp; Session Comfort</strong>
           <div class="lux-pill-row">
             ${["Straight Hair", "Wavy Hair", "Curly / Coily", "Rose + Vit-C Serum", "Charcoal Detox", "Quiet Chair (No Small Talk)", "Free Hygiene + Reschedule ✓"]
-              .map((v) => `<button type="button" class="lux-3d-btn ${selectedPrefs.get("Universal:" + v) ? "on" : ""}" data-group="Universal:${v}" data-val="${v}">${v}</button>`)
+              .map((v) => `<button type="button" class="lux-3d-btn ${selectedPrefs.get("Universal:" + v) ? "on" : ""}" data-group="Universal:${esc(v)}" data-val="${esc(v)}">${esc(v)}</button>`)
               .join("")}
           </div>
         </div>
         ${
           showWomen
             ? `<div data-profile-block="women">
-                <strong style="font-size:12px;display:block;margin-bottom:8px;color:var(--accent,#fa9753)">Women's Wing · Nail Lacquer Turntable, Blowout, Mehndi &amp; Privacy Suite</strong>
-                <div class="lux-curtain-booth" id="fm-curtain-booth">
-                  <span style="font-size:12.5px;font-weight:800">☀ Sunlit Styling Chairs (Or Close Curtains for Private VIP Suite)</span>
+                <strong class="lux-bp-sub" style="color:var(--accent,#fa9753)">Women's Wing · Nail Lacquer Turntable, Blowout &amp; Privacy Suite</strong>
+                <div class="lux-curtain-booth ${selectedPrefs.has("Suite") ? "private" : ""}" id="fm-curtain-booth">
+                  <span style="font-size:12px;font-weight:800">☀ Sunlit Styling Chairs (Or Close Curtains for Private VIP Suite)</span>
                   <div class="lux-curtain left"></div><div class="lux-curtain right"></div>
                 </div>
                 <div class="polish-turntable" id="fm-polish-turntable" role="group" aria-label="Nail shade turntable">
                   ${POLISH_SHADES.map(
-                    (s) => `<button type="button" class="polish-swatch ${selectedPrefs.get("Shade") === s.name ? "on" : ""}" data-shade="${s.name}"><span class="polish-cap-dot" style="background:${s.color}"></span><span>${s.name}</span></button>`,
+                    (s) => `<button type="button" class="polish-swatch ${selectedPrefs.get("Shade")?.startsWith(s.name) ? "on" : ""}" data-shade="${esc(s.name)}"><span class="polish-cap-dot" style="background:${s.color}"></span><span>${esc(s.name)}</span></button>`,
                   ).join("")}
                 </div>
                 <div class="lux-pill-row">
-                  <button type="button" class="lux-3d-btn" id="fm-curtain-toggle">🔒 Toggle Private VIP / Hijab Suite</button>
+                  <button type="button" class="lux-3d-btn ${selectedPrefs.has("Suite") ? "on" : ""}" id="fm-curtain-toggle">🔒 Toggle Private VIP / Hijab Suite</button>
                   ${["Almond Nail Shape", "Warm Silk Blowout", "Half-Arm Bridal Mehndi", "HD Satin Finish", "Classic Nivi Saree Pin", "Aloe Ice Eyebrow Soother"]
-                    .map((v) => `<button type="button" class="lux-3d-btn ${selectedPrefs.get("Women:" + v) ? "on" : ""}" data-group="Women:${v}" data-val="${v}">${v}</button>`)
+                    .map((v) => `<button type="button" class="lux-3d-btn ${selectedPrefs.get("Women:" + v) ? "on" : ""}" data-group="Women:${esc(v)}" data-val="${esc(v)}">${esc(v)}</button>`)
                     .join("")}
                 </div>
               </div>`
@@ -485,24 +404,24 @@
         ${
           showMen
             ? `<div data-profile-block="men">
-                <strong style="font-size:12px;display:block;margin-bottom:8px;color:var(--accent,#fa9753)">Men's Wing · Rotary Guard Depth Dial, Fade Curve &amp; Shave Steam</strong>
+                <strong class="lux-bp-sub" style="color:var(--accent,#fa9753)">Men's Wing · Rotary Guard Depth Dial, Fade Curve &amp; Shave Steam</strong>
                 <div class="guard-dial-panel">
                   <div class="guard-dial-knob" id="fm-guard-dial" style="transform:rotate(${curGuard.deg}deg)" aria-hidden="true">
                     <span class="guard-dial-pointer"></span>
                     <span class="guard-dial-hub" id="fm-guard-hub">${curGuard.label.split(" ")[0]}</span>
                   </div>
-                  <div style="flex:1;min-width:190px">
+                  <div style="flex:1;min-width:170px">
                     <div style="font-size:12px;font-weight:700;margin-bottom:6px">Rotary Guard Stepper: <span id="fm-guard-readout">${curGuard.label} (${curGuard.mm})</span></div>
                     <div class="lux-pill-row">
                       ${GUARD_STEPS.map(
-                        (g, idx) => `<button type="button" class="lux-3d-btn ${idx === activeGuardIdx ? "on" : ""}" data-guard-idx="${idx}">${g.label} (${g.mm})</button>`,
+                        (g, idx) => `<button type="button" class="lux-3d-btn ${selectedPrefs.has("Guard") && idx === activeGuardIdx ? "on" : ""}" data-guard-idx="${idx}">${g.label} (${g.mm})</button>`,
                       ).join("")}
                     </div>
                   </div>
                 </div>
                 <div class="lux-pill-row">
                   ${["Mid Drop Fade", "Razor Sharp Cheekline", "Warm Eucalyptus Towel", "Sensitive Shave Foil", "Medium Champi Massage", "Cedarwood Beard Balm", "+₹49 Discreet Ear/Brow Tidy"]
-                    .map((v) => `<button type="button" class="lux-3d-btn ${selectedPrefs.get("Men:" + v) ? "on" : ""}" data-group="Men:${v}" data-val="${v}">${v}</button>`)
+                    .map((v) => `<button type="button" class="lux-3d-btn ${selectedPrefs.get("Men:" + v) ? "on" : ""}" data-group="Men:${esc(v)}" data-val="${esc(v)}">${esc(v)}</button>`)
                     .join("")}
                 </div>
               </div>`
@@ -510,50 +429,57 @@
         }
       </div>
     `;
-    cols.parentNode.insertBefore(section, cols);
 
-    const previewSlider = document.getElementById("fm-preview-ba-slider");
-    if (previewSlider) attachBaSlider(previewSlider);
+    grid.insertBefore(details, noteWrap);
 
-    const syncTag = () => {
+    const refreshSummaryAndNote = () => {
+      const count = filteredPreferenceEntries(mode).length;
       const tag = document.getElementById("fm-pref-summary-tag");
-      if (tag) tag.textContent = selectedPrefs.size ? `${selectedPrefs.size} Selected` : "Tap Options Below";
+      if (tag) tag.textContent = count ? `${count} Selected` : "Optional · Tap";
+      syncPrefsToCheckoutNote(ctx);
     };
 
-    section.addEventListener("click", (e) => {
+    details.addEventListener("click", (e) => {
       if (e.target.id === "fm-curtain-toggle") {
         const booth = document.getElementById("fm-curtain-booth");
         const priv = booth?.classList.toggle("private");
         e.target.classList.toggle("on", Boolean(priv));
         if (priv) selectedPrefs.set("Suite", "Private VIP / Hijab-Friendly Suite");
         else selectedPrefs.delete("Suite");
-        syncTag();
+        refreshSummaryAndNote();
         return;
       }
       const shadeBtn = e.target.closest(".polish-swatch[data-shade]");
       if (shadeBtn) {
-        section.querySelectorAll(".polish-swatch").forEach((s) => {
+        details.querySelectorAll(".polish-swatch").forEach((s) => {
           if (s !== shadeBtn) s.classList.remove("on");
         });
         const on = shadeBtn.classList.toggle("on");
         if (on) selectedPrefs.set("Shade", `${shadeBtn.dataset.shade} Gloss Shade`);
         else selectedPrefs.delete("Shade");
-        syncTag();
+        refreshSummaryAndNote();
         return;
       }
       const guardBtn = e.target.closest("[data-guard-idx]");
       if (guardBtn) {
-        activeGuardIdx = Number(guardBtn.dataset.guardIdx) || 0;
-        const g = GUARD_STEPS[activeGuardIdx];
-        section.querySelectorAll("[data-guard-idx]").forEach((b, i) => b.classList.toggle("on", i === activeGuardIdx));
-        const dial = document.getElementById("fm-guard-dial");
-        const hub = document.getElementById("fm-guard-hub");
-        const readout = document.getElementById("fm-guard-readout");
-        if (dial) dial.style.transform = `rotate(${g.deg}deg)`;
-        if (hub) hub.textContent = g.label.split(" ")[0];
-        if (readout) readout.textContent = `${g.label} (${g.mm})`;
-        selectedPrefs.set("Guard", `${g.label} (${g.mm})`);
-        syncTag();
+        const idx = Number(guardBtn.dataset.guardIdx) || 0;
+        const alreadyActive = selectedPrefs.has("Guard") && activeGuardIdx === idx;
+        if (alreadyActive) {
+          selectedPrefs.delete("Guard");
+          details.querySelectorAll("[data-guard-idx]").forEach((b) => b.classList.remove("on"));
+        } else {
+          activeGuardIdx = idx;
+          const g = GUARD_STEPS[activeGuardIdx];
+          details.querySelectorAll("[data-guard-idx]").forEach((b, i) => b.classList.toggle("on", i === activeGuardIdx));
+          const dial = document.getElementById("fm-guard-dial");
+          const hub = document.getElementById("fm-guard-hub");
+          const readout = document.getElementById("fm-guard-readout");
+          if (dial) dial.style.transform = `rotate(${g.deg}deg)`;
+          if (hub) hub.textContent = g.label.split(" ")[0];
+          if (readout) readout.textContent = `${g.label} (${g.mm})`;
+          selectedPrefs.set("Guard", `${g.label} (${g.mm})`);
+        }
+        refreshSummaryAndNote();
         return;
       }
       const btn = e.target.closest(".lux-3d-btn[data-group]");
@@ -562,11 +488,11 @@
       const on = btn.classList.toggle("on");
       if (on) selectedPrefs.set(g, btn.dataset.val);
       else selectedPrefs.delete(g);
-      syncTag();
+      refreshSummaryAndNote();
     });
   }
 
-  /* ==================== 7. CUSTOMER BOOKINGS: FLIP PIN PASS + PARALLAX COPPER VIP STAMP CARD ==================== */
+  /* ==================== 8. CUSTOMER BOOKINGS: FLIP PIN PASS + VIP STAMP CARD + 3D REFERRAL ENVELOPE ==================== */
   function enhanceCustomerView() {
     const nv = document.querySelector(".next-visit");
     if (nv && nv.dataset.flipReady !== "1") {
@@ -597,7 +523,6 @@
       });
     }
 
-    // Queue #11: Upgrade .loyalty-card into 3D Copper VIP Stamp Card with 5 coin wells
     const lc = document.querySelector(".loyalty-card");
     if (lc && lc.dataset.stampReady !== "1") {
       lc.dataset.stampReady = "1";
@@ -629,7 +554,6 @@
       }
     }
 
-    // Queue #31: 3D Pull-Out Referral Invite Gift Pass (angled pocket + sliding copper pass)
     const refBox = document.querySelector(".referral-box");
     if (refBox && refBox.dataset.ref3dReady !== "1") {
       const codeEl = refBox.querySelector("code");
@@ -672,7 +596,7 @@
     }
   }
 
-  /* ==================== 8. OWNER & BARBER OPS WIDGETS (#43, #69–#73, #82, #85) ==================== */
+  /* ==================== 9. OWNER & BARBER OPS WIDGETS ==================== */
   function enhanceManagerOps(mode) {
     const statsEl = document.querySelector("#app-content > .stats");
     if (!statsEl || document.getElementById("fm-manager-ops")) return;
@@ -726,24 +650,6 @@
     });
   }
 
-  /* ==================== 9. CHECKOUT SAFE ENHANCERS (SYNC SELECTED PREFS TO BOOKING NOTE) ==================== */
-  let lastRenderedProfile = "all";
-  function syncPrefsToCheckoutNote(ctx = {}) {
-    const noteEl = document.getElementById("booking-note");
-    if (!noteEl || selectedPrefs.size === 0) return;
-    const mode = ctx && Object.keys(ctx).length ? activeProfileMode(ctx) : lastRenderedProfile;
-    const entries = Array.from(selectedPrefs.entries()).filter(([k]) => {
-      if (mode === "female" && (k.startsWith("Men:") || k === "Guard")) return false;
-      if (mode === "male" && (k.startsWith("Women:") || k === "Shade" || k === "Suite")) return false;
-      return true;
-    });
-    if (!entries.length) return;
-    const summary = entries.map(([, v]) => v).join(", ");
-    if (!noteEl.value.includes(summary)) {
-      noteEl.value = noteEl.value ? `${noteEl.value.trim()} | Preferences: ${summary}` : `Preferences: ${summary}`;
-    }
-  }
-
   function enforceProfileFilters(profile) {
     document.querySelectorAll('.filter-chip[data-filter-chip="bridal"]').forEach((el) => {
       el.hidden = profile === "male";
@@ -763,6 +669,8 @@
     });
   }
 
+  let lastRenderedProfile = "all";
+
   window.FadeLuxury3D = {
     init() {
       initPointerSpotlight();
@@ -776,10 +684,10 @@
         enhanceCategoryRail(profile);
       }
       if (ctx.view === "shops" || !ctx.currentUser) {
-        enhanceExplore(ctx, profile);
+        enhanceExplore(ctx);
       }
       if (ctx.view === "shop-detail") {
-        enhanceShopDetail(profile);
+        enhanceShopDetail();
       }
       if (ctx.view === "customer") {
         enhanceCustomerView();
@@ -788,8 +696,9 @@
         enhanceManagerOps(ctx.view);
       }
     },
-    onCheckoutOpen() {
-      syncPrefsToCheckoutNote();
+    onCheckoutOpen(ctx = {}) {
+      renderSlotBookingBlueprint(ctx);
+      syncPrefsToCheckoutNote(ctx);
       syncFloatingCartDock();
     },
     onCartSync() {

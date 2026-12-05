@@ -628,6 +628,8 @@
   }
 
   function disconnectEvents() {
+    clearTimeout(sseRefreshTimer);
+    sseRefreshTimer = 0;
     if (eventSource) {
       eventSource.close();
       eventSource = null;
@@ -1721,7 +1723,7 @@
           <div class="section-heading">
             <div><h2>Your appointments</h2><p>Live progress stepper, in-app QR arrival &amp; check-in PINs.</p></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-              <button class="button-primary" type="button" data-open-qr-scanner="" style="min-height:34px;padding:0 12px;font-size:11px">📷 Scan Shop QR</button>
+              <button class="button-primary" type="button" data-open-qr-scanner="" style="min-height:38px;padding:0 13px;font-size:12px">📷 Scan Shop QR</button>
               <button class="section-link" type="button" data-view="shops">Explore salons →</button>
             </div>
           </div>
@@ -2193,7 +2195,7 @@
     content.innerHTML = `
       <section class="market-hero">
         <div class="market-hero-media" aria-hidden="true">
-          <img src="/assets/images/salon-lounge-cover.jpg" alt="" />
+          <img src="/assets/images/salon-lounge-cover.jpg" alt="" fetchpriority="high" decoding="async" />
         </div>
         <div class="market-hero-copy">
           <div class="eyebrow">Men's &amp; Women's Salon Directory</div>
@@ -2675,7 +2677,7 @@
     content.innerHTML = `
       <section class="market-hero">
         <div class="market-hero-media" aria-hidden="true">
-          <img src="/assets/images/salon-lounge-cover.jpg" alt="" />
+          <img src="/assets/images/salon-lounge-cover.jpg" alt="" fetchpriority="high" decoding="async" />
         </div>
         <div class="market-hero-copy">
           <div class="eyebrow">${escapeHtml(tr("hero.eyebrow", "India's Grooming & Salon Marketplace"))}</div>
@@ -4252,7 +4254,12 @@
     modal.hidden = false;
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
-    window.FadeLuxury3D?.onCheckoutOpen?.();
+    window.FadeLuxury3D?.onCheckoutOpen?.({
+      currentUser,
+      customerGender: state.customer?.gender,
+      activeSegment,
+      shopAudience: shopFor(initialShopId)?.audience || "",
+    });
   }
 
   function refreshBookingServiceLabels(shop, chosenBarberId) {
@@ -5454,6 +5461,9 @@
   });
 
   document.getElementById("logout-button").addEventListener("click", async () => {
+    stopQrScanner();
+    stopKioskPolling();
+    disconnectEvents();
     try {
       await apiRequest("/api/auth/logout", { method: "POST", body: {} });
       applyBootstrap(await apiRequest("/api/bootstrap"));
@@ -7777,25 +7787,6 @@
     syncLuxury3D();
   }
 
-  function syncLuxury3D(viewOverride = "") {
-    const resolvedView =
-      viewOverride ||
-      (isOwner()
-        ? "owner"
-        : currentUser === "barber"
-          ? "barber"
-          : selectedShopDetailId
-            ? "shop-detail"
-            : currentView);
-    window.FadeLuxury3D?.onRender?.({
-      view: resolvedView,
-      currentUser,
-      customerGender: state.customer?.gender,
-      activeSegment,
-      maxDistanceKm: discoveryFilters.maxDistanceKm,
-    });
-  }
-
   function closeCmdk() {
     cmdkModal.hidden = true;
     updateCartBar();
@@ -7803,24 +7794,11 @@
     syncLuxury3D();
   }
 
-  function syncLuxury3D(viewOverride = "") {
-    const resolvedView =
-      viewOverride ||
-      (isOwner()
-        ? "owner"
-        : currentUser === "barber"
-          ? "barber"
-          : selectedShopDetailId
-            ? "shop-detail"
-            : currentView);
-    window.FadeLuxury3D?.onRender?.({
-      view: resolvedView,
-      currentUser,
-      customerGender: state.customer?.gender,
-      activeSegment,
-      maxDistanceKm: discoveryFilters.maxDistanceKm,
-    });
-  }
+  window.addEventListener("pagehide", () => {
+    stopQrScanner();
+    stopKioskPolling();
+    disconnectEvents();
+  });
 
   function renderCmdk(query) {
     const q = String(query || "").trim().toLowerCase();

@@ -1988,12 +1988,22 @@ function isDemoSeedAllowed() {
   return process.env.NODE_ENV !== "production" || process.env.ALLOW_DEMO_SEED === "1";
 }
 
+function boundedMapSet(bucket, key, value, maxSize) {
+  if (!bucket.has(key)) {
+    while (bucket.size >= maxSize) {
+      const oldestKey = bucket.keys().next().value;
+      if (oldestKey === undefined) break;
+      bucket.delete(oldestKey);
+    }
+  }
+  bucket.set(key, value);
+}
+
 function enforceRateLimit(bucket, key, maxHits, windowMs, message) {
   const now = Date.now();
   const record = bucket.get(key);
   if (!record || now - record.startedAt >= windowMs) {
-    if (bucket.size > 5000) bucket.clear();
-    bucket.set(key, { startedAt: now, count: 1 });
+    boundedMapSet(bucket, key, { startedAt: now, count: 1 }, 5000);
     return;
   }
   if (record.count >= maxHits) {
@@ -2023,8 +2033,7 @@ function recordAuthFailure(key) {
   const now = Date.now();
   const record = authFailures.get(key);
   if (!record || now - record.startedAt >= 15 * 60 * 1000) {
-    if (authFailures.size > 5000) authFailures.clear();
-    authFailures.set(key, { startedAt: now, count: 1 });
+    boundedMapSet(authFailures, key, { startedAt: now, count: 1 }, 5000);
   } else {
     record.count += 1;
   }
@@ -4874,8 +4883,7 @@ async function fetchGooglePlacesAround(lat, lng, radiusKm = 15, locCtx = {}) {
     }
   }
   if (out.length > 0) {
-    if (geoCache.size > 1000) geoCache.clear();
-    geoCache.set(cacheKey, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: out });
+    boundedMapSet(geoCache, cacheKey, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: out }, 1000);
   }
   return out;
 }
@@ -5097,8 +5105,7 @@ async function reverseGeocodeCoords(lat, lng) {
       postOffices,
       source,
     };
-    if (geoCache.size > 1000) geoCache.clear();
-    geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result });
+    boundedMapSet(geoCache, key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result }, 1000);
     return result;
   }
 
@@ -5187,7 +5194,7 @@ async function lookupIndiaLocation(queryText) {
       postOffices,
       source: firstPo ? "india_post" : nomData ? "nominatim" : "curated_directory",
     };
-    geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result });
+    boundedMapSet(geoCache, key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result }, 1000);
     return result;
   }
 
@@ -5212,7 +5219,7 @@ async function lookupIndiaLocation(queryText) {
         postOffices: [],
         source: "nominatim",
       };
-      geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result });
+      boundedMapSet(geoCache, key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: result }, 1000);
       return result;
     }
   } catch {}
@@ -5505,8 +5512,7 @@ async function fetchOsmDirectoryAround(lat, lng, radiusKm = 25, locCtx = {}) {
   listings.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
   const out = { ok: listings.length > 0, listings: listings.slice(0, 40) };
   if (listings.length > 0) {
-    if (geoCache.size > 1000) geoCache.clear();
-    geoCache.set(key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: out });
+    boundedMapSet(geoCache, key, { expiresAt: Date.now() + DIRECTORY_CACHE_TTL_MS, value: out }, 1000);
   }
   return out;
 }

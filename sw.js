@@ -1,4 +1,4 @@
-const CACHE_NAME = "fade-masters-shell-v53";
+const CACHE_NAME = "fade-masters-shell-v57";
 const SHELL_URLS = ["/", "/index.html", "/css/style.css", "/css/luxury-3d.css", "/js/i18n.js", "/js/luxury-3d.js", "/js/app.js", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -33,6 +33,10 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match("/index.html"))),
+      .catch(() =>
+        caches
+          .match(req, { ignoreSearch: true })
+          .then((cached) => cached || caches.match("/index.html", { ignoreSearch: true })),
+      ),
   );
 });

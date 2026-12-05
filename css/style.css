@@ -6870,11 +6870,33 @@ html[data-theme="dark"] .service-match-pill {
   .directory-row .button-secondary,
   .welcome > .button-primary,
   .section-link,
-  .maps-link {
-    min-height: 40px;
+  .maps-link,
+  .shop-actions .button-primary,
+  .shop-actions .button-secondary,
+  .service-card .button-primary,
+  .service-card .button-secondary,
+  .service-card .button-quiet,
+  .membership-card .button-primary,
+  [data-open-qr-scanner],
+  .shortcut-pill,
+  .filter-chip {
+    min-height: 38px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+  .fav-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .search-mode-pill {
+    min-height: 36px;
+    padding: 4px 10px;
+  }
+  .sidebar .brand {
+    min-height: 38px;
   }
   .welcome-actions,
   .welcome .button-group {
