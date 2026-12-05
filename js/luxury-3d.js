@@ -1,6 +1,7 @@
 /* Fade Masters — Luxury 3D Orchestrator (Queue #1–#85)
  * Clean modular UI layer with strict Profile Isolation (Men vs Women vs Owner/Barber),
- * deterministic SVG scissor/razor physics, pointer-anchored B+ zoom, and zero form/table interference.
+ * deterministic SVG scissor/razor physics, pointer-anchored B+ zoom, living 3D widgets,
+ * and zero form/table interference.
  */
 (() => {
   "use strict";
@@ -12,26 +13,56 @@
   let doorClosed = false;
   let breakActive = false;
   let stockFull = false;
+  let playedInitialCats = false;
+
+  const GUARD_STEPS = [
+    { label: "#0.5 Skin", mm: "1.5mm", deg: -64 },
+    { label: "#1 Shadow", mm: "3mm", deg: -32 },
+    { label: "#2 Classic", mm: "6mm", deg: 0 },
+    { label: "#3 Crop", mm: "9mm", deg: 34 },
+    { label: "#4 Trim", mm: "12mm", deg: 68 },
+  ];
+  let activeGuardIdx = 1;
+
+  const POLISH_SHADES = [
+    { name: "Rose Quartz", color: "#e58fa6" },
+    { name: "Molten Copper", color: "#cd5516" },
+    { name: "Burgundy Velvet", color: "#6d142c" },
+    { name: "Champagne Gold", color: "#e8c668" },
+  ];
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function prefersReducedMotion() {
+    return Boolean(
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    );
+  }
 
   function activeProfileMode(ctx = {}) {
     if (ctx.currentUser === "owner") return "owner";
     if (ctx.currentUser === "barber") return "barber";
+    const seg = String(ctx.activeSegment || "all").toLowerCase();
+    if (seg === "female") return "female";
+    if (seg === "male") return "male";
     if (ctx.currentUser === "customer") {
       const g = String(ctx.customerGender || "").toLowerCase();
       if (g === "female") return "female";
       if (g === "male") return "male";
     }
-    const seg = String(ctx.activeSegment || "all").toLowerCase();
-    if (seg === "female") return "female";
-    if (seg === "male") return "male";
     return "all";
   }
 
   /* ==================== 1. POINTER-ANCHORED PHOTO ZOOM (CONCEPT B+) ==================== */
   function initPointerSpotlight() {
     const fine = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!fine || reduce) return;
+    if (!fine || prefersReducedMotion()) return;
 
     document.addEventListener(
       "pointermove",
@@ -136,6 +167,17 @@
     beardRaf = requestAnimationFrame(tick);
   }
 
+  function triggerCategoryTileAnimation(tile) {
+    if (!tile || prefersReducedMotion()) return;
+    const lower = String(tile.dataset.discoveryCat || "").toLowerCase();
+    tile.classList.remove("is-playing");
+    void tile.offsetWidth;
+    tile.classList.add("is-playing");
+    setTimeout(() => tile.classList.remove("is-playing"), 1150);
+    if (lower === "hair") runHairSnip(tile);
+    if (lower === "beard") runBeardShave(tile);
+  }
+
   function svgForCategory(cat) {
     const c = String(cat || "").toLowerCase();
     if (c === "all") {
@@ -192,10 +234,10 @@
   function enhanceCategoryRail(profile) {
     const rail = document.querySelector(".cat-story-rail");
     if (!rail) return;
+    const enhancedVisible = [];
     rail.querySelectorAll(".cat-story").forEach((tile) => {
       const cat = tile.dataset.discoveryCat || "";
       const lower = cat.toLowerCase();
-      // Strict Profile Isolation on category tiles
       if (profile === "female" && lower === "beard") {
         tile.hidden = true;
         return;
@@ -216,18 +258,21 @@
         ico.className = "cat-3d-ico";
         ico.innerHTML = svg;
         tile.insertBefore(ico, spanLabel || tile.firstChild);
-
-        const trigger = () => {
-          tile.classList.remove("is-playing");
-          void tile.offsetWidth;
-          tile.classList.add("is-playing");
-          setTimeout(() => tile.classList.remove("is-playing"), 1150);
-          if (lower === "hair") runHairSnip(tile);
-          if (lower === "beard") runBeardShave(tile);
-        };
-        tile.addEventListener("pointerenter", trigger);
+        tile.addEventListener("pointerenter", () => triggerCategoryTileAnimation(tile));
+        tile.addEventListener("click", () => triggerCategoryTileAnimation(tile));
       }
+      if (tile.classList.contains("cat-3d-enhanced")) enhancedVisible.push(tile);
     });
+
+    // Auto-play a staggered entrance showcase once per boot so users see living icons immediately
+    if (!playedInitialCats && enhancedVisible.length && !prefersReducedMotion()) {
+      playedInitialCats = true;
+      enhancedVisible.slice(0, 5).forEach((tile, idx) => {
+        setTimeout(() => {
+          if (document.body.contains(tile) && !tile.hidden) triggerCategoryTileAnimation(tile);
+        }, 260 + idx * 240);
+      });
+    }
   }
 
   /* ==================== 4. FLOATING 3D CART CAPSULE DOCK (QUEUE #8) ==================== */
@@ -246,20 +291,77 @@
     }
   }
 
-  /* ==================== 5. EXPLORE VIEW DISCOVERY ENHANCEMENTS ==================== */
-  function enhanceExplore(ctx, profile) {
+  /* ==================== 5. EXPLORE VIEW: SONAR, ISOMETRIC SALON PINS & PERKS ==================== */
+  function attachBaSlider(wrap) {
+    if (!wrap || wrap.dataset.baReady) return;
+    const imgs = wrap.querySelectorAll("img");
+    const firstLayer = imgs[0] || wrap.querySelector(".ba-3d-before");
+    if (!firstLayer) return;
+    wrap.dataset.baReady = "1";
+    wrap.classList.add("ba-3d-frame");
+    if (imgs.length === 2) {
+      wrap.style.height = "190px";
+      imgs[0].style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;clip-path:inset(0 50% 0 0);z-index:2;";
+      imgs[1].style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;";
+    }
+    let div = wrap.querySelector(".ba-3d-div");
+    if (!div) {
+      div = document.createElement("div");
+      div.className = "ba-3d-div";
+      div.style.zIndex = "3";
+      div.innerHTML = `<div class="ba-3d-knob">↔</div>`;
+      wrap.appendChild(div);
+    }
+    let drag = false;
+    const move = (cx) => {
+      const r = wrap.getBoundingClientRect();
+      if (!r.width) return;
+      const pct = Math.max(8, Math.min(92, ((cx - r.left) / r.width) * 100));
+      firstLayer.style.clipPath = `inset(0 ${(100 - pct).toFixed(1)}% 0 0)`;
+      div.style.left = `${pct.toFixed(1)}%`;
+    };
+    wrap.addEventListener("pointerdown", (e) => {
+      drag = true;
+      try { wrap.setPointerCapture(e.pointerId); } catch {}
+      move(e.clientX);
+    });
+    wrap.addEventListener("pointermove", (e) => { if (drag) move(e.clientX); });
+    wrap.addEventListener("pointerup", () => { drag = false; });
+    wrap.addEventListener("pointercancel", () => { drag = false; });
+  }
+
+  function enhanceExplore(ctx) {
     const filterBar = document.querySelector(".filter-bar");
     if (filterBar && !document.getElementById("fm-sonar-badge")) {
       const sonar = document.createElement("div");
       sonar.id = "fm-sonar-badge";
       sonar.style.cssText = "display:flex;align-items:center;gap:10px";
-      sonar.innerHTML = `<div class="fm-sonar-stage" title="Live 3D Radius Sonar"><span class="fm-sonar-beam"></span><div class="fm-sonar-ripple"></div><strong style="font-size:10px;z-index:2;color:#fff2e6 !important;text-shadow:0 1px 4px #000">${ctx.maxDistanceKm || 25}km</strong></div>`;
+      sonar.innerHTML = `<div class="fm-sonar-stage" title="Live 3D Radius Sonar"><span class="fm-sonar-beam"></span><div class="fm-sonar-ripple"></div><strong style="font-size:10px;z-index:2;text-shadow:0 1px 4px rgba(0,0,0,0.45)">${ctx.maxDistanceKm || 25}km</strong></div>`;
       filterBar.insertBefore(sonar, filterBar.firstChild);
     }
 
-    // Queue #36 Happy Hour Slab + #42 Amenity Pills + #59 Welcome Scratch + #83 Live Activity
     const summary = document.querySelector(".discovery-summary");
     if (summary && !document.getElementById("fm-explore-lux-bar")) {
+      const regCards = Array.from(document.querySelectorAll(".unified-results-list .shop-card"));
+      const isoPinsHtml = regCards.length
+        ? `<div class="iso-board">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong style="font-size:12px">Isometric Live Studio Pins · ${regCards.length} Registered Nearby</strong>
+              <span style="font-size:11px;color:var(--muted)">Tap any elevated pin to jump to salon card</span>
+            </div>
+            <div class="iso-pin-grid">
+              ${regCards
+                .slice(0, 6)
+                .map((card, i) => {
+                  const name = esc(card.querySelector("h3")?.textContent?.trim() || `Studio ${i + 1}`);
+                  const badge = esc(card.querySelector(".shop-open-badge")?.textContent?.trim() || "Open");
+                  return `<button type="button" class="iso-pin" data-iso-idx="${i}"><span class="fm-live-hb-dot" style="margin-right:0"></span><span>${name}</span><small style="opacity:0.72">· ${badge}</small></button>`;
+                })
+                .join("")}
+            </div>
+          </div>`
+        : "";
+
       const box = document.createElement("section");
       box.id = "fm-explore-lux-bar";
       box.className = "lux-module-box";
@@ -269,14 +371,21 @@
           <span class="lux-tag"><span class="fm-live-hb-dot"></span>Active Studios Nearby</span>
         </div>
         <div class="lux-pill-row" id="fm-amenity-pills">
-          <button type="button" class="lux-3d-btn" data-pref-k="Amenity" data-pref-v="Fast Wi-Fi">📶 Fast Wi-Fi</button>
-          <button type="button" class="lux-3d-btn" data-pref-k="Mood" data-pref-v="Quiet Chair Mode">🤫 Quiet Chair</button>
-          <button type="button" class="lux-3d-btn" data-pref-k="Budget" data-pref-v="₹50 Token Hold Only">🪙 Token Hold</button>
+          <button type="button" class="lux-3d-btn ${selectedPrefs.get("Amenity") ? "on" : ""}" data-pref-k="Amenity" data-pref-v="Fast Wi-Fi">📶 Fast Wi-Fi</button>
+          <button type="button" class="lux-3d-btn ${selectedPrefs.get("Mood") ? "on" : ""}" data-pref-k="Mood" data-pref-v="Quiet Chair Mode">🤫 Quiet Chair</button>
+          <button type="button" class="lux-3d-btn ${selectedPrefs.get("Budget") ? "on" : ""}" data-pref-k="Budget" data-pref-v="₹50 Token Hold Only">🪙 Token Hold</button>
           <button type="button" class="lux-3d-btn" id="fm-welcome-scratch">✨ Reveal First-Visit Pass</button>
         </div>
+        ${isoPinsHtml}
       `;
       summary.parentNode.insertBefore(box, summary.nextSibling);
       box.addEventListener("click", (e) => {
+        const pin = e.target.closest(".iso-pin[data-iso-idx]");
+        if (pin) {
+          const target = document.querySelectorAll(".unified-results-list .shop-card")[Number(pin.dataset.isoIdx)];
+          target?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+          return;
+        }
         const b = e.target.closest(".lux-3d-btn");
         if (!b) return;
         if (b.id === "fm-welcome-scratch") {
@@ -294,41 +403,41 @@
   /* ==================== 6. SHOP DETAIL 3D SUITE (STRICT MEN vs WOMEN ISOLATION) ==================== */
   function enhanceShopDetail(profile) {
     const hero = document.querySelector(".shop-detail-hero");
-    if (!hero || document.getElementById("fm-detail-customizer")) return;
+    if (!hero) return;
 
-    // Upgrade Before/After portfolio frame with interactive 3D Pull Slider (#7) when portfolio photos exist
-    document.querySelectorAll(".portfolio-card .portfolio-photos").forEach((wrap) => {
-      const imgs = wrap.querySelectorAll("img");
-      if (imgs.length === 2 && !wrap.dataset.baReady) {
-        wrap.dataset.baReady = "1";
-        wrap.classList.add("ba-3d-frame");
-        wrap.style.height = "190px";
-        imgs[0].style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;clip-path:inset(0 50% 0 0);z-index:2;";
-        imgs[1].style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;";
-        const div = document.createElement("div");
-        div.className = "ba-3d-div";
-        div.style.zIndex = "3";
-        div.innerHTML = `<div class="ba-3d-knob">↔</div>`;
-        wrap.appendChild(div);
-        let drag = false;
-        const move = (cx) => {
-          const r = wrap.getBoundingClientRect();
-          const pct = Math.max(8, Math.min(92, ((cx - r.left) / r.width) * 100));
-          imgs[0].style.clipPath = `inset(0 ${(100 - pct).toFixed(1)}% 0 0)`;
-          div.style.left = `${pct.toFixed(1)}%`;
-        };
-        wrap.addEventListener("pointerdown", (e) => { drag = true; wrap.setPointerCapture(e.pointerId); move(e.clientX); });
-        wrap.addEventListener("pointermove", (e) => { if (drag) move(e.clientX); });
-        wrap.addEventListener("pointerup", () => { drag = false; });
+    // Queue #9: Barber Chair Station Podiums
+    document.querySelectorAll(".staff-card, .barber-row").forEach((card) => {
+      card.classList.add("chair-podium-3d");
+    });
+
+    if (document.getElementById("fm-detail-customizer")) return;
+
+    // Queue #7: Upgrade Before/After portfolio frames when photos exist
+    const portfolioFrames = document.querySelectorAll(".portfolio-card .portfolio-photos");
+    let hasLiveSlider = false;
+    portfolioFrames.forEach((wrap) => {
+      if (wrap.querySelectorAll("img").length === 2) {
+        attachBaSlider(wrap);
+        hasLiveSlider = true;
       }
     });
 
-    // Inject Unisex + Strictly Profile-Isolated Studio Preferences right above .columns
     const cols = document.querySelector("#app-content > .columns");
     if (!cols) return;
 
     const showWomen = profile === "female" || profile === "all";
     const showMen = profile === "male" || profile === "all";
+    const curGuard = GUARD_STEPS[activeGuardIdx] || GUARD_STEPS[1];
+
+    const fallbackSliderHtml = !hasLiveSlider
+      ? `<div style="margin-top:4px">
+          <strong style="font-size:12px;display:block;margin-bottom:8px">Interactive Before / After Studio Preview · Drag Slider ↔</strong>
+          <div class="ba-3d-frame" id="fm-preview-ba-slider">
+            <div class="ba-3d-layer ba-3d-after">${profile === "female" ? "After · Gloss Blowout & Soft Layers ✨" : "After · Precision Skin Drop Fade ✨"}</div>
+            <div class="ba-3d-layer ba-3d-before">${profile === "female" ? "Before · Grown-Out Texture" : "Before · Classic Unshaped Length"}</div>
+          </div>
+        </div>`
+      : "";
 
     const section = document.createElement("section");
     section.id = "fm-detail-customizer";
@@ -342,6 +451,7 @@
         <span class="lux-tag" id="fm-pref-summary-tag">${selectedPrefs.size ? `${selectedPrefs.size} Selected` : "Tap Options Below"}</span>
       </div>
       <div style="display:grid;gap:14px">
+        ${fallbackSliderHtml}
         <div>
           <strong style="font-size:12px;display:block;margin-bottom:8px">Universal Care &amp; Session Comfort</strong>
           <div class="lux-pill-row">
@@ -353,14 +463,19 @@
         ${
           showWomen
             ? `<div data-profile-block="women">
-                <strong style="font-size:12px;display:block;margin-bottom:8px;color:var(--accent,#fa9753)">Women's Wing · Nail Polish, Blowout, Mehndi, Drape &amp; Privacy Suite</strong>
+                <strong style="font-size:12px;display:block;margin-bottom:8px;color:var(--accent,#fa9753)">Women's Wing · Nail Lacquer Turntable, Blowout, Mehndi &amp; Privacy Suite</strong>
                 <div class="lux-curtain-booth" id="fm-curtain-booth">
                   <span style="font-size:12.5px;font-weight:800">☀ Sunlit Styling Chairs (Or Close Curtains for Private VIP Suite)</span>
                   <div class="lux-curtain left"></div><div class="lux-curtain right"></div>
                 </div>
+                <div class="polish-turntable" id="fm-polish-turntable" role="group" aria-label="Nail shade turntable">
+                  ${POLISH_SHADES.map(
+                    (s) => `<button type="button" class="polish-swatch ${selectedPrefs.get("Shade") === s.name ? "on" : ""}" data-shade="${s.name}"><span class="polish-cap-dot" style="background:${s.color}"></span><span>${s.name}</span></button>`,
+                  ).join("")}
+                </div>
                 <div class="lux-pill-row">
                   <button type="button" class="lux-3d-btn" id="fm-curtain-toggle">🔒 Toggle Private VIP / Hijab Suite</button>
-                  ${["Rose Quartz Gel Nails", "Almond Nail Shape", "Warm Silk Blowout", "Half-Arm Bridal Mehndi", "HD Satin Finish", "Classic Nivi Saree Pin", "Aloe Ice Eyebrow Soother"]
+                  ${["Almond Nail Shape", "Warm Silk Blowout", "Half-Arm Bridal Mehndi", "HD Satin Finish", "Classic Nivi Saree Pin", "Aloe Ice Eyebrow Soother"]
                     .map((v) => `<button type="button" class="lux-3d-btn ${selectedPrefs.get("Women:" + v) ? "on" : ""}" data-group="Women:${v}" data-val="${v}">${v}</button>`)
                     .join("")}
                 </div>
@@ -370,9 +485,23 @@
         ${
           showMen
             ? `<div data-profile-block="men">
-                <strong style="font-size:12px;display:block;margin-bottom:8px;color:var(--accent,#fa9753)">Men's Wing · Guard Depth, Fade Curve, Shave Steam &amp; Micro Tidy</strong>
+                <strong style="font-size:12px;display:block;margin-bottom:8px;color:var(--accent,#fa9753)">Men's Wing · Rotary Guard Depth Dial, Fade Curve &amp; Shave Steam</strong>
+                <div class="guard-dial-panel">
+                  <div class="guard-dial-knob" id="fm-guard-dial" style="transform:rotate(${curGuard.deg}deg)" aria-hidden="true">
+                    <span class="guard-dial-pointer"></span>
+                    <span class="guard-dial-hub" id="fm-guard-hub">${curGuard.label.split(" ")[0]}</span>
+                  </div>
+                  <div style="flex:1;min-width:190px">
+                    <div style="font-size:12px;font-weight:700;margin-bottom:6px">Rotary Guard Stepper: <span id="fm-guard-readout">${curGuard.label} (${curGuard.mm})</span></div>
+                    <div class="lux-pill-row">
+                      ${GUARD_STEPS.map(
+                        (g, idx) => `<button type="button" class="lux-3d-btn ${idx === activeGuardIdx ? "on" : ""}" data-guard-idx="${idx}">${g.label} (${g.mm})</button>`,
+                      ).join("")}
+                    </div>
+                  </div>
+                </div>
                 <div class="lux-pill-row">
-                  ${["Guard #0.5 Skin (1.5mm)", "Guard #1 Shadow (3mm)", "Mid Drop Fade", "Razor Sharp Cheekline", "Warm Eucalyptus Towel", "Sensitive Shave Foil", "Medium Champi Massage", "Cedarwood Beard Balm", "+₹49 Discreet Ear/Brow Tidy"]
+                  ${["Mid Drop Fade", "Razor Sharp Cheekline", "Warm Eucalyptus Towel", "Sensitive Shave Foil", "Medium Champi Massage", "Cedarwood Beard Balm", "+₹49 Discreet Ear/Brow Tidy"]
                     .map((v) => `<button type="button" class="lux-3d-btn ${selectedPrefs.get("Men:" + v) ? "on" : ""}" data-group="Men:${v}" data-val="${v}">${v}</button>`)
                     .join("")}
                 </div>
@@ -383,14 +512,48 @@
     `;
     cols.parentNode.insertBefore(section, cols);
 
+    const previewSlider = document.getElementById("fm-preview-ba-slider");
+    if (previewSlider) attachBaSlider(previewSlider);
+
+    const syncTag = () => {
+      const tag = document.getElementById("fm-pref-summary-tag");
+      if (tag) tag.textContent = selectedPrefs.size ? `${selectedPrefs.size} Selected` : "Tap Options Below";
+    };
+
     section.addEventListener("click", (e) => {
       if (e.target.id === "fm-curtain-toggle") {
         const booth = document.getElementById("fm-curtain-booth");
-        const priv = booth.classList.toggle("private");
-        e.target.classList.toggle("on", priv);
+        const priv = booth?.classList.toggle("private");
+        e.target.classList.toggle("on", Boolean(priv));
         if (priv) selectedPrefs.set("Suite", "Private VIP / Hijab-Friendly Suite");
         else selectedPrefs.delete("Suite");
-        document.getElementById("fm-pref-summary-tag").textContent = `${selectedPrefs.size} Selected`;
+        syncTag();
+        return;
+      }
+      const shadeBtn = e.target.closest(".polish-swatch[data-shade]");
+      if (shadeBtn) {
+        section.querySelectorAll(".polish-swatch").forEach((s) => {
+          if (s !== shadeBtn) s.classList.remove("on");
+        });
+        const on = shadeBtn.classList.toggle("on");
+        if (on) selectedPrefs.set("Shade", `${shadeBtn.dataset.shade} Gloss Shade`);
+        else selectedPrefs.delete("Shade");
+        syncTag();
+        return;
+      }
+      const guardBtn = e.target.closest("[data-guard-idx]");
+      if (guardBtn) {
+        activeGuardIdx = Number(guardBtn.dataset.guardIdx) || 0;
+        const g = GUARD_STEPS[activeGuardIdx];
+        section.querySelectorAll("[data-guard-idx]").forEach((b, i) => b.classList.toggle("on", i === activeGuardIdx));
+        const dial = document.getElementById("fm-guard-dial");
+        const hub = document.getElementById("fm-guard-hub");
+        const readout = document.getElementById("fm-guard-readout");
+        if (dial) dial.style.transform = `rotate(${g.deg}deg)`;
+        if (hub) hub.textContent = g.label.split(" ")[0];
+        if (readout) readout.textContent = `${g.label} (${g.mm})`;
+        selectedPrefs.set("Guard", `${g.label} (${g.mm})`);
+        syncTag();
         return;
       }
       const btn = e.target.closest(".lux-3d-btn[data-group]");
@@ -399,39 +562,72 @@
       const on = btn.classList.toggle("on");
       if (on) selectedPrefs.set(g, btn.dataset.val);
       else selectedPrefs.delete(g);
-      document.getElementById("fm-pref-summary-tag").textContent = selectedPrefs.size ? `${selectedPrefs.size} Selected` : "Tap Options Below";
+      syncTag();
     });
   }
 
-  /* ==================== 7. CUSTOMER BOOKINGS: FLIP CHECK-IN PIN PASS (QUEUE #5, #14, #74) ==================== */
+  /* ==================== 7. CUSTOMER BOOKINGS: FLIP PIN PASS + PARALLAX COPPER VIP STAMP CARD ==================== */
   function enhanceCustomerView() {
     const nv = document.querySelector(".next-visit");
-    if (!nv || nv.dataset.flipReady === "1") return;
-    nv.dataset.flipReady = "1";
-    nv.classList.add("flip-3d-pass");
-    const origHtml = nv.innerHTML;
-    const pinMatch = origHtml.match(/<strong>(\d{4})<\/strong>/);
-    const pinCode = pinMatch ? pinMatch[1] : "LIVE";
-    nv.innerHTML = `
-      <div class="nv-flipper">
-        <div class="nv-side nv-front">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-            <span class="nv-countdown-pill"><span class="bell-swing-ico">🔔</span> Live Check-In Pass</span>
-            <span style="font-size:11px;opacity:0.75">Click to flip PIN ↻</span>
+    if (nv && nv.dataset.flipReady !== "1") {
+      nv.dataset.flipReady = "1";
+      nv.classList.add("flip-3d-pass");
+      const origHtml = nv.innerHTML;
+      const pinMatch = origHtml.match(/<strong>(\d{4})<\/strong>/);
+      const pinCode = pinMatch ? pinMatch[1] : "PIN PASS";
+      nv.innerHTML = `
+        <div class="nv-flipper">
+          <div class="nv-side nv-front">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">
+              <span class="nv-countdown-pill"><span class="fm-timer-ring"></span><span class="bell-swing-ico">🔔</span> Live Check-In Pass</span>
+              <span style="font-size:11px;opacity:0.78">Tap card to flip ↻</span>
+            </div>
+            ${origHtml}
           </div>
-          ${origHtml}
+          <div class="nv-side nv-back">
+            <span style="font-size:10px;font-weight:800;letter-spacing:0.14em;background:#140c08;color:#fa9753;padding:4px 10px;border-radius:999px">SALON CHECK-IN PIN</span>
+            <div class="mono-pin-digits">${pinCode}</div>
+            <span style="font-size:12px;font-weight:700">Show at reception · Tap card to flip back</span>
+          </div>
         </div>
-        <div class="nv-side nv-back">
-          <span style="font-size:10px;font-weight:800;letter-spacing:0.14em;background:#140c08;color:#fa9753;padding:4px 10px;border-radius:999px">SALON CHECK-IN PIN</span>
-          <div class="mono-pin-digits">${pinCode}</div>
-          <span style="font-size:12px;font-weight:700">Show at reception · Click card to flip back</span>
-        </div>
-      </div>
-    `;
-    nv.addEventListener("click", (e) => {
-      if (e.target.closest("button, a")) return;
-      nv.querySelector(".nv-flipper")?.classList.toggle("flipped");
-    });
+      `;
+      nv.addEventListener("click", (e) => {
+        if (e.target.closest("button, a")) return;
+        nv.querySelector(".nv-flipper")?.classList.toggle("flipped");
+      });
+    }
+
+    // Queue #11: Upgrade .loyalty-card into 3D Copper VIP Stamp Card with 5 coin wells
+    const lc = document.querySelector(".loyalty-card");
+    if (lc && lc.dataset.stampReady !== "1") {
+      lc.dataset.stampReady = "1";
+      lc.classList.add("vip-stamp-card");
+      const copy = lc.querySelector(".loyalty-copy");
+      const ptsMatch = (copy?.textContent || "").match(/(\d+)\s*pts/i);
+      const pts = ptsMatch ? Number(ptsMatch[1]) : 0;
+      const filled = Math.min(5, Math.floor(pts / 20));
+      if (copy && !lc.querySelector(".stamp-row")) {
+        const stamps = Array.from({ length: 5 }, (_, i) =>
+          `<span class="stamp-well ${i < filled ? "filled" : ""}" title="${i < filled ? "Verified visit stamp earned" : "Complete QR-verified visit (+20 pts)"}">${i < filled ? "★" : i + 1}</span>`,
+        ).join("");
+        const row = document.createElement("div");
+        row.className = "stamp-row";
+        row.innerHTML = `${stamps}<span style="font-size:11px;font-weight:700;opacity:0.86">${filled}/5 stamps (${pts}/100 pts)</span>`;
+        copy.appendChild(row);
+      }
+      if (!prefersReducedMotion() && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
+        lc.addEventListener("pointermove", (ev) => {
+          const r = lc.getBoundingClientRect();
+          if (!r.width || !r.height) return;
+          const rx = (((ev.clientY - r.top) / r.height) - 0.5) * -6;
+          const ry = (((ev.clientX - r.left) / r.width) - 0.5) * 6;
+          lc.style.transform = `perspective(700px) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
+        });
+        lc.addEventListener("pointerleave", () => {
+          lc.style.transform = "";
+        });
+      }
+    }
   }
 
   /* ==================== 8. OWNER & BARBER OPS WIDGETS (#43, #69–#73, #82, #85) ==================== */
@@ -489,10 +685,18 @@
   }
 
   /* ==================== 9. CHECKOUT SAFE ENHANCERS (SYNC SELECTED PREFS TO BOOKING NOTE) ==================== */
-  function syncPrefsToCheckoutNote() {
+  let lastRenderedProfile = "all";
+  function syncPrefsToCheckoutNote(ctx = {}) {
     const noteEl = document.getElementById("booking-note");
     if (!noteEl || selectedPrefs.size === 0) return;
-    const summary = Array.from(selectedPrefs.values()).join(", ");
+    const mode = ctx && Object.keys(ctx).length ? activeProfileMode(ctx) : lastRenderedProfile;
+    const entries = Array.from(selectedPrefs.entries()).filter(([k]) => {
+      if (mode === "female" && (k.startsWith("Men:") || k === "Guard")) return false;
+      if (mode === "male" && (k.startsWith("Women:") || k === "Shade" || k === "Suite")) return false;
+      return true;
+    });
+    if (!entries.length) return;
+    const summary = entries.map(([, v]) => v).join(", ");
     if (!noteEl.value.includes(summary)) {
       noteEl.value = noteEl.value ? `${noteEl.value.trim()} | Preferences: ${summary}` : `Preferences: ${summary}`;
     }
@@ -523,10 +727,13 @@
     },
     onRender(ctx = {}) {
       const profile = activeProfileMode(ctx);
+      lastRenderedProfile = profile;
       syncFloatingCartDock();
       enforceProfileFilters(profile);
-      if (ctx.view === "shops" || !ctx.currentUser) {
+      if (ctx.view === "shops" || ctx.view === "services" || !ctx.currentUser) {
         enhanceCategoryRail(profile);
+      }
+      if (ctx.view === "shops" || !ctx.currentUser) {
         enhanceExplore(ctx, profile);
       }
       if (ctx.view === "shop-detail") {
@@ -539,7 +746,7 @@
         enhanceManagerOps(ctx.view);
       }
     },
-    onCheckoutOpen(ctx = {}) {
+    onCheckoutOpen() {
       syncPrefsToCheckoutNote();
       syncFloatingCartDock();
     },

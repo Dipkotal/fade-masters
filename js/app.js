@@ -1079,6 +1079,7 @@
       bookingCart.serviceIds.length > 0 &&
       (currentView === "services" || Boolean(selectedShopDetailId));
     bar.hidden = !active;
+    document.body.classList.toggle("has-cart", active);
     if (!active) return;
     const shop = shopFor(bookingCart.shopId);
     const items = bookingCart.serviceIds.map((id) => serviceFor(id, shop.id));
@@ -1288,13 +1289,19 @@
     }
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
-    const resolvedView = isOwner()
-      ? "owner"
-      : currentUser === "barber"
-        ? "barber"
-        : selectedShopDetailId
-          ? "shop-detail"
-          : currentView;
+    syncLuxury3D();
+  }
+
+  function syncLuxury3D(viewOverride = "") {
+    const resolvedView =
+      viewOverride ||
+      (isOwner()
+        ? "owner"
+        : currentUser === "barber"
+          ? "barber"
+          : selectedShopDetailId
+            ? "shop-detail"
+            : currentView);
     window.FadeLuxury3D?.onRender?.({
       view: resolvedView,
       currentUser,
@@ -2771,6 +2778,7 @@
 
       ${renderFacilitiesShowcase(activeSegment)}
     `;
+    syncLuxury3D("shops");
   }
 
   function serviceCards(list = services, shopId = selectedShopId) {
@@ -2895,7 +2903,7 @@
                <p style="margin:5px 0 0;font-size:12px;color:var(--muted)">Lock in 5 visits at ${escapeHtml(shop.name)} and skip per-visit payment next 5 cuts.</p>
              </div>
              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-               <select id="shop-pack-service" style="min-height:38px;border-radius:10px;padding:0 10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
+               <select id="shop-pack-service" aria-label="Choose service for 5-Visit Punch Card" style="min-height:38px;border-radius:10px;padding:0 10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
                  ${servicesAtShop.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} · 5 cuts for ${money(s.price * 4)}</option>`).join("")}
                </select>
                <button class="button-primary" type="button" data-buy-pack="${escapeHtml(shop.id)}">Buy 5-Visit Pass</button>
@@ -4422,13 +4430,13 @@
       </div>
 
       <div class="form-grid">
-        <div class="field full"><label>Your name</label><input name="name" required value="${escapeHtml(state.customer.name)}" /></div>
-        <div class="field"><label>Email</label><input name="email" type="email" required value="${escapeHtml(state.customer.email)}" /></div>
-        <div class="field"><label>Mobile number</label><input name="phone" type="tel" value="${escapeHtml(state.customer.phone || "")}" placeholder="+91 98..." /></div>
-        <div class="field"><label>Gender</label><select name="gender"><option value="" ${!state.customer.gender ? "selected" : ""}>Not selected</option><option value="female" ${state.customer.gender === "female" ? "selected" : ""}>Female</option><option value="male" ${state.customer.gender === "male" ? "selected" : ""}>Male</option><option value="nonbinary" ${state.customer.gender === "nonbinary" ? "selected" : ""}>Non-binary</option><option value="unspecified" ${state.customer.gender === "unspecified" ? "selected" : ""}>Prefer not to say</option></select></div>
-        <div class="field"><label>Preferred barber / stylist gender</label><select name="barberPreference"><option value="any" ${!state.customer.preferredBarberGender || state.customer.preferredBarberGender === "any" ? "selected" : ""}>Any gender</option><option value="female" ${state.customer.preferredBarberGender === "female" ? "selected" : ""}>Women stylists</option><option value="male" ${state.customer.preferredBarberGender === "male" ? "selected" : ""}>Men barbers</option><option value="nonbinary" ${state.customer.preferredBarberGender === "nonbinary" ? "selected" : ""}>Non-binary stylists</option></select></div>
-        <div class="field"><label>State / Union Territory</label><select name="state" id="profile-state-select">${indiaRegions.map((r) => `<option value="${escapeHtml(r)}" ${initialState === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></div>
-        <div class="field"><label>District</label><select name="location" id="profile-location-select">${districtOpts}</select></div>
+        <div class="field full"><label for="profile-name-input">Your name</label><input id="profile-name-input" name="name" required value="${escapeHtml(state.customer.name)}" /></div>
+        <div class="field"><label for="profile-email-input">Email</label><input id="profile-email-input" name="email" type="email" required value="${escapeHtml(state.customer.email)}" /></div>
+        <div class="field"><label for="profile-phone-input">Mobile number</label><input id="profile-phone-input" name="phone" type="tel" value="${escapeHtml(state.customer.phone || "")}" placeholder="+91 98..." /></div>
+        <div class="field"><label for="profile-gender-select">Gender</label><select id="profile-gender-select" name="gender"><option value="" ${!state.customer.gender ? "selected" : ""}>Not selected</option><option value="female" ${state.customer.gender === "female" ? "selected" : ""}>Female</option><option value="male" ${state.customer.gender === "male" ? "selected" : ""}>Male</option><option value="nonbinary" ${state.customer.gender === "nonbinary" ? "selected" : ""}>Non-binary</option><option value="unspecified" ${state.customer.gender === "unspecified" ? "selected" : ""}>Prefer not to say</option></select></div>
+        <div class="field"><label for="profile-barber-pref-select">Preferred barber / stylist gender</label><select id="profile-barber-pref-select" name="barberPreference"><option value="any" ${!state.customer.preferredBarberGender || state.customer.preferredBarberGender === "any" ? "selected" : ""}>Any gender</option><option value="female" ${state.customer.preferredBarberGender === "female" ? "selected" : ""}>Women stylists</option><option value="male" ${state.customer.preferredBarberGender === "male" ? "selected" : ""}>Men barbers</option><option value="nonbinary" ${state.customer.preferredBarberGender === "nonbinary" ? "selected" : ""}>Non-binary stylists</option></select></div>
+        <div class="field"><label for="profile-state-select">State / Union Territory</label><select name="state" id="profile-state-select">${indiaRegions.map((r) => `<option value="${escapeHtml(r)}" ${initialState === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></div>
+        <div class="field"><label for="profile-location-select">District</label><select name="location" id="profile-location-select">${districtOpts}</select></div>
       </div>
       <div class="modal-actions"><button class="button-secondary" data-close-modal type="button">Cancel</button><button class="button-primary" type="submit">Save details</button></div>
     `;
@@ -4443,13 +4451,19 @@
     bookingForm.hidden = false;
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
-    const resolvedView = isOwner()
-      ? "owner"
-      : currentUser === "barber"
-        ? "barber"
-        : selectedShopDetailId
-          ? "shop-detail"
-          : currentView;
+    syncLuxury3D();
+  }
+
+  function syncLuxury3D(viewOverride = "") {
+    const resolvedView =
+      viewOverride ||
+      (isOwner()
+        ? "owner"
+        : currentUser === "barber"
+          ? "barber"
+          : selectedShopDetailId
+            ? "shop-detail"
+            : currentView);
     window.FadeLuxury3D?.onRender?.({
       view: resolvedView,
       currentUser,
@@ -5304,7 +5318,8 @@
     }),
   );
   function openForgotPasswordModal(prefillOverride = "") {
-    const prefill = String(prefillOverride || document.getElementById("login-email")?.value || "").trim();
+    const safeOverride = typeof prefillOverride === "string" ? prefillOverride : "";
+    const prefill = String(safeOverride || document.getElementById("login-email")?.value || "").trim();
     secondaryModal.innerHTML = `<form class="modal" id="forgot-reset-form">
       <div class="modal-header"><div><h2>Reset your password</h2><p>Get a 6-digit verification code on your registered Gmail address.</p></div><button class="close-button" data-close-secondary type="button" aria-label="Close">×</button></div>
       <div class="form-grid">
@@ -5332,7 +5347,9 @@
   }
   const openChangePassword = openChangePasswordModal;
 
-  document.getElementById("forgot-password").addEventListener("click", openForgotPasswordModal);
+  document.getElementById("forgot-password").addEventListener("click", () => {
+    openForgotPasswordModal("");
+  });
   document.getElementById("theme-toggle").addEventListener("click", () => {
     applyTheme(themeMode === "dark" ? "light" : "dark");
   });
@@ -7757,13 +7774,19 @@
     cmdkInput.focus();
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
-    const resolvedView = isOwner()
-      ? "owner"
-      : currentUser === "barber"
-        ? "barber"
-        : selectedShopDetailId
-          ? "shop-detail"
-          : currentView;
+    syncLuxury3D();
+  }
+
+  function syncLuxury3D(viewOverride = "") {
+    const resolvedView =
+      viewOverride ||
+      (isOwner()
+        ? "owner"
+        : currentUser === "barber"
+          ? "barber"
+          : selectedShopDetailId
+            ? "shop-detail"
+            : currentView);
     window.FadeLuxury3D?.onRender?.({
       view: resolvedView,
       currentUser,
@@ -7777,13 +7800,19 @@
     cmdkModal.hidden = true;
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
-    const resolvedView = isOwner()
-      ? "owner"
-      : currentUser === "barber"
-        ? "barber"
-        : selectedShopDetailId
-          ? "shop-detail"
-          : currentView;
+    syncLuxury3D();
+  }
+
+  function syncLuxury3D(viewOverride = "") {
+    const resolvedView =
+      viewOverride ||
+      (isOwner()
+        ? "owner"
+        : currentUser === "barber"
+          ? "barber"
+          : selectedShopDetailId
+            ? "shop-detail"
+            : currentView);
     window.FadeLuxury3D?.onRender?.({
       view: resolvedView,
       currentUser,

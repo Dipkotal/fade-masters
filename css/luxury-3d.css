@@ -7,16 +7,17 @@
 
 /* ==================== QUEUE #2: CONCEPT B+ ZONE ZOOM + SPOTLIGHT ==================== */
 @media (hover: hover) and (pointer: fine) {
-  .shop-grid, .directory-grid, .services-grid { perspective: 1200px; margin-top: 8px; }
+  .shop-grid, .directory-grid, .unified-results-list, .services-grid, .team-grid, .appointment-list { perspective: 1200px; margin-top: 8px; }
   .shop-grid:has(> .shop-card:hover) > .shop-card:not(:hover),
   .directory-grid:has(> .directory-card:hover) > .directory-card:not(:hover),
+  .unified-results-list:has(> .shop-card:hover) > .shop-card:not(:hover),
   .services-grid:has(> .service-card:hover) > .service-card:not(:hover) {
     opacity: 0.74;
     transition: opacity 0.22s ease;
   }
-  .shop-card, .directory-card, .service-card {
+  .shop-card, .directory-card, .service-card, .staff-card.chair-podium-3d, .barber-row.chair-podium-3d {
     position: relative;
-    transition: scale 0.24s cubic-bezier(0.22, 1, 0.36, 1), translate 0.24s ease, box-shadow 0.24s ease, border-color 0.22s ease, opacity 0.22s ease;
+    transition: scale 0.24s cubic-bezier(0.22, 1, 0.36, 1), translate 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.22s ease, opacity 0.22s ease;
   }
   .shop-card:hover, .directory-card:hover, .service-card:hover {
     translate: 0 -2px;
@@ -24,6 +25,12 @@
     border-color: rgba(250, 151, 83, 0.72);
     box-shadow: 0 10px 0 rgba(74, 28, 6, 0.42), 0 22px 38px rgba(205, 85, 22, 0.22);
     z-index: 4;
+  }
+  .staff-card.chair-podium-3d:hover,
+  .barber-row.chair-podium-3d:hover {
+    transform: translateY(-4px) rotateX(5deg);
+    border-color: rgba(250, 151, 83, 0.75);
+    box-shadow: 0 8px 0 rgba(74, 28, 6, 0.42), 0 18px 30px rgba(205, 85, 22, 0.22);
   }
   .shop-card .shop-photo, .directory-card .shop-photo, .service-card .service-art {
     overflow: hidden;
@@ -42,6 +49,12 @@
     border-radius: 12px;
   }
 }
+@media (hover: none) {
+  .shop-card:active, .service-card:active, .cat-story.cat-3d-enhanced:active, .staff-card.chair-podium-3d:active, .barber-row.chair-podium-3d:active {
+    transform: scale(0.985) translateY(1px);
+    transition: transform 0.14s ease;
+  }
+}
 
 /* ==================== QUEUE #3: CARVED OBSIDIAN WELL SWITCHERS (IN-APP ONLY) ==================== */
 .hero-segment-pills, .search-mode-switch, .cmdk-scope-row {
@@ -52,17 +65,40 @@
   border-radius: 14px !important;
   gap: 5px !important;
 }
-html[data-theme="light"] .hero-segment-pills,
 html[data-theme="light"] .search-mode-switch,
 html[data-theme="light"] .cmdk-scope-row {
   background: #e6d6c9 !important;
   box-shadow: inset 0 3px 7px rgba(68, 28, 6, 0.22) !important;
 }
-html[data-theme="light"] .hero-segment-pills .hero-pill:not(.active),
+html[data-theme="light"] .market-hero .hero-segment-pills {
+  background: rgba(14, 8, 5, 0.78) !important;
+  border-color: rgba(250, 151, 83, 0.36) !important;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45) !important;
+}
+html[data-theme="light"] .market-hero .hero-segment-pills .hero-pill:not(.active) {
+  color: #fff2e6 !important;
+  background: transparent !important;
+}
 html[data-theme="light"] .search-mode-switch .search-mode-pill:not(.active),
 html[data-theme="light"] .cmdk-scope-row .search-mode-pill:not(.active) {
   color: #2b1508 !important;
   background: transparent !important;
+}
+@media (max-width: 720px) {
+  .market-hero .hero-segment-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    max-width: 100%;
+  }
+  .market-hero .hero-segment-pills::-webkit-scrollbar {
+    display: none;
+  }
+  .market-hero .hero-segment-pills .hero-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 38px;
+  }
 }
 .hero-segment-pills .hero-pill.active,
 .search-mode-switch .search-mode-pill.active,
@@ -247,6 +283,22 @@ html[data-theme="light"] .cart-bar .cart-bar-inner {
   background: linear-gradient(180deg, #2d160b 0%, #160a05 100%) !important;
   color: #fff6ef !important;
 }
+@media (max-width: 720px) {
+  .cart-bar {
+    bottom: 74px;
+    right: 10px;
+    left: 10px;
+  }
+  .cart-bar .cart-bar-inner {
+    border-radius: 18px !important;
+    padding: 11px 14px !important;
+    gap: 10px !important;
+  }
+  .cart-bar-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
 .cart-bar.is-popped .cart-bar-inner {
   animation: fmCartPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -327,16 +379,22 @@ html[data-theme="light"] .cart-bar .cart-bar-inner {
 .ba-3d-layer {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  padding: 16px 18px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
 }
 .ba-3d-after {
+  align-items: flex-start;
+  justify-content: flex-end;
+  text-align: right;
   background: radial-gradient(circle at 70% 35%, rgba(250, 151, 83, 0.55), transparent 55%), linear-gradient(135deg, #5e2204, #150904);
   color: #fff6ef;
 }
 .ba-3d-before {
+  align-items: flex-end;
+  justify-content: flex-start;
+  text-align: left;
   background: linear-gradient(135deg, #2b2724, #12100f);
   color: #d0c5bd;
   clip-path: inset(0 50% 0 0);
@@ -362,10 +420,19 @@ html[data-theme="light"] .cart-bar .cart-bar-inner {
   border-radius: 50%;
   background: radial-gradient(circle, rgba(250, 151, 83, 0.22), #120804 74%);
   border: 1.5px solid #fa9753;
+  color: #ffe3cc;
   display: grid;
   place-items: center;
   overflow: hidden;
   flex-shrink: 0;
+}
+html[data-theme="light"] .fm-sonar-stage {
+  background: radial-gradient(circle, rgba(250, 151, 83, 0.34), #fff4eb 76%);
+  border-color: #d96b27;
+  color: #5c2104;
+}
+html[data-theme="light"] .fm-sonar-ripple {
+  border-color: rgba(205, 85, 22, 0.55);
 }
 .fm-sonar-beam {
   position: absolute;
@@ -567,20 +634,50 @@ html[data-theme="light"] .profile-modal-hero .upload-btn {
 }
 .profile-quick-actions .button-secondary,
 .profile-quick-actions .button-quiet {
-  min-height: 36px;
+  min-height: 40px;
   font-size: 12px;
+}
+.profile-quick-actions .button-secondary:focus-visible,
+.profile-quick-actions .button-quiet:focus-visible {
+  outline: 2px solid #cd5516;
+  outline-offset: 2px;
 }
 .profile-quick-actions .profile-signout-action {
   margin-left: auto;
+}
+html[data-theme="light"] .profile-quick-actions .button-secondary {
+  box-shadow: 0 1px 2px rgba(20, 12, 6, 0.08);
+}
+html[data-theme="light"] .profile-quick-actions .profile-signout-action {
+  color: #8c2d07;
+  background: rgba(234, 88, 12, 0.12);
+  border: 1px solid rgba(154, 52, 18, 0.28);
+  box-shadow: none;
 }
 html[data-theme="dark"] .profile-modal-hero,
 html[data-theme="dark"] .profile-quick-actions {
   background: rgba(255, 255, 255, 0.03);
 }
+.profile-settings-modal .modal-actions {
+  position: sticky;
+  bottom: -25px;
+  margin: 16px -25px -25px;
+  padding: 12px 25px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  z-index: 4;
+}
 @media (max-width: 560px) {
   .profile-modal-hero {
-    flex-direction: column;
-    align-items: flex-start;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+  }
+  .profile-avatar-preview {
+    width: 56px;
+    height: 56px;
+    font-size: 17px;
   }
   .profile-quick-actions .profile-signout-action {
     margin-left: 0;
@@ -606,10 +703,237 @@ html[data-theme="dark"] .profile-quick-actions {
 
 @media (prefers-reduced-motion: reduce) {
   .bell-swing-ico, .fm-sonar-beam, .fm-sonar-ripple,
-  .dist-fill::after, .analytics-bar-fill.has-data::after, .fm-live-hb-dot {
+  .dist-fill::after, .analytics-bar-fill.has-data::after, .fm-live-hb-dot,
+  .vip-stamp-card::after, .fm-timer-ring, .polish-swatch.on::after {
     animation: none !important;
   }
-  .nv-flipper, .shop-card, .directory-card, .service-card {
+  .nv-flipper, .shop-card, .directory-card, .service-card, .staff-card,
+  .guard-dial-knob, .polish-swatch, .iso-pin, .vip-stamp-card {
     transition: none !important;
+  }
+}
+
+/* ==================== LIVING 3D MODULES (#11 VIP STAMP, #12 ISOMETRIC PINS, #13 ROTARY DIAL, #14 COUNTDOWN RING, #16 POLISH TURNTABLE) ==================== */
+.iso-board {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px dashed rgba(250, 151, 83, 0.34);
+  background: radial-gradient(circle at 20% 20%, rgba(250, 151, 83, 0.1), transparent 65%), var(--surface);
+  perspective: 900px;
+}
+.iso-pin-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+.iso-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 13px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(250, 151, 83, 0.42);
+  background: linear-gradient(165deg, rgba(250, 151, 83, 0.16), var(--paper));
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 5px 0 rgba(78, 30, 6, 0.38), 0 10px 18px rgba(0, 0, 0, 0.16);
+  transform: rotateX(12deg) translateZ(0);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.iso-pin:hover,
+.iso-pin:focus-visible {
+  transform: rotateX(0deg) translateY(-4px) translateZ(10px);
+  border-color: #fa9753;
+  box-shadow: 0 8px 0 rgba(112, 38, 0, 0.52), 0 16px 26px rgba(205, 85, 22, 0.28);
+}
+
+/* Queue #11: 3D Parallax Copper VIP Loyalty Stamp Card */
+.loyalty-card.vip-stamp-card {
+  position: relative;
+  overflow: hidden;
+  border: 1.5px solid rgba(250, 151, 83, 0.48) !important;
+  background: linear-gradient(145deg, #271308 0%, #140905 62%, #2f170b 100%) !important;
+  color: #fff4ea !important;
+  box-shadow: 0 7px 0 #4d1900, 0 18px 34px rgba(0, 0, 0, 0.28) !important;
+  transform-style: preserve-3d;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+html[data-theme="light"] .loyalty-card.vip-stamp-card {
+  background: linear-gradient(145deg, #fff6ef 0%, #f3dfcf 100%) !important;
+  color: #211007 !important;
+  box-shadow: 0 6px 0 #c79f80, 0 16px 28px rgba(90, 44, 15, 0.16) !important;
+}
+.vip-stamp-card::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(115deg, transparent 36%, rgba(255, 220, 185, 0.22) 50%, transparent 64%);
+  pointer-events: none;
+  animation: fmCopperSheen 4.8s ease-in-out infinite;
+}
+@keyframes fmCopperSheen {
+  0%, 100% { transform: translateX(-65%); }
+  50% { transform: translateX(65%); }
+}
+.vip-stamp-card .loyalty-copy strong {
+  color: inherit !important;
+}
+.vip-stamp-card .loyalty-copy span {
+  opacity: 0.86;
+}
+.stamp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.vip-stamp-card .loyalty-copy .stamp-well {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0;
+  padding: 0;
+  line-height: 1;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1.5px dashed rgba(250, 151, 83, 0.45);
+  background: rgba(0, 0, 0, 0.24);
+  color: rgba(255, 226, 200, 0.65);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="light"] .vip-stamp-card .loyalty-copy .stamp-well {
+  background: rgba(124, 46, 6, 0.08);
+  color: #6b2b0a;
+  box-shadow: inset 0 2px 4px rgba(78, 30, 6, 0.18);
+}
+.vip-stamp-card .loyalty-copy .stamp-well.filled {
+  border-style: solid;
+  border-color: #ffd3ad;
+  background: linear-gradient(180deg, #fa9753 0%, #cd5516 100%);
+  color: #120701;
+  box-shadow: 0 3px 0 #702600, 0 6px 12px rgba(205, 85, 22, 0.35);
+}
+
+/* Queue #13: 3D Rotary Clipper Guard Dial (Men's Wing) */
+.guard-dial-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(250, 151, 83, 0.34);
+  background: rgba(205, 85, 22, 0.05);
+}
+.guard-dial-knob {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: radial-gradient(circle at 35% 30%, #fa9753, #7c2e06 68%, #261005 100%);
+  border: 2px solid #ffbe88;
+  box-shadow: 0 5px 0 #3f1502, 0 10px 18px rgba(0, 0, 0, 0.28);
+  display: grid;
+  place-items: center;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.guard-dial-pointer {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 4px;
+  height: 16px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background: #fff4eb;
+  box-shadow: 0 0 8px rgba(255, 244, 235, 0.9);
+}
+.guard-dial-hub {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #140905;
+  color: #ffd3ad;
+  font-size: 9px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+/* Queue #16: 3D Glossy Shade & Polish Turntable (Women's Wing) */
+.polish-turntable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.polish-swatch {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 0 rgba(68, 28, 6, 0.28);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.polish-cap-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
+}
+.polish-swatch.on {
+  transform: translateY(-4px) scale(1.04);
+  border-color: #fa9753;
+  box-shadow: 0 7px 0 #702600, 0 14px 24px rgba(205, 85, 22, 0.28);
+}
+.polish-swatch.on::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.34) 50%, transparent 75%);
+  animation: fmBarGleam 2.6s ease-in-out infinite;
+}
+
+/* Queue #14: Pulsing Turn Countdown Halo */
+.fm-timer-ring {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #46e09c;
+  box-shadow: 0 0 0 0 rgba(70, 224, 156, 0.7);
+  animation: fmRingPulse 1.8s ease-out infinite;
+}
+@keyframes fmRingPulse {
+  0% { box-shadow: 0 0 0 0 rgba(70, 224, 156, 0.7); }
+  75% { box-shadow: 0 0 0 9px rgba(70, 224, 156, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(70, 224, 156, 0); }
+}
+@media (max-width: 720px) {
+  .iso-pin {
+    transform: none;
   }
 }
