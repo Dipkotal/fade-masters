@@ -1224,6 +1224,16 @@ h1 {
   opacity: 1;
   transform: translateY(0);
 }
+body:has(#login-shell:not([hidden])) .toast {
+  top: 20px;
+  bottom: auto;
+}
+@media (max-width: 720px) {
+  body:has(#login-shell:not([hidden])) .toast {
+    top: 14px;
+    bottom: auto;
+  }
+}
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -6827,7 +6837,34 @@ html[data-theme="dark"] .service-match-pill {
   height: 20px;
   accent-color: var(--ember, #cd5516);
 }
+.discover-toolbar.is-search-only {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.location-modal .location-modal-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.location-modal .gps-captured-card {
+  margin: 0 0 12px;
+}
+.portfolio-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.portfolio-meta span {
+  color: var(--muted);
+}
 @media (max-width: 720px) {
+  .discover-toolbar.is-search-only {
+    grid-template-columns: minmax(0, 1fr);
+  }
   body.has-cart .main {
     padding-bottom: 210px;
   }

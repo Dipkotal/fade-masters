@@ -2639,13 +2639,17 @@
     secondaryModal.hidden = false;
   }
 
-  function renderShops() {
-    const results = visibleShops();
-    const locationLabel = capturedLocation?.fullAddress
-      ? `📍 ${escapeHtml(capturedLocation.fullAddress)}`
-      : locationCoordinates
-        ? `📍 GPS (${locationCoordinates.latitude.toFixed(4)}, ${locationCoordinates.longitude.toFixed(4)})`
-        : `${escapeHtml(districtFilter && stateFilter !== "All India" ? `${districtFilter}, ${stateFilter}` : stateFilter)} · click ◎ Use GPS or enter any 6-digit Indian pincode`;
+  function locationHelperSummary() {
+    if (capturedLocation?.fullAddress) {
+      return `📍 ${escapeHtml(capturedLocation.fullAddress)}`;
+    }
+    if (locationCoordinates) {
+      return `📍 GPS (${locationCoordinates.latitude.toFixed(4)}, ${locationCoordinates.longitude.toFixed(4)})`;
+    }
+    return `${escapeHtml(districtFilter && stateFilter !== "All India" ? `${districtFilter}, ${stateFilter}` : stateFilter)} · Detect GPS or enter any 6-digit Indian pincode`;
+  }
+
+  function renderLocationModalBody() {
     const regionOptions = `<option value="All India" ${!locationCoordinates && stateFilter === "All India" ? "selected" : ""}>All India</option>${indiaRegions
       .map((region) => `<option ${!locationCoordinates && stateFilter === region ? "selected" : ""} value="${escapeHtml(region)}">${escapeHtml(region)}</option>`)
       .join("")}`;
@@ -2655,6 +2659,63 @@
             .map((d) => `<option value="${escapeHtml(d)}" ${districtFilter === d ? "selected" : ""}>${escapeHtml(d)}</option>`)
             .join("")}`
         : `<option value="">All Districts</option>`;
+
+    return `
+      <div class="modal-header">
+        <div>
+          <h2>Choose Location &amp; Area</h2>
+          <p id="location-helper">${locationHelperSummary()}</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button" aria-label="Close">×</button>
+      </div>
+      <div class="location-modal-actions-row">
+        <button class="button-secondary" data-locate type="button">${escapeHtml(tr("search.useGps", "◎ Use GPS"))}</button>
+        <button class="button-quiet" type="button" data-show-all-india>Show All India</button>
+      </div>
+      ${renderGpsCapturedCard()}
+      <div class="form-grid">
+        <div class="field full">
+          <label for="pincode-input">${escapeHtml(tr("search.pincode", "6-digit Pincode / Town"))}</label>
+          <div class="pincode-row">
+            <input id="pincode-input" type="text" inputmode="search" value="${escapeHtml(pincodeQuery)}" placeholder="e.g. 721101, 560038, Bardhaman" />
+            <button class="button-primary" id="pincode-lookup-btn" type="button">${escapeHtml(tr("search.locatePin", "Locate PIN"))}</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="state-filter">${escapeHtml(tr("search.state", "Location / State"))}</label>
+          <select id="state-filter">${regionOptions}</select>
+        </div>
+        <div class="field">
+          <label for="district-filter">District / Area</label>
+          <select id="district-filter" ${locationCoordinates || stateFilter === "All India" ? "disabled" : ""}>${districtOptions}</select>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="button-primary" data-close-secondary type="button">Done</button>
+      </div>
+    `;
+  }
+
+  function openLocationModal() {
+    secondaryModal.innerHTML = `<form class="modal modal-wide location-modal" id="location-modal-form">${renderLocationModalBody()}</form>`;
+    secondaryModal.hidden = false;
+  }
+
+  function refreshLocationModalIfOpen() {
+    const form = document.getElementById("location-modal-form");
+    if (!form || secondaryModal.hidden) return;
+    form.innerHTML = renderLocationModalBody();
+  }
+
+  function refreshLocationViews() {
+    updateTopbarLocationPill();
+    refreshLocationModalIfOpen();
+    if (currentView === "shops" && !selectedShopDetailId) renderShops();
+    else if (currentView === "customer" && !selectedShopDetailId) render();
+  }
+
+  function renderShops() {
+    const results = visibleShops();
     const genderSelected = !currentUser || ["male", "female", "nonbinary"].includes(state.customer.gender);
 
     const storyThumb = (cat) => {
@@ -2697,22 +2758,7 @@
 
       ${renderQuickRebookBanner()}
 
-      <section class="discover-toolbar has-district-filter">
-        <div class="field">
-          <label for="state-filter">${escapeHtml(tr("search.state", "Location / State"))}</label>
-          <select id="state-filter">${regionOptions}</select>
-        </div>
-        <div class="field">
-          <label for="district-filter">District / Area</label>
-          <select id="district-filter" ${locationCoordinates || stateFilter === "All India" ? "disabled" : ""}>${districtOptions}</select>
-        </div>
-        <div class="field">
-          <label for="pincode-input">${escapeHtml(tr("search.pincode", "6-digit Pincode / Town"))}</label>
-          <div class="pincode-row">
-            <input id="pincode-input" type="text" inputmode="search" value="${escapeHtml(pincodeQuery)}" placeholder="e.g. 721101, 560038, Bardhaman" />
-            <button class="button-quiet" id="pincode-lookup-btn" type="button">${escapeHtml(tr("search.locatePin", "Locate PIN"))}</button>
-          </div>
-        </div>
+      <section class="discover-toolbar is-search-only">
         <div class="field">
           <div class="search-field-head">
             <label for="shop-search">${escapeHtml(
@@ -2736,12 +2782,8 @@
                 : "e.g. beauty parlour, fade, bridal, Keranitola...",
           )}" />
         </div>
-        <button class="button-secondary" data-locate type="button">${escapeHtml(tr("search.useGps", "◎ Use GPS"))}</button>
         <button class="button-primary" data-search-shops type="button">${escapeHtml(tr("search.findSalons", "Find salons"))}</button>
-        <div class="location-helper" id="location-helper">${locationLabel}</div>
       </section>
-
-      ${renderGpsCapturedCard()}
 
       <div class="shortcut-rail" role="group" aria-label="Quick category shortcuts">
         ${DISCOVERY_SHORTCUTS.map(
@@ -2923,7 +2965,7 @@
                  <img src="${escapeHtml(safeImageUrl(post.afterPhoto) || "")}" alt="${escapeHtml(post.caption || "Haircut look")}" class="${post.hideFace ? "blur-face" : ""}" loading="lazy">
                </div>
                <div class="portfolio-body">
-                 <div class="portfolio-meta"><strong>${escapeHtml(post.barberName || barberFor(post.barberId).name)}</strong><span>${escapeHtml(post.serviceName || "Signature Cut")}</span></div>
+                 <div class="portfolio-meta"><strong>${escapeHtml(post.barberName || barberFor(post.barberId).name)}</strong><span>· ${escapeHtml(post.serviceName || "Signature Cut")}</span></div>
                  <p style="margin:0;font-size:12px">${escapeHtml(post.caption || "")}</p>
                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
                    <button class="button-quiet" type="button" data-book-look-shop="${escapeHtml(shop.id)}" data-book-look-barber="${escapeHtml(post.barberId)}" data-book-look-service="${escapeHtml(post.serviceId || "")}" data-book-look-photo="${escapeHtml(post.afterPhoto || "")}" data-book-look-label="${escapeHtml(post.caption || post.serviceName || "Portfolio Look")}">Book This Exact Look</button>
@@ -5162,8 +5204,7 @@
       manualAllIndiaSelected = stateFilter === "All India";
       discoveryFilters.maxDistanceKm = 0;
       clearSavedLocationPrefs();
-      updateTopbarLocationPill();
-      renderShops();
+      refreshLocationViews();
       return;
     }
     pincodeQuery = clean;
@@ -5197,8 +5238,7 @@
       }
       if (res.pincode) pincodeQuery = res.pincode;
       saveLocationPrefs();
-      updateTopbarLocationPill();
-      renderShops();
+      refreshLocationViews();
       showToast(`Location found: ${capturedLocation.fullAddress}`);
     } catch (err) {
       showToast(err.message);
@@ -5274,7 +5314,7 @@
         try {
           const nearby = await loadNearbyShops();
           discoveryFilters.sort = "distance";
-          renderShops();
+          refreshLocationViews();
           const placeLabel =
             capturedLocation.city ||
             capturedLocation.area ||
@@ -5284,7 +5324,7 @@
             `GPS Captured: ${placeLabel}${capturedLocation.pincode ? ` · PIN ${capturedLocation.pincode}` : ""} · ${nearby.shops.length} registered ${nearby.shops.length === 1 ? "salon" : "salons"} nearby`,
           );
         } catch (err) {
-          renderShops();
+          refreshLocationViews();
           showToast(err.message);
         }
       }
@@ -5625,8 +5665,7 @@
       pincodeQuery = "";
       discoveryFilters.maxDistanceKm = 0;
       saveLocationPrefs();
-      updateTopbarLocationPill();
-      renderShops();
+      refreshLocationViews();
     } else if (event.target.id === "district-filter" && (!currentUser || currentUser === "customer")) {
       districtFilter = event.target.value;
       manualAllIndiaSelected = false;
@@ -5636,8 +5675,7 @@
       pincodeQuery = "";
       discoveryFilters.maxDistanceKm = 0;
       saveLocationPrefs();
-      updateTopbarLocationPill();
-      renderShops();
+      refreshLocationViews();
     } else if (event.target.id === "discovery-sort" && (!currentUser || currentUser === "customer")) {
       discoveryFilters.sort = event.target.value;
       renderShops();
@@ -5818,6 +5856,7 @@
       discoveryFilters.maxDistanceKm = 0;
       saveLocationPrefs();
       updateTopbarLocationPill();
+      refreshLocationModalIfOpen();
       render();
       return;
     }
@@ -5833,6 +5872,7 @@
       discoveryFilters.maxDistanceKm = 0;
       saveLocationPrefs();
       updateTopbarLocationPill();
+      refreshLocationModalIfOpen();
       render();
       return;
     }
@@ -6090,15 +6130,7 @@
     }
 
     if (event.target.closest("#topbar-location-pill") && (!currentUser || currentUser === "customer")) {
-      if (currentView !== "shops" || selectedShopDetailId) {
-        selectedShopDetailId = null;
-        setView("shops");
-      }
-      const pinInput = document.getElementById("pincode-input");
-      if (pinInput) {
-        pinInput.scrollIntoView({ behavior: "smooth", block: "center" });
-        pinInput.focus();
-      }
+      openLocationModal();
       return;
     }
 
@@ -6161,6 +6193,7 @@
           (capturedLocation && Number.isFinite(Number(capturedLocation.lat)) && Number.isFinite(Number(capturedLocation.lng)));
         if (!hasOrigin) {
           showToast("Share GPS or enter a 6-digit pincode first to filter by distance!");
+          openLocationModal();
           document.getElementById("pincode-input")?.focus();
           return;
         }
@@ -6241,11 +6274,6 @@
     }
     if (event.target.closest("[data-search-shops]") && (!currentUser || currentUser === "customer")) {
       shopSearch = document.getElementById("shop-search")?.value || "";
-      const pinVal = document.getElementById("pincode-input")?.value.trim() || "";
-      if (/^\d{6}$/.test(pinVal) && pinVal !== (capturedLocation?.pincode || "")) {
-        await lookupIndiaLocationQuery(pinVal);
-        return;
-      }
       renderShops();
       return;
     }
@@ -6902,6 +6930,14 @@
 
   document.addEventListener("submit", async (event) => {
     const form = event.target;
+
+    if (form.id === "location-modal-form") {
+      event.preventDefault();
+      const val = document.getElementById("pincode-input")?.value || "";
+      if (val.trim()) await lookupIndiaLocationQuery(val);
+      else closeSecondaryModal();
+      return;
+    }
 
     if (form.id === "rate-directory-form") {
       event.preventDefault();
