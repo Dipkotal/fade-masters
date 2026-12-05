@@ -19,13 +19,14 @@ const listen = () => new Promise(resolve => server.listen(0, "127.0.0.1", () => 
   resolve();
 }));
 
-function request(route, { method = "GET", body, cookie } = {}) {
+function request(route, { method = "GET", body, cookie, headers = {} } = {}) {
   return fetch(`${origin}${route}`, {
     method,
     headers: {
       Origin: origin,
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      ...(cookie ? { Cookie: cookie } : {})
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...headers,
     },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
@@ -2124,94 +2125,128 @@ test("Partner Commission Ledger, Credit-Limit Auto-Pause, Settlement, Pro Pass, 
   const bBoot = await json(barberLogin);
   const barberId = bBoot.user.id;
 
-  // Set credit limit to ₹100 with 5% rate and test pause when Pay-at-Shop commission exceeds ₹100
-  await request("/api/owner/billing-plan", {
-    method: "POST",
-    cookie: oCookie,
-    body: { billingPlan: "per_booking", rate: 5, creditLimit: 100 },
-  });
-
-  // Insert an unpaid overdue cash_fee above ₹100 limit and check booking block for at_salon
-  db.prepare(
-    "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
-  ).run("led_test_overlimit", oBoot.user.id, "shop-rz-studio", "", "cash_fee", 150, "Test Pay-at-Shop dues", new Date().toISOString());
-
-  let openDate = "";
-  let openSlots = [];
-  for (let offset = 1; offset <= 10; offset += 1) {
-    const candidateDate = new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
-    const dayName = new Date(`${candidateDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
-    const slotRes = await json(
-      await request(`/api/shops/shop-rz-studio/slots?barberId=${barberId}&date=${candidateDate}&duration=30`, { cookie: cCookie }),
-    );
-    if (["tue", "wed", "thu"].includes(dayName) && (slotRes.slots || []).includes("13:00")) {
-      openDate = candidateDate;
-      openSlots = slotRes.slots;
-      break;
-    }
-    if (!openDate && (slotRes.slots || []).length >= 2) {
-      openDate = candidateDate;
-      openSlots = slotRes.slots;
-    }
-  }
-  assert.ok(openDate && openSlots.length >= 2);
-
-  const blockedCash = await request("/api/bookings", {
-    method: "POST",
-    cookie: cCookie,
-    body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[0], paymentMethod: "at_salon" },
-  });
-  assert.equal(blockedCash.status, 400);
-
-  // Customer can still book via online upi_intent preview even when Pay at Salon is paused
-  const onlineAllowed = await request("/api/bookings", {
-    method: "POST",
-    cookie: cCookie,
-    body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[0], paymentMethod: "upi_intent" },
-  });
-  assert.equal(onlineAllowed.status, 201);
-
-  // Owner settles balance -> Pay at Salon re-enabled! Also test Happy Hour + 100 Loyalty Points (-₹50)
-  const billingBefore = await json(await request("/api/owner/billing", { cookie: oCookie }));
-  assert.equal(billingBefore.ownerBilling.payAtSalonPaused, true);
-
-  const settled = await json(
-    await request("/api/owner/commission/settle", { method: "POST", cookie: oCookie, body: {} }),
-  );
-  assert.equal(settled.state.ownerBilling.payAtSalonPaused, false);
-
-  const bookingDay = new Date(`${openDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
-  const hhTime = openSlots.includes("13:00") ? "13:00" : openSlots[1];
-  await request("/api/shops/shop-rz-studio/happy-hour", {
-    method: "PUT",
-    cookie: oCookie,
-    body: { enabled: true, discount: 20, days: [bookingDay], start: "09:00", end: "20:00" },
-  });
-
-  // Give customer 100 loyalty points cleanly and verify -₹50 deduction + Happy Hour stacking
-  db.prepare("UPDATE users SET loyalty_points = 100 WHERE email = ?").run("rohan@test.example");
-  const hhLoyaltyBook = await json(
-    await request("/api/bookings", {
-      method: "POST",
-      cookie: cCookie,
-      body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: hhTime, paymentMethod: "at_salon", useLoyaltyReward: true },
-    }),
-  );
-  const hhRow = hhLoyaltyBook.state.appointments.find((a) => a.id === hhLoyaltyBook.id);
-  assert.ok(hhRow.happyHourDiscount > 0, "Expected Happy Hour discount applied");
-  assert.equal(hhRow.loyaltyDiscountUsed, 50);
-  assert.equal(hhLoyaltyBook.user.loyaltyPoints, 0);
-
-  // Switch Owner to Pro Monthly Pass (₹299/mo -> 0% per-booking commission)
-  const proRes = await json(
+  const prevAdminKey = process.env.ADMIN_KEY;
+  process.env.ADMIN_KEY = "test-billing-admin-key";
+  try {
+    // Unauthorized owner attempt to change commission rate/creditLimit via PUT /api/state or billing-plan without admin key is ignored/rejected
     await request("/api/owner/billing-plan", {
       method: "POST",
       cookie: oCookie,
-      body: { billingPlan: "monthly_pro", rate: 3, creditLimit: 500 },
-    }),
-  );
-  assert.equal(proRes.state.ownerBilling.billingPlan, "monthly_pro");
-  assert.equal(proRes.state.ownerBilling.rate, 0);
+      body: { billingPlan: "per_booking", rate: 1, creditLimit: 10000 },
+    });
+    const nonAdminBilling = await json(await request("/api/owner/billing", { cookie: oCookie }));
+    assert.equal(nonAdminBilling.ownerBilling.rate, 3);
+    assert.equal(nonAdminBilling.ownerBilling.creditLimit, 500);
+
+    // Admin sets credit limit to ₹100 with 5% rate and test pause when Pay-at-Shop commission exceeds ₹100
+    await request("/api/owner/billing-plan", {
+      method: "POST",
+      cookie: oCookie,
+      headers: { "x-admin-key": "test-billing-admin-key" },
+      body: { billingPlan: "per_booking", rate: 5, creditLimit: 100 },
+    });
+
+    // Insert an unpaid overdue cash_fee above ₹100 limit and check booking block for at_salon
+    db.prepare(
+      "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
+    ).run("led_test_overlimit", oBoot.user.id, "shop-rz-studio", "", "cash_fee", 150, "Test Pay-at-Shop dues", new Date().toISOString());
+
+    let openDate = "";
+    let openSlots = [];
+    for (let offset = 1; offset <= 10; offset += 1) {
+      const candidateDate = new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+      const dayName = new Date(`${candidateDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
+      const slotRes = await json(
+        await request(`/api/shops/shop-rz-studio/slots?barberId=${barberId}&date=${candidateDate}&duration=30`, { cookie: cCookie }),
+      );
+      if (["tue", "wed", "thu"].includes(dayName) && (slotRes.slots || []).includes("13:00")) {
+        openDate = candidateDate;
+        openSlots = slotRes.slots;
+        break;
+      }
+      if (!openDate && (slotRes.slots || []).length >= 2) {
+        openDate = candidateDate;
+        openSlots = slotRes.slots;
+      }
+    }
+    assert.ok(openDate && openSlots.length >= 2);
+
+    const blockedCash = await request("/api/bookings", {
+      method: "POST",
+      cookie: cCookie,
+      body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[0], paymentMethod: "at_salon" },
+    });
+    assert.equal(blockedCash.status, 400);
+
+    // Customer can still book via online upi_intent preview even when Pay at Salon is paused
+    const onlineAllowed = await request("/api/bookings", {
+      method: "POST",
+      cookie: cCookie,
+      body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: openSlots[0], paymentMethod: "upi_intent" },
+    });
+    assert.equal(onlineAllowed.status, 201);
+
+    // Unverified owner self-settlement is rejected with 403; verified admin settlement succeeds
+    const billingBefore = await json(await request("/api/owner/billing", { cookie: oCookie }));
+    assert.equal(billingBefore.ownerBilling.payAtSalonPaused, true);
+
+    const unverifiedSettle = await request("/api/owner/commission/settle", { method: "POST", cookie: oCookie, body: {} });
+    assert.equal(unverifiedSettle.status, 403);
+
+    const settled = await json(
+      await request("/api/owner/commission/settle", {
+        method: "POST",
+        cookie: oCookie,
+        headers: { "x-admin-key": "test-billing-admin-key" },
+        body: {},
+      }),
+    );
+    assert.equal(settled.state.ownerBilling.payAtSalonPaused, false);
+
+    const bookingDay = new Date(`${openDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }).toLowerCase();
+    const hhTime = openSlots.includes("13:00") ? "13:00" : openSlots[1];
+    await request("/api/shops/shop-rz-studio/happy-hour", {
+      method: "PUT",
+      cookie: oCookie,
+      body: { enabled: true, discount: 20, days: [bookingDay], start: "09:00", end: "20:00" },
+    });
+
+    // Give customer 100 loyalty points cleanly and verify -₹50 deduction + Happy Hour stacking
+    db.prepare("UPDATE users SET loyalty_points = 100 WHERE email = ?").run("rohan@test.example");
+    const hhLoyaltyBook = await json(
+      await request("/api/bookings", {
+        method: "POST",
+        cookie: cCookie,
+        body: { shopId: "shop-rz-studio", barberId, serviceIds: ["haircut"], date: openDate, time: hhTime, paymentMethod: "at_salon", useLoyaltyReward: true },
+      }),
+    );
+    const hhRow = hhLoyaltyBook.state.appointments.find((a) => a.id === hhLoyaltyBook.id);
+    assert.ok(hhRow.happyHourDiscount > 0, "Expected Happy Hour discount applied");
+    assert.equal(hhRow.loyaltyDiscountUsed, 50);
+    assert.equal(hhLoyaltyBook.user.loyaltyPoints, 0);
+
+    // Unverified owner Pro Pass upgrade fails with 403; admin-approved Pro Monthly Pass succeeds
+    const unverifiedPro = await request("/api/owner/billing-plan", {
+      method: "POST",
+      cookie: oCookie,
+      body: { billingPlan: "monthly_pro" },
+    });
+    assert.equal(unverifiedPro.status, 403);
+
+    const proRes = await json(
+      await request("/api/owner/billing-plan", {
+        method: "POST",
+        cookie: oCookie,
+        headers: { "x-admin-key": "test-billing-admin-key" },
+        body: { billingPlan: "monthly_pro", rate: 3, creditLimit: 500 },
+      }),
+    );
+    assert.equal(proRes.state.ownerBilling.billingPlan, "monthly_pro");
+    assert.equal(proRes.state.ownerBilling.rate, 0);
+  } finally {
+    if (prevAdminKey === undefined) delete process.env.ADMIN_KEY;
+    else process.env.ADMIN_KEY = prevAdminKey;
+  }
 });
 
 async function testSignup(role, name, email, password, extra = {}) {
@@ -2374,12 +2409,36 @@ test("23. Split-Chair 2-barber express, Prepaid 5-Visit Pack, Tier & Home Visit"
   const packRes = await json(await request("/api/packs/buy", { method: "POST", cookie: cCookie, body: { shopId: "shop-dyn-pack", serviceId: "haircut" } }));
   const pack = packRes.state.visitPacks.find((p) => p.id === packRes.id);
   assert.ok(pack);
+  assert.equal(pack.status, "pending", "Unverified pack buy must start pending owner/payment approval");
   assert.equal(pack.totalVisits, 5);
   assert.equal(pack.remainingVisits, 5);
 
   const date1 = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
   const slots1 = (await json(await request(`/api/shops/shop-dyn-pack/slots?barberId=${barber1.id}&date=${date1}&duration=30`, { cookie: cCookie }))).slots;
   const pickSlot = slots1.find((s) => s >= "17:00") || slots1[0];
+
+  // Unapproved pending pack cannot be redeemed yet (must fail 400)
+  const pendingAttempt = await request("/api/bookings", {
+    method: "POST",
+    cookie: cCookie,
+    body: {
+      shopId: "shop-dyn-pack",
+      barberId: barber1.id,
+      serviceIds: ["haircut"],
+      date: date1,
+      time: pickSlot,
+      packId: pack.id,
+    },
+  });
+  assert.equal(pendingAttempt.status, 400);
+
+  // Owner confirms counter payment -> pack becomes active
+  const approvedPackRes = await request(`/api/packs/${pack.id}`, {
+    method: "PATCH",
+    cookie: oCookie,
+    body: { status: "active" },
+  });
+  assert.equal(approvedPackRes.status, 200);
 
   // Redeem Pack + Tier Specialist + Home Visit + Reference Look
   const packBook = await json(await request("/api/bookings", {
@@ -2693,6 +2752,76 @@ test("27. Pure Custom Cut booking works with empty serviceIds, quotes cleanly, a
   const receiptHtml = await receiptRes.text();
   assert.ok(receiptHtml.includes("Wolf Cut Texture"), "Receipt should display custom cut label");
   assert.ok(receiptHtml.includes("500"), "Receipt should show quoted custom price");
+});
+
+test("28. Defensive security hardening protects barber PII, email changes, CSP, and malformed cookies", async () => {
+  // Public bootstrap omits private barber fields (email, employeeId, pay base/commission)
+  const guestBoot = await json(await request("/api/bootstrap"));
+  assert.ok(guestBoot.state.barbers.length >= 1);
+  for (const b of guestBoot.state.barbers) {
+    assert.equal(b.email, undefined);
+    assert.equal(b.employeeId, undefined);
+    assert.equal(b.base, undefined);
+    assert.equal(b.commission, undefined);
+    assert.ok(b.name && b.id);
+  }
+  for (const rev of guestBoot.state.reviews) {
+    assert.equal(rev.appointmentId, "");
+  }
+
+  // Malformed percent-encoded cookie does not throw 500
+  const badCookieRes = await request("/api/bootstrap", { cookie: "fm_session=%E0%A4%A; other=1" });
+  assert.equal(badCookieRes.status, 200);
+
+  // Strict CSP without script-src-attr 'unsafe-inline'
+  const indexRes = await request("/");
+  assert.equal(indexRes.status, 200);
+  const csp = indexRes.headers.get("content-security-policy") || "";
+  assert.ok(csp.includes("script-src 'self'"), "Expected script-src CSP");
+  assert.ok(!csp.includes("script-src-attr 'unsafe-inline'"), "Must not permit script-src-attr unsafe-inline");
+
+  // Customer email change requires currentPassword, handles conflicts cleanly (409), and rejects http:// photo
+  const { cookie: cCookie, body: cBoot } = await testSignup("customer", "Sec Tester", "sectester@test.example", "SecPass123!", { gender: "male", location: "Delhi NCR" });
+  const badPhoto = await request("/api/customer/profile", {
+    method: "PATCH",
+    cookie: cCookie,
+    body: { photo: "http://insecure.example/avatar.jpg" },
+  });
+  assert.equal(badPhoto.status, 400);
+
+  const noPwdEmail = await request("/api/customer/profile", {
+    method: "PATCH",
+    cookie: cCookie,
+    body: { email: "sectester.new@test.example" },
+  });
+  assert.equal(noPwdEmail.status, 401);
+
+  const conflictEmail = await request("/api/customer/profile", {
+    method: "PATCH",
+    cookie: cCookie,
+    body: { email: "rohan@test.example", currentPassword: "SecPass123!" },
+  });
+  assert.equal(conflictEmail.status, 409);
+
+  const okEmailRes = await request("/api/customer/profile", {
+    method: "PATCH",
+    cookie: cCookie,
+    body: { email: "sectester.new@test.example", currentPassword: "SecPass123!" },
+  });
+  assert.equal(okEmailRes.status, 200);
+  const updatedCookie = sessionCookie(okEmailRes);
+  assert.ok(updatedCookie);
+
+  // Old session was rotated when email changed
+  const oldSessionCheck = await json(await request("/api/bootstrap", { cookie: cCookie }));
+  assert.equal(oldSessionCheck.authenticated, false);
+
+  // PUT /api/state cannot overwrite owner commission_rate
+  const { cookie: oCookie, body: oBoot } = await testSignup("owner", "Sec Owner", "secowner@test.example", "SecOwner123!");
+  const forgedState = { ...oBoot.state, commissionRate: 1 };
+  const stateRes = await json(await request("/api/state", { method: "PUT", cookie: oCookie, body: { state: forgedState } }));
+  assert.equal(stateRes.state.commissionRate, 3);
+  assert.equal(cBoot.user.role, "customer");
 });
 
 after(async () => {

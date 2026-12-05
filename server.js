@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const dns = require("node:dns");
+const net = require("node:net");
 const tls = require("node:tls");
 const zlib = require("node:zlib");
 const { DatabaseSync } = require("node:sqlite");
@@ -1018,6 +1019,14 @@ ensureColumn("razorpay_orders", "booking_payload", "TEXT NOT NULL DEFAULT '{}'")
       purchased_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS packs_customer ON visit_packs(customer_id, shop_id);
+
+    CREATE TABLE IF NOT EXISTS verified_payment_proofs (
+      payment_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      purpose TEXT NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 })();
 
@@ -1926,20 +1935,26 @@ function userView(row) {
   };
 }
 
+function parseCookies(req) {
+  const cookies = {};
+  for (const item of String(req?.headers?.cookie || "").split(";")) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const index = trimmed.indexOf("=");
+    if (index <= 0) continue;
+    const key = trimmed.slice(0, index).trim();
+    const rawVal = trimmed.slice(index + 1);
+    try {
+      cookies[key] = decodeURIComponent(rawVal);
+    } catch {
+      cookies[key] = rawVal;
+    }
+  }
+  return cookies;
+}
+
 function currentUser(req) {
-  const cookies = Object.fromEntries(
-    String(req.headers.cookie || "")
-      .split(";")
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .map((item) => {
-        const index = item.indexOf("=");
-        return [
-          item.slice(0, index),
-          decodeURIComponent(item.slice(index + 1)),
-        ];
-      }),
-  );
+  const cookies = parseCookies(req);
   const token = cookies.fm_session;
   if (!token) return null;
   const row = db
@@ -1962,10 +1977,11 @@ function requireRole(user, roles) {
 
 function clientIp(req) {
   if (process.env.TRUST_PROXY === "1") {
-    const forwarded = String(req?.headers?.["x-forwarded-for"] || "")
-      .split(",")[0]
-      .trim();
-    if (forwarded) return forwarded.slice(0, 64);
+    const parts = String(req?.headers?.["x-forwarded-for"] || "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => net.isIP(part) !== 0);
+    if (parts.length) return parts[0].slice(0, 64);
   }
   return req?.socket?.remoteAddress || "unknown";
 }
@@ -2381,14 +2397,43 @@ function shopView(row) {
   };
 }
 
-function barberRows() {
+function publicBarberView(row) {
+  const full = userView(row);
+  return {
+    id: full.id,
+    role: "barber",
+    name: full.name,
+    gender: full.gender,
+    location: full.location,
+    state: full.state,
+    ownerId: full.ownerId,
+    active: full.active,
+    delayBufferMinutes: full.delayBufferMinutes,
+    specialty: full.specialty || "",
+    tier: full.tier || "regular",
+    initials: full.initials || "",
+    photo: full.photo || "",
+    workPhotos: Array.isArray(full.workPhotos) ? full.workPhotos : [],
+    duties: full.duties || "",
+    shiftStart: full.shiftStart || "",
+    shiftEnd: full.shiftEnd || "",
+    breakStart: full.breakStart || "",
+    breakEnd: full.breakEnd || "",
+  };
+}
+
+function barberRows(viewer = null) {
   return db
     .prepare(
       "SELECT * FROM users WHERE role='barber' AND active=1 ORDER BY name",
     )
     .all()
     .map((row) => {
-      const barber = userView(row);
+      const canSeePrivate =
+        viewer &&
+        ((viewer.role === "owner" && row.owner_id === viewer.id) ||
+          (viewer.role === "barber" && row.id === viewer.id));
+      const barber = canSeePrivate ? userView(row) : publicBarberView(row);
       const shops = db
         .prepare(
           "SELECT shop_id FROM barber_shops WHERE barber_id=? ORDER BY shop_id",
@@ -2977,7 +3022,7 @@ function stateFor(user) {
     .all()
     .map(shopView);
   const visibleShopIds = new Set(shops.map((shop) => shop.id));
-  const staff = barberRows();
+  const staff = barberRows(user);
   const shopStaff = Object.fromEntries(
     shops.map((shop) => [shop.id, shop.barberIds]),
   );
@@ -3166,7 +3211,7 @@ function stateFor(user) {
       id: r.id,
       shopId: r.shop_id,
       barberId: r.barber_id,
-      appointmentId: r.appointment_id,
+      appointmentId: user?.role === "owner" ? r.appointment_id : "",
       customerName: r.customer_name,
       rating: r.rating,
       hygieneRating: r.hygiene_rating,
@@ -3404,18 +3449,25 @@ function getAdminKey() {
   return String(process.env.ADMIN_KEY || "").trim();
 }
 
+function hasValidAdminKey(req) {
+  const configured = getAdminKey();
+  if (!configured) return false;
+  const headerKey = String(req?.headers?.["x-admin-key"] || "").trim();
+  const authHeader = String(req?.headers?.authorization || "");
+  const bearerKey = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const supplied = headerKey || bearerKey;
+  if (!supplied) return false;
+  const a = Buffer.from(supplied, "utf8");
+  const b = Buffer.from(configured, "utf8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function requireAdminKey(req) {
   const configured = getAdminKey();
   if (!configured) {
     throw new HttpError(503, "ADMIN_KEY is not configured on the server.");
   }
-  const headerKey = String(req.headers["x-admin-key"] || "").trim();
-  const authHeader = String(req.headers.authorization || "");
-  const bearerKey = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-  const supplied = headerKey || bearerKey;
-  const a = Buffer.from(supplied, "utf8");
-  const b = Buffer.from(configured, "utf8");
-  if (!supplied || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  if (!hasValidAdminKey(req)) {
     throw new HttpError(403, "Invalid administrator credentials.");
   }
 }
@@ -3450,6 +3502,45 @@ function verifyRazorpaySignature(orderId, paymentId, signature, keySecret) {
   const a = Buffer.from(String(signature || "").trim(), "utf8");
   const b = Buffer.from(expected, "utf8");
   return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function verifyAndConsumeRazorpayProof(user, body, expectedPaise, purpose) {
+  const rz = getRazorpayConfig();
+  const orderId = String(body?.razorpayOrderId || "").trim();
+  const paymentId = String(body?.razorpayPaymentId || "").trim();
+  const signature = String(body?.razorpaySignature || "").trim();
+  if (!orderId || !paymentId || !signature) return false;
+  if (!rz.enabled) {
+    throw new HttpError(503, "Online payments are not configured.");
+  }
+  if (!verifyRazorpaySignature(orderId, paymentId, signature, rz.keySecret)) {
+    throw new HttpError(400, "Payment signature verification failed.");
+  }
+  const existingProof = db
+    .prepare("SELECT payment_id FROM verified_payment_proofs WHERE payment_id=?")
+    .get(paymentId);
+  if (existingProof) {
+    throw new HttpError(409, "This payment receipt has already been applied.");
+  }
+  const orderRow = db
+    .prepare("SELECT * FROM razorpay_orders WHERE id=?")
+    .get(orderId);
+  if (orderRow) {
+    if (orderRow.customer_id !== user.id || orderRow.status !== "created") {
+      throw new HttpError(400, "Payment order is invalid or already redeemed.");
+    }
+    if (Number(orderRow.amount_paise) < expectedPaise) {
+      throw new HttpError(400, "Payment amount is less than the required charge.");
+    }
+    db.prepare("UPDATE razorpay_orders SET status='paid', payment_id=? WHERE id=?").run(
+      paymentId,
+      orderId,
+    );
+  }
+  db.prepare(
+    "INSERT INTO verified_payment_proofs (payment_id,user_id,purpose,amount_paise,created_at) VALUES (?,?,?,?,?)",
+  ).run(paymentId, user.id, purpose, expectedPaise, nowIso());
+  return true;
 }
 
 function bootstrap(user) {
@@ -3495,17 +3586,17 @@ function cleanCustomerPhoto(value, label = "Profile photo") {
   const image = optionalText(value, label, 500);
   if (!image) return "";
   if (/^\/uploads\/[a-zA-Z0-9._-]+$/.test(image)) return image;
-  if (/^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/i.test(image)) {
+  if (/^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(image)) {
     return image;
   }
   let url;
   try {
     url = new URL(image);
   } catch {
-    throw new HttpError(400, `${label} must be a valid image URL or uploaded photo.`);
+    throw new HttpError(400, `${label} must be a valid HTTPS image URL or uploaded photo.`);
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:")
-    throw new HttpError(400, `${label} must use HTTP, HTTPS, or an uploaded image.`);
+  if (url.protocol !== "https:")
+    throw new HttpError(400, `${label} must use HTTPS or an uploaded image.`);
   if (url.href.length > 500)
     throw new HttpError(400, `${label} is too long.`);
   return url.href;
@@ -4224,7 +4315,6 @@ function createAppointment(customer, body, paymentOverride = null) {
 function syncCustomer(user, snapshot) {
   const profile = snapshot.customer || {};
   const name = requireText(profile.name, "Name", 120, 2);
-  const email = validEmail(profile.email);
   const phone = optionalText(profile.phone, "Phone", 40);
   const gender = validateGender(profile.gender, true);
   const preference = ["any", "male", "female", "nonbinary"].includes(
@@ -4242,11 +4332,9 @@ function syncCustomer(user, snapshot) {
       ? user.photo || ""
       : cleanCustomerPhoto(profile.photo, "Profile photo");
   db.prepare(
-    "UPDATE users SET name=?,email=?,email_lc=?,phone=?,gender=?,barber_preference=?,location=?,region=?,photo=? WHERE id=?",
+    "UPDATE users SET name=?,phone=?,gender=?,barber_preference=?,location=?,region=?,photo=? WHERE id=?",
   ).run(
     name,
-    email,
-    email,
     phone,
     gender,
     preference,
@@ -4567,16 +4655,12 @@ function syncOwner(user, snapshot) {
     10000,
     Math.max(1, Math.round(Number(settings.target) || 20)),
   );
-  const commissionRate = Math.min(
-    5,
-    Math.max(1, Math.round(Number(snapshot.commissionRate) || 3)),
-  );
   db.prepare(
     `
-    INSERT INTO owner_settings (owner_id,incentive_amount,incentive_target,commission_rate) VALUES (?,?,?,?)
-    ON CONFLICT(owner_id) DO UPDATE SET incentive_amount=excluded.incentive_amount,incentive_target=excluded.incentive_target,commission_rate=excluded.commission_rate
+    INSERT INTO owner_settings (owner_id,incentive_amount,incentive_target) VALUES (?,?,?)
+    ON CONFLICT(owner_id) DO UPDATE SET incentive_amount=excluded.incentive_amount,incentive_target=excluded.incentive_target
   `,
-  ).run(user.id, incentiveAmount, incentiveTarget, commissionRate);
+  ).run(user.id, incentiveAmount, incentiveTarget);
 
   const currentMonth = new Date().toISOString().slice(0, 7);
   const payroll =
@@ -4671,19 +4755,7 @@ function createSession(user, res, req = null) {
 }
 
 function clearSession(req, res) {
-  const cookies = Object.fromEntries(
-    String(req.headers.cookie || "")
-      .split(";")
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .map((item) => {
-        const index = item.indexOf("=");
-        return [
-          item.slice(0, index),
-          decodeURIComponent(item.slice(index + 1)),
-        ];
-      }),
-  );
+  const cookies = parseCookies(req);
   if (cookies.fm_session)
     db.prepare("DELETE FROM sessions WHERE token_hash=?").run(
       sha256(cookies.fm_session),
@@ -5853,6 +5925,21 @@ async function apiRoute(req, res, url) {
     return sendJson(res, 200, bootstrap(user));
   if (route === "GET /api/events") {
     requireRole(user, ["customer", "owner", "barber"]);
+    let totalStreams = 0;
+    for (const set of sseClients.values()) totalStreams += set.size;
+    if (totalStreams >= 500) {
+      throw new HttpError(503, "Too many live event streams are active right now.");
+    }
+    const existingSet = sseClients.get(user.id);
+    if (existingSet && existingSet.size >= 5) {
+      const oldest = existingSet.values().next().value;
+      if (oldest) {
+        removeSseClient(user.id, oldest);
+        try {
+          oldest.end();
+        } catch {}
+      }
+    }
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
@@ -5869,10 +5956,12 @@ async function apiRoute(req, res, url) {
       }
     }, 25000);
     keepAlive.unref();
-    req.on("close", () => {
+    const cleanup = () => {
       clearInterval(keepAlive);
       removeSseClient(user.id, res);
-    });
+    };
+    req.on("close", cleanup);
+    res.on("close", cleanup);
     return;
   }
   if (route === "POST /api/uploads") {
@@ -5926,6 +6015,19 @@ async function apiRoute(req, res, url) {
     const body = await readJson(req);
     const name = requireText(body.name ?? user.name, "Name", 120, 2);
     const email = validEmail(body.email ?? user.email);
+    const emailChanged = email !== user.email_lc;
+    if (emailChanged) {
+      const currentPwd = String(body.currentPassword || "");
+      if (!verifyPassword(currentPwd, user.password_salt, user.password_hash)) {
+        throw new HttpError(401, "Enter your current password to change your account email.");
+      }
+      const conflict = db
+        .prepare("SELECT id FROM users WHERE email_lc=? AND id<>?")
+        .get(email, user.id);
+      if (conflict) {
+        throw new HttpError(409, "That email address is already registered to another account.");
+      }
+    }
     const phone = optionalText(body.phone ?? user.phone, "Phone", 40);
     const gender = validateGender(body.gender ?? user.gender, true);
     const preference = ["any", "male", "female", "nonbinary"].includes(
@@ -5940,20 +6042,28 @@ async function apiRoute(req, res, url) {
       body.photo === undefined
         ? user.photo || ""
         : cleanCustomerPhoto(body.photo, "Profile photo");
-    db.prepare(
-      "UPDATE users SET name=?,email=?,email_lc=?,phone=?,gender=?,barber_preference=?,location=?,region=?,photo=? WHERE id=?",
-    ).run(
-      name,
-      email,
-      email,
-      phone,
-      gender,
-      preference,
-      location,
-      region,
-      photo,
-      user.id,
-    );
+    transaction(() => {
+      db.prepare(
+        "UPDATE users SET name=?,email=?,email_lc=?,phone=?,gender=?,barber_preference=?,location=?,region=?,photo=? WHERE id=?",
+      ).run(
+        name,
+        email,
+        email,
+        phone,
+        gender,
+        preference,
+        location,
+        region,
+        photo,
+        user.id,
+      );
+      if (emailChanged) {
+        db.prepare("DELETE FROM sessions WHERE user_id=?").run(user.id);
+      }
+    });
+    if (emailChanged) {
+      createSession(sqlUser.get(user.id), res, req);
+    }
     return sendJson(res, 200, bootstrap(sqlUser.get(user.id)));
   }
   if (route === "GET /api/search") {
@@ -6145,6 +6255,13 @@ async function apiRoute(req, res, url) {
     });
   }
   if (route === "POST /api/auth/forgot-password") {
+    enforceRateLimit(
+      apiRateLimits,
+      `reset-req-ip:${clientIp(req)}`,
+      15,
+      15 * 60 * 1000,
+      "Too many password reset requests from this connection. Please wait 15 minutes.",
+    );
     const body = await readJson(req);
     const role = String(body.role || "customer");
     if (!["customer", "owner", "barber"].includes(role))
@@ -6197,6 +6314,13 @@ async function apiRoute(req, res, url) {
     });
   }
   if (route === "POST /api/auth/reset-password") {
+    enforceRateLimit(
+      apiRateLimits,
+      `reset-verify-ip:${clientIp(req)}`,
+      20,
+      15 * 60 * 1000,
+      "Too many reset verification attempts from this connection. Please wait 15 minutes.",
+    );
     const body = await readJson(req);
     const role = String(body.role || "customer");
     if (!["customer", "owner", "barber"].includes(role))
@@ -6206,9 +6330,13 @@ async function apiRoute(req, res, url) {
       "Email or employee ID",
       254,
     ).toLowerCase();
+    const verifyKey = `reset-verify:${authAttemptKey(req, identifier)}`;
+    checkAuthRateLimit(verifyKey);
     const code = String(body.code || "").trim();
-    if (!/^\d{6}$/.test(code))
+    if (!/^\d{6}$/.test(code)) {
+      recordAuthFailure(verifyKey);
       throw new HttpError(400, "Enter the 6-digit verification code.");
+    }
     const newPassword = validPassword(body.newPassword);
 
     const account = db
@@ -6219,22 +6347,27 @@ async function apiRoute(req, res, url) {
     `,
       )
       .get(role, identifier, identifier);
-    if (!account)
+    if (!account) {
+      recordAuthFailure(verifyKey);
       throw new HttpError(400, "Invalid or expired reset code.");
+    }
 
     const resetRow = db
       .prepare(
         "SELECT * FROM password_resets WHERE user_id=? AND used=0 AND expires_at>? ORDER BY created_at DESC LIMIT 1",
       )
       .get(account.id, Date.now());
-    if (!resetRow || resetRow.attempts >= 5)
+    if (!resetRow || resetRow.attempts >= 5) {
+      recordAuthFailure(verifyKey);
       throw new HttpError(400, "Reset code expired or too many attempts. Request a new code.");
+    }
 
     const expected = Buffer.from(resetRow.code_hash, "hex");
     const actual = Buffer.from(sha256(code), "hex");
     const matches =
       expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
     if (!matches) {
+      recordAuthFailure(verifyKey);
       db.prepare("UPDATE password_resets SET attempts=attempts+1 WHERE id=?").run(
         resetRow.id,
       );
@@ -6251,6 +6384,8 @@ async function apiRoute(req, res, url) {
       );
       db.prepare("DELETE FROM sessions WHERE user_id=?").run(account.id);
     });
+    authFailures.delete(verifyKey);
+    authFailures.delete(`reset:${authAttemptKey(req, identifier)}`);
     authFailures.delete(authAttemptKey(req, account.email_lc));
     if (account.employee_id) {
       authFailures.delete(authAttemptKey(req, String(account.employee_id).toLowerCase()));
@@ -6263,12 +6398,23 @@ async function apiRoute(req, res, url) {
   }
   if (route === "POST /api/auth/change-password") {
     requireRole(user, ["customer", "owner", "barber"]);
+    enforceRateLimit(
+      apiRateLimits,
+      `chgpwd:${user.id}`,
+      10,
+      15 * 60 * 1000,
+      "Too many password change attempts. Please wait 15 minutes.",
+    );
+    const chgFailKey = `chgpwd-fail:${user.id}`;
+    checkAuthRateLimit(chgFailKey);
     const body = await readJson(req);
     const currentPassword = String(body.currentPassword || "");
     const newPassword = validPassword(body.newPassword);
     if (!verifyPassword(currentPassword, user.password_salt, user.password_hash)) {
+      recordAuthFailure(chgFailKey);
       throw new HttpError(401, "Current password is incorrect.");
     }
+    authFailures.delete(chgFailKey);
     const record = passwordRecord(newPassword);
     transaction(() => {
       db.prepare(
@@ -6285,6 +6431,19 @@ async function apiRoute(req, res, url) {
     });
   }
   if (route === "POST /api/auth/login") {
+    const ip = clientIp(req);
+    enforceRateLimit(
+      apiRateLimits,
+      `login-ip:${ip}`,
+      120,
+      15 * 60 * 1000,
+      "Too many sign-in attempts from this network. Please wait 15 minutes.",
+    );
+    const ipFailKey = `login-fail-ip:${ip}`;
+    const ipFailRec = apiRateLimits.get(ipFailKey);
+    if (ipFailRec && Date.now() - ipFailRec.startedAt < 15 * 60 * 1000 && ipFailRec.count >= 20) {
+      throw new HttpError(429, "Too many failed sign-in attempts from this network. Please wait 15 minutes.");
+    }
     const body = await readJson(req);
     const role = String(body.role || "");
     if (!["customer", "owner", "barber"].includes(role))
@@ -6317,6 +6476,13 @@ async function apiRoute(req, res, url) {
     );
     if (!account || !passwordMatches) {
       recordAuthFailure(attemptKey);
+      enforceRateLimit(
+        apiRateLimits,
+        ipFailKey,
+        20,
+        15 * 60 * 1000,
+        "Too many failed sign-in attempts from this network. Please wait 15 minutes.",
+      );
       throw new HttpError(401, "Email, employee ID, or password is incorrect.");
     }
     authFailures.delete(attemptKey);
@@ -6641,15 +6807,66 @@ async function apiRoute(req, res, url) {
     if (!svc) throw new HttpError(400, "Choose a valid service from this shop.");
     const packPrice = Math.max(0, svc.price * 4); // Buy 4 get 1 free -> 5 visits!
     const packId = randomId("pack");
-    db.prepare(
-      "INSERT INTO visit_packs (id,shop_id,customer_id,service_id,title,total_visits,remaining_visits,price,status,purchased_at) VALUES (?,?,?,?,?,5,5,?,'active',?)",
-    ).run(packId, shopId, user.id, serviceId, `${svc.name} · 5-Visit Pass`, packPrice, nowIso());
+    const packStatus = transaction(() => {
+      const paid =
+        packPrice === 0 ||
+        verifyAndConsumeRazorpayProof(user, body, packPrice * 100, "visit_pack");
+      const status = paid ? "active" : "pending";
+      db.prepare(
+        "INSERT INTO visit_packs (id,shop_id,customer_id,service_id,title,total_visits,remaining_visits,price,status,purchased_at) VALUES (?,?,?,?,?,5,5,?,?,?)",
+      ).run(packId, shopId, user.id, serviceId, `${svc.name} · 5-Visit Pass`, packPrice, status, nowIso());
+      return status;
+    });
     pushNotification(shopRow.owner_id, {
-      title: `Prepaid 5-Visit Pack Sold (₹${packPrice})`,
-      body: `${user.name} bought a 5-visit pass for ${svc.name} at ${shopRow.name}.`,
+      title:
+        packStatus === "active"
+          ? `Prepaid 5-Visit Pack Sold (₹${packPrice})`
+          : `New 5-Visit Pack Request (₹${packPrice})`,
+      body:
+        packStatus === "active"
+          ? `${user.name} bought a verified 5-visit pass for ${svc.name} at ${shopRow.name}.`
+          : `${user.name} requested a 5-visit pass for ${svc.name} at ${shopRow.name}. Confirm counter payment in Owner Console to activate.`,
       kind: "booking",
     });
-    return sendJson(res, 201, { id: packId, ...bootstrap(user) });
+    emitEvent([user.id, shopRow.owner_id], "pack.updated", { id: packId, status: packStatus });
+    return sendJson(res, 201, { id: packId, status: packStatus, ...bootstrap(user) });
+  }
+  const packPatchMatch = url.pathname.match(/^\/api\/packs\/([^/]+)$/);
+  if (req.method === "PATCH" && packPatchMatch) {
+    requireRole(user, ["owner"]);
+    const packId = decodeURIComponent(packPatchMatch[1]);
+    const body = await readJson(req);
+    const status = String(body.status || "");
+    if (!["active", "cancelled"].includes(status)) {
+      throw new HttpError(400, "Choose active or cancelled.");
+    }
+    const packRow = db
+      .prepare(
+        `
+      SELECT vp.*, s.owner_id, s.name AS shop_name
+      FROM visit_packs vp
+      JOIN shops s ON s.id=vp.shop_id
+      WHERE vp.id=? AND vp.status='pending' AND s.owner_id=?
+    `,
+      )
+      .get(packId, user.id);
+    if (!packRow) {
+      throw new HttpError(404, "Pending visit pack request not found in your shops.");
+    }
+    db.prepare("UPDATE visit_packs SET status=? WHERE id=?").run(status, packId);
+    pushNotification(packRow.customer_id, {
+      title:
+        status === "active"
+          ? "🎫 5-Visit Pass Activated ✓"
+          : "Prepaid pack request declined",
+      body:
+        status === "active"
+          ? `Your ${packRow.title} at ${packRow.shop_name} is ready to redeem at checkout.`
+          : `Your ${packRow.title} request at ${packRow.shop_name} was declined.`,
+      kind: "booking",
+    });
+    emitEvent([packRow.customer_id, user.id], "pack.updated", { id: packId, status });
+    return sendJson(res, 200, bootstrap(user));
   }
   const portfolioDelMatch = url.pathname.match(/^\/api\/portfolio\/([^/]+)$/);
   if (req.method === "DELETE" && portfolioDelMatch) {
@@ -6706,60 +6923,100 @@ async function apiRoute(req, res, url) {
     const body = await readJson(req);
     const billing = computeOwnerBilling(user.id);
     const due = Math.max(0, Number(billing?.netBalanceDue) || 0);
-    const amount = body.amount !== undefined
-      ? Math.max(1, Math.min(100000, Math.round(Number(body.amount) || 0)))
-      : due;
-    if (amount > 0) {
-      db.prepare(
-        "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
-      ).run(
-        randomId("led"),
-        user.id,
-        "",
-        "",
-        "settlement",
-        -amount,
-        `Platform commission settlement (${optionalText(body.method, "Method", 40) || "UPI / Razorpay"})`,
-        nowIso(),
-      );
-    }
+    const requested =
+      body.amount !== undefined
+        ? Math.max(1, Math.min(100000, Math.round(Number(body.amount) || 0)))
+        : due;
+    const amount = Math.min(due, requested);
+    const isAdmin = hasValidAdminKey(req);
+    transaction(() => {
+      const paidOnline =
+        !isAdmin &&
+        amount > 0 &&
+        verifyAndConsumeRazorpayProof(user, body, amount * 100, "commission_settle");
+      if (amount > 0 && !isAdmin && !paidOnline) {
+        throw new HttpError(
+          403,
+          "Platform commission settlement requires verified online payment or administrator approval.",
+        );
+      }
+      if (amount > 0) {
+        db.prepare(
+          "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
+        ).run(
+          randomId("led"),
+          user.id,
+          "",
+          "",
+          "settlement",
+          -amount,
+          `Platform commission settlement (${optionalText(body.method, "Method", 40) || "UPI / Razorpay"})`,
+          nowIso(),
+        );
+      }
+    });
     return sendJson(res, 200, bootstrap(user));
   }
   if (route === "POST /api/owner/billing-plan") {
     requireRole(user, ["owner"]);
     const body = await readJson(req);
+    const isAdmin = hasValidAdminKey(req);
+    const existingSettings =
+      db.prepare("SELECT * FROM owner_settings WHERE owner_id=?").get(user.id) || {};
+    const existingBilling = computeOwnerBilling(user.id);
     const plan = body.billingPlan === "monthly_pro" ? "monthly_pro" : "per_booking";
-    const rate = Math.min(5, Math.max(1, Math.round(Number(body.rate) || 3)));
-    const creditLimit = Math.max(100, Math.min(10000, Math.round(Number(body.creditLimit) || 500)));
+    const rate =
+      isAdmin && body.rate !== undefined
+        ? Math.min(5, Math.max(1, Math.round(Number(body.rate) || 3)))
+        : Math.min(5, Math.max(1, Number(existingSettings.commission_rate) || 3));
+    const creditLimit =
+      isAdmin && body.creditLimit !== undefined
+        ? Math.max(100, Math.min(10000, Math.round(Number(body.creditLimit) || 500)))
+        : Math.max(100, Math.min(10000, Number(existingSettings.credit_limit) || 500));
+    const alreadyPro = existingBilling?.billingPlan === "monthly_pro";
     const proPaidUntil =
       plan === "monthly_pro"
-        ? new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+        ? alreadyPro && existingBilling.proPaidUntil
+          ? existingBilling.proPaidUntil
+          : new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
         : "";
-    db.prepare(
-      `
-      INSERT INTO owner_settings (owner_id,commission_rate,billing_plan,credit_limit,pro_paid_until)
-      VALUES (?,?,?,?,?)
-      ON CONFLICT(owner_id) DO UPDATE SET
-        commission_rate=excluded.commission_rate,
-        billing_plan=excluded.billing_plan,
-        credit_limit=excluded.credit_limit,
-        pro_paid_until=CASE WHEN excluded.billing_plan='monthly_pro' THEN excluded.pro_paid_until ELSE owner_settings.pro_paid_until END
-    `,
-    ).run(user.id, rate, plan, creditLimit, proPaidUntil);
-    if (plan === "monthly_pro") {
+    transaction(() => {
+      if (plan === "monthly_pro" && !alreadyPro) {
+        const paidPro =
+          isAdmin || verifyAndConsumeRazorpayProof(user, body, 29900, "monthly_pro");
+        if (!paidPro) {
+          throw new HttpError(
+            403,
+            "Activating Pro Partner Pass (₹299/mo) requires verified payment or administrator approval.",
+          );
+        }
+      }
       db.prepare(
-        "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
-      ).run(
-        randomId("led"),
-        user.id,
-        "",
-        "",
-        "pro_subscription",
-        299,
-        `Pro Monthly Pass activated (0% commission till ${proPaidUntil})`,
-        nowIso(),
-      );
-    }
+        `
+        INSERT INTO owner_settings (owner_id,commission_rate,billing_plan,credit_limit,pro_paid_until)
+        VALUES (?,?,?,?,?)
+        ON CONFLICT(owner_id) DO UPDATE SET
+          commission_rate=excluded.commission_rate,
+          billing_plan=excluded.billing_plan,
+          credit_limit=excluded.credit_limit,
+          pro_paid_until=CASE WHEN excluded.billing_plan='monthly_pro' THEN excluded.pro_paid_until ELSE owner_settings.pro_paid_until END
+      `,
+      ).run(user.id, rate, plan, creditLimit, proPaidUntil);
+      if (plan === "monthly_pro" && !alreadyPro) {
+        db.prepare(
+          "INSERT INTO commission_ledger (id,owner_id,shop_id,appointment_id,entry_type,amount,note,created_at) VALUES (?,?,?,?,?,?,?,?)",
+        ).run(
+          randomId("led"),
+          user.id,
+          "",
+          "",
+          "pro_subscription",
+          299,
+          `Pro Monthly Pass activated (0% commission till ${proPaidUntil})`,
+          nowIso(),
+        );
+      }
+    });
     return sendJson(res, 200, bootstrap(user));
   }
   if (req.method === "GET" && url.pathname === "/api/kiosk") {
@@ -8264,7 +8521,7 @@ async function apiRoute(req, res, url) {
 }
 
 const APP_CSP =
-  "default-src 'self'; script-src 'self' https://checkout.razorpay.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 const FAVICON_SVG = Buffer.from(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#111827"/><path d="M20 14v36M44 14v36M20 24h24M20 40h24" stroke="#f9f8f2" stroke-width="4.5" stroke-linecap="round"/><circle cx="20" cy="24" r="4.5" fill="#c59b27"/><circle cx="44" cy="40" r="4.5" fill="#c59b27"/></svg>`,

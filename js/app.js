@@ -1687,18 +1687,19 @@
            <button class="button-primary" type="button" data-book-shop="${escapeHtml(nudge.shopId)}" data-book="${escapeHtml(nudge.serviceId)}">Rebook Now →</button>
          </div>`
       : "";
-    const activePacks = (state.visitPacks || []).filter((p) => Number(p.remainingVisits) > 0);
+    const activePacks = (state.visitPacks || []).filter((p) => Number(p.remainingVisits) > 0 && p.status !== "cancelled");
     const punchCardsHtml = activePacks.length
       ? activePacks
           .map((pack) => {
             const used = Math.max(0, Number(pack.totalVisits) - Number(pack.remainingVisits));
             const dots = Array.from({ length: Number(pack.totalVisits) || 5 }, (_, idx) => `<span class="punch-dot ${idx < used ? "used" : ""}"></span>`).join("");
+            const isPending = pack.status === "pending";
             return `<div class="panel" style="padding:12px 14px;margin-top:12px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
                 <strong>🎫 ${escapeHtml(pack.serviceName || pack.title || serviceFor(pack.serviceId, pack.shopId).name)} Pass</strong>
-                <span class="pack-badge">${Number(pack.remainingVisits)}/${Number(pack.totalVisits)} left</span>
+                <span class="pack-badge">${isPending ? "Pending salon approval" : `${Number(pack.remainingVisits)}/${Number(pack.totalVisits)} left`}</span>
               </div>
-              <p style="margin:4px 0 8px;font-size:12px;color:var(--muted)">${escapeHtml(pack.shopName || shopFor(pack.shopId).name)} · Redeem automatically at checkout</p>
+              <p style="margin:4px 0 8px;font-size:12px;color:var(--muted)">${escapeHtml(pack.shopName || shopFor(pack.shopId).name)} · ${isPending ? "Pay at salon counter to activate this pass" : "Redeem automatically at checkout"}</p>
               <div class="punch-dots">${dots}</div>
             </div>`;
           })
@@ -3592,10 +3593,10 @@
         </div>
         <form class="panel management-form" id="billing-plan-form" style="margin-bottom:12px">
           <div class="field"><label>Billing plan</label><select name="billingPlan"><option value="per_booking" ${billing.billingPlan === "per_booking" ? "selected" : ""}>Starter · Per Booking (${rate}% fee)</option><option value="monthly_pro" ${billing.billingPlan === "monthly_pro" ? "selected" : ""}>Pro Partner Pass · ₹299/mo (0% fee)</option></select></div>
-          <div class="field"><label>Starter fee rate (%)</label><select name="rate">${[1, 2, 3, 4, 5].map((v) => `<option value="${v}" ${rate === v ? "selected" : ""}>${v}%</option>`).join("")}</select></div>
-          <div class="field"><label>Pay-at-Shop Credit Limit (₹)</label><input name="creditLimit" type="number" min="100" max="10000" step="100" value="${Number(billing.creditLimit || 500)}" required /></div>
+          <div class="field"><label>Starter fee rate (Platform-set)</label><input value="${rate}% per completed booking" readonly /></div>
+          <div class="field"><label>Pay-at-Shop Credit Limit (Platform-set)</label><input value="${money(billing.creditLimit || 500)}" readonly /></div>
           <div class="field"><label>Gross Sales Overview</label><input value="${escapeHtml(`${attributed.length} visits · ${money(gross)}`)}" readonly /></div>
-          <button class="button-primary full" type="submit">Update billing plan &amp; credit limit</button>
+          <button class="button-primary full" type="submit">Update billing plan</button>
         </form>
         <div class="panel" style="overflow-x:auto;margin-bottom:12px">
           <div class="panel-heading"><strong>Recent Commission Ledger</strong><span>${(billing.ledger || []).length} entries</span></div>
@@ -3782,7 +3783,21 @@
           )
           .join("")
       : `<div class="empty-state">No membership requests for your shops.</div>`;
-    return `<div class="section-heading"><div><h2>Membership requests</h2></div></div><section class="panel"><div class="membership-requests">${rows}</div></section>`;
+    const visiblePacks = [...(state.visitPacks || [])]
+      .filter((pack) => ownerShopIds.has(pack.shopId))
+      .sort((a, b) => String(b.purchasedAt || "").localeCompare(String(a.purchasedAt || "")));
+    const packRows = visiblePacks.length
+      ? visiblePacks
+          .map(
+            (pack) => `<div class="membership-request"><div><strong>🎫 ${escapeHtml(pack.customerName || "Customer")} · ${escapeHtml(pack.title || pack.serviceName)} (${money(pack.price)})</strong><span>${escapeHtml(shopFor(pack.shopId).name)} · ${Number(pack.remainingVisits)}/${Number(pack.totalVisits)} left · ${escapeHtml(pack.status)}</span></div><div class="appointment-actions">${
+              pack.status === "pending"
+                ? `<button class="button-quiet" data-pack-action="approve" data-id="${escapeHtml(pack.id)}" type="button">Approve Paid Pack</button><button class="button-danger" data-pack-action="cancel" data-id="${escapeHtml(pack.id)}" type="button">Decline</button>`
+                : statusPill(pack.status)
+            }</div></div>`,
+          )
+          .join("")
+      : `<div class="empty-state">No prepaid 5-visit pack requests yet.</div>`;
+    return `<div class="section-heading"><div><h2>Membership requests</h2></div></div><section class="panel"><div class="membership-requests">${rows}</div></section><div class="section-heading"><div><h2>Prepaid 5-Visit Pack Approvals</h2></div></div><section class="panel"><div class="membership-requests">${packRows}</div></section>`;
   }
 
   function selectedGuestCount() {
@@ -4390,7 +4405,7 @@
     const packSel = document.getElementById("booking-pack");
     if (packField && packSel) {
       const matchingPacks = (state.visitPacks || []).filter(
-        (p) => p.shopId === shop?.id && Number(p.remainingVisits) > 0 && bookingCart.serviceIds.includes(p.serviceId),
+        (p) => p.shopId === shop?.id && p.status === "active" && Number(p.remainingVisits) > 0 && bookingCart.serviceIds.includes(p.serviceId),
       );
       const prevPack = packSel.value;
       packField.hidden = !matchingPacks.length;
@@ -4481,6 +4496,7 @@
       <div class="form-grid">
         <div class="field full"><label for="profile-name-input">Your name</label><input id="profile-name-input" name="name" required value="${escapeHtml(state.customer.name)}" /></div>
         <div class="field"><label for="profile-email-input">Email</label><input id="profile-email-input" name="email" type="email" required value="${escapeHtml(state.customer.email)}" /></div>
+        <div class="field"><label for="profile-email-password">Current password (if changing email)</label><input id="profile-email-password" name="currentPassword" type="password" autocomplete="current-password" placeholder="Leave blank if keeping email" /></div>
         <div class="field"><label for="profile-phone-input">Mobile number</label><input id="profile-phone-input" name="phone" type="tel" value="${escapeHtml(state.customer.phone || "")}" placeholder="+91 98..." /></div>
         <div class="field"><label for="profile-gender-select">Gender</label><select id="profile-gender-select" name="gender"><option value="" ${!state.customer.gender ? "selected" : ""}>Not selected</option><option value="female" ${state.customer.gender === "female" ? "selected" : ""}>Female</option><option value="male" ${state.customer.gender === "male" ? "selected" : ""}>Male</option><option value="nonbinary" ${state.customer.gender === "nonbinary" ? "selected" : ""}>Non-binary</option><option value="unspecified" ${state.customer.gender === "unspecified" ? "selected" : ""}>Prefer not to say</option></select></div>
         <div class="field"><label for="profile-barber-pref-select">Preferred barber / stylist gender</label><select id="profile-barber-pref-select" name="barberPreference"><option value="any" ${!state.customer.preferredBarberGender || state.customer.preferredBarberGender === "any" ? "selected" : ""}>Any gender</option><option value="female" ${state.customer.preferredBarberGender === "female" ? "selected" : ""}>Women stylists</option><option value="male" ${state.customer.preferredBarberGender === "male" ? "selected" : ""}>Men barbers</option><option value="nonbinary" ${state.customer.preferredBarberGender === "nonbinary" ? "selected" : ""}>Non-binary stylists</option></select></div>
@@ -6330,14 +6346,18 @@
       const serviceId = document.getElementById("shop-pack-service")?.value || "";
       if (!serviceId) return;
       try {
-        applyBootstrap(
-          await apiRequest("/api/packs/buy", {
-            method: "POST",
-            body: { shopId, serviceId },
-          }),
-        );
+        const res = await apiRequest("/api/packs/buy", {
+          method: "POST",
+          body: { shopId, serviceId },
+        });
+        applyBootstrap(res);
         render();
-        showToast("🎫 5-Visit Punch Card activated! Redeem anytime at checkout.");
+        const createdPack = (state.visitPacks || []).find((p) => p.id === res.id);
+        showToast(
+          createdPack?.status === "active"
+            ? "🎫 5-Visit Punch Card activated! Redeem anytime at checkout."
+            : "🎫 5-Visit Pack requested! Pay at salon counter for owner approval.",
+        );
       } catch (err) {
         showToast(err.message);
       }
@@ -6793,6 +6813,29 @@
         );
         render();
         showToast("Membership status updated.");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const packAct = event.target.closest("[data-pack-action]");
+    if (packAct && isOwner()) {
+      try {
+        applyBootstrap(
+          await apiRequest(`/api/packs/${encodeURIComponent(packAct.dataset.id)}`, {
+            method: "PATCH",
+            body: {
+              status: packAct.dataset.packAction === "approve" ? "active" : "cancelled",
+            },
+          }),
+        );
+        render();
+        showToast(
+          packAct.dataset.packAction === "approve"
+            ? "Prepaid 5-visit pack activated ✓"
+            : "Prepaid pack request declined.",
+        );
       } catch (err) {
         showToast(err.message);
       }
@@ -7255,8 +7298,6 @@
             method: "POST",
             body: {
               billingPlan: String(data.get("billingPlan") || "per_booking"),
-              rate: Number(data.get("rate") || 3),
-              creditLimit: Number(data.get("creditLimit") || 500),
             },
           }),
         );
@@ -7788,6 +7829,7 @@
             location: String(data.get("location") || ""),
             state: String(data.get("state") || "All India"),
             photo: String(data.get("photo") || "").trim(),
+            ...(String(data.get("currentPassword") || "") ? { currentPassword: String(data.get("currentPassword")) } : {}),
           },
         }),
       );
