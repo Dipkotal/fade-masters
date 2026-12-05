@@ -234,7 +234,7 @@
   const membershipPlan = { name: "Fresh Monthly", price: 499 };
   const emptyCustomer = {
     id: "", name: "", email: "", phone: "", gender: "",
-    preferredBarberGender: "any", location: "", state: "",
+    preferredBarberGender: "any", location: "", state: "", photo: "",
   };
 
   let services = [];
@@ -325,6 +325,9 @@
   let pendingClaimDirectory = null;
   let shopSearch = "";
   let stateFilter = "All India";
+  let districtFilter = "";
+  let manualAllIndiaSelected = false;
+  let hadSavedLoc = false;
   let serviceCategory = "All";
   let discoveryCategory = "All";
   let discoveryShortcut = ""; // feature 4: active category shortcut
@@ -365,6 +368,8 @@
         capturedLocation,
         pincodeQuery,
         stateFilter,
+        districtFilter,
+        manualAllIndiaSelected,
       };
       localStorage.setItem("fm_saved_location", JSON.stringify(payload));
     } catch {}
@@ -390,7 +395,15 @@
         }
         if (typeof parsed.pincodeQuery === "string") pincodeQuery = parsed.pincodeQuery;
         if (typeof parsed.stateFilter === "string" && parsed.stateFilter) stateFilter = parsed.stateFilter;
-        return Boolean(locationCoordinates || capturedLocation || pincodeQuery);
+        if (typeof parsed.districtFilter === "string") districtFilter = parsed.districtFilter;
+        manualAllIndiaSelected = Boolean(parsed.manualAllIndiaSelected);
+        return Boolean(
+          locationCoordinates ||
+          capturedLocation ||
+          pincodeQuery ||
+          (stateFilter && stateFilter !== "All India") ||
+          manualAllIndiaSelected
+        );
       }
     } catch {}
     return false;
@@ -412,7 +425,7 @@
       return;
     }
     if (stateFilter && stateFilter !== "All India") {
-      label.textContent = `${stateFilter} · Change PIN`;
+      label.textContent = `${districtFilter ? `${districtFilter}, ${stateFilter}` : stateFilter} · Change PIN`;
       return;
     }
     label.textContent = "All India · Set GPS / PIN";
@@ -558,7 +571,22 @@
     selectedShopId = shops.some((shop) => shop.id === previousShopId)
       ? previousShopId
       : shops[0]?.id || "";
-    if (!stateFilter || stateFilter === "All India") {
+    if (currentUser === "customer") {
+      if (!manualAllIndiaSelected && !hadSavedLoc) {
+        if ((!stateFilter || stateFilter === "All India") && state.customer.state) {
+          stateFilter = state.customer.state;
+        }
+        if (
+          !districtFilter &&
+          !locationCoordinates &&
+          !capturedLocation &&
+          state.customer.location &&
+          stateFilter === state.customer.state
+        ) {
+          districtFilter = state.customer.location;
+        }
+      }
+    } else if (!manualAllIndiaSelected && (!stateFilter || stateFilter === "All India")) {
       stateFilter = state.customer.state || state.selectedState || "All India";
     }
     if (currentUser) connectEvents();
@@ -615,9 +643,10 @@
     const raw = String(value || "").trim();
     if (!raw) return "";
     if (/^\/(uploads|assets\/images)\/[a-zA-Z0-9._-]+$/.test(raw)) return raw;
+    if (/^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(raw)) return raw;
     try {
       const url = new URL(raw, window.location.href);
-      return url.protocol === "https:" ? url.href : "";
+      return url.protocol === "https:" || url.origin === window.location.origin ? url.href : "";
     } catch {
       return "";
     }
@@ -751,6 +780,54 @@
       (shop) => !["male", "female"].includes(g) || servicesForCustomer(shop).length > 0,
     );
   };
+
+  function shopSupportsWing(shop, wing) {
+    if (!wing || wing === "all" || wing === "registered") return true;
+    const svcs = servicesForShop(shop);
+    const hasTarget = svcs.some((s) => serviceAudience(s) === wing);
+    const hasOpposite = svcs.some((s) => serviceAudience(s) === (wing === "male" ? "female" : "male"));
+    const hasUnisex = svcs.some((s) => serviceAudience(s) === "all");
+    return hasTarget || (!hasOpposite && hasUnisex);
+  }
+
+  function normalizeAreaToken(val) {
+    return String(val || "")
+      .toLowerCase()
+      .replace(/\b(urban|rural|suburban|city|district|metropolitan|ncr)\b/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function shopMatchesLocalArea(shop, areaName) {
+    const raw = String(areaName || "").trim().toLowerCase();
+    if (!raw) return false;
+    const haystack = `${shop.area || ""} ${shop.city || ""} ${shop.address || ""} ${shop.region || ""}`.toLowerCase();
+    if (haystack.includes(raw)) return true;
+    const norm = normalizeAreaToken(raw);
+    if (norm.length >= 3 && haystack.includes(norm)) return true;
+    const shopCityNorm = normalizeAreaToken(shop.city || "");
+    if (shopCityNorm.length >= 3 && raw.includes(shopCityNorm)) return true;
+    const stopWords = new Set(["east", "west", "north", "south", "central", "new", "old", "upper", "lower"]);
+    const words = norm.split(/\s+/).filter((w) => w.length >= 4 && !stopWords.has(w));
+    return words.some((w) => haystack.includes(w));
+  }
+
+  function currentLocalAreaLabel() {
+    if (capturedLocation?.area || capturedLocation?.city || capturedLocation?.district) {
+      const place = capturedLocation.area && capturedLocation.city && capturedLocation.area !== capturedLocation.city
+        ? `${capturedLocation.area}, ${capturedLocation.city}`
+        : (capturedLocation.city || capturedLocation.district || capturedLocation.area);
+      return capturedLocation.pincode ? `${place} (${capturedLocation.pincode})` : place;
+    }
+    if (capturedLocation?.pincode) return `PIN ${capturedLocation.pincode}`;
+    if (locationCoordinates) return "your GPS area";
+    if (manualAllIndiaSelected || (stateFilter === "All India" && !districtFilter && !locationCoordinates && !capturedLocation)) {
+      return "All India";
+    }
+    if (districtFilter && stateFilter !== "All India") return `${districtFilter}, ${stateFilter}`;
+    if (stateFilter && stateFilter !== "All India") return stateFilter;
+    return "All India";
+  }
 
   const barberFor = (id) =>
     barbers.find((barber) => barber.id === id) || {
@@ -1000,7 +1077,7 @@
       cmdkModal.hidden &&
       bookingCart.shopId &&
       bookingCart.serviceIds.length > 0 &&
-      (currentView === "services" || (currentView === "shops" && selectedShopDetailId));
+      (currentView === "services" || Boolean(selectedShopDetailId));
     bar.hidden = !active;
     if (!active) return;
     const shop = shopFor(bookingCart.shopId);
@@ -1011,6 +1088,7 @@
       `${items.length} ${items.length === 1 ? "service" : "services"} · ${duration} min · ${money(total)}`;
     document.getElementById("cart-bar-sub").textContent =
       `${shop.name}${bookingCart.promoCode ? ` · Promo ${bookingCart.promoCode}` : ""}`;
+    window.FadeLuxury3D?.onCartSync?.();
   }
 
   function renderNotifications() {
@@ -1120,14 +1198,46 @@
           ? signedInBarber?.name || "Barber"
           : state.owners.find((owner) => owner.id === signedInOwnerId)?.name || "Shop owner";
     document.getElementById("profile-role").textContent = signedIn ? currentRoleLabel() : "Browse menus & shops";
-    document.getElementById("profile-avatar").textContent = !signedIn
+    const avatarEl = document.getElementById("profile-avatar");
+    const avatarInitials = !signedIn
       ? "FM"
       : currentUser === "customer"
         ? initials(state.customer.name) || "FM"
         : signedInBarber?.initials || "FM";
-    document.getElementById("session-role").textContent = signedIn
-      ? currentRoleLabel()
-      : tr("topbar.guestBrowsing", "Guest browsing");
+    const customerAvatarUrl = currentUser === "customer" ? safeImageUrl(state.customer?.photo) : "";
+    if (avatarEl) {
+      if (customerAvatarUrl) {
+        avatarEl.classList.add("has-photo");
+        avatarEl.innerHTML = `<img src="${escapeHtml(customerAvatarUrl)}" alt="${escapeHtml(state.customer.name || "Profile")}" referrerpolicy="no-referrer" />`;
+        const avatarImg = avatarEl.querySelector("img");
+        if (avatarImg) {
+          avatarImg.addEventListener("error", () => {
+            avatarEl.classList.remove("has-photo");
+            avatarEl.textContent = avatarInitials;
+          });
+        }
+      } else {
+        avatarEl.classList.remove("has-photo");
+        avatarEl.textContent = avatarInitials;
+      }
+    }
+    const sidebarProfileEl = document.querySelector(".sidebar .profile");
+    if (sidebarProfileEl) {
+      const clickable = currentUser === "customer";
+      sidebarProfileEl.classList.toggle("is-clickable", clickable);
+      sidebarProfileEl.setAttribute("role", clickable ? "button" : "presentation");
+      sidebarProfileEl.setAttribute("tabindex", clickable ? "0" : "-1");
+      sidebarProfileEl.title = clickable ? "Open profile menu & settings" : "";
+    }
+    const sessionRoleEl = document.getElementById("session-role");
+    if (sessionRoleEl) {
+      sessionRoleEl.textContent = signedIn
+        ? currentRoleLabel()
+        : tr("topbar.guestBrowsing", "Guest browsing");
+      const clickable = currentUser === "customer";
+      sessionRoleEl.classList.toggle("is-clickable", clickable);
+      sessionRoleEl.title = clickable ? "Open profile menu & settings" : "";
+    }
 
     document.getElementById("account-button").hidden = currentUser !== "customer";
     document.getElementById("security-button").hidden = !signedIn;
@@ -1179,6 +1289,20 @@
     }
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
+    const resolvedView = isOwner()
+      ? "owner"
+      : currentUser === "barber"
+        ? "barber"
+        : selectedShopDetailId
+          ? "shop-detail"
+          : currentView;
+    window.FadeLuxury3D?.onRender?.({
+      view: resolvedView,
+      currentUser,
+      customerGender: state.customer?.gender,
+      activeSegment,
+      maxDistanceKm: discoveryFilters.maxDistanceKm,
+    });
   }
 
   function welcome(eyebrow, title, copy, button = true) {
@@ -1538,7 +1662,14 @@
     const list = mine.length
       ? mine.map((a) => appointmentCard(a)).join("")
       : `<div class="empty-state"><strong>Nothing on the books just yet.</strong>Explore nearby salons and add services to book your chair.</div>`;
-    const nearBy = visibleShops().slice(0, 2);
+    const nearBy = visibleShops().slice(0, 4);
+    const localAreaLabel = currentLocalAreaLabel();
+    const customerAreaTitle = `Registered Salons in ${localAreaLabel}`;
+    const customerAreaSub = locationCoordinates
+      ? `Nearest registered studios within ${discoveryFilters.maxDistanceKm || 40} km · instant online booking.`
+      : localAreaLabel === "All India"
+        ? "Bookable registered studios across India with live slots and verified pricing."
+        : `Registered studios serving ${localAreaLabel} · instant online booking.`;
     const membership = membershipForCustomer();
 
     const nudge = state.overdueNudge;
@@ -1631,13 +1762,20 @@
         </aside>
       </div>
       <div class="discovery-summary">
-        <div><h2>Popular near you</h2><p>Top registered salons in ${escapeHtml(stateFilter)}.</p></div>
+        <div><h2>${escapeHtml(customerAreaTitle)}</h2><p>${escapeHtml(customerAreaSub)}</p></div>
         <button class="section-link" type="button" data-view="shops">Explore all →</button>
       </div>
       <div class="shop-grid">${
         nearBy.length
           ? nearBy.map(shopCard).join("")
-          : `<div class="empty-search">No registered shops found in ${escapeHtml(stateFilter)} yet. Switch to All India or explore nearby on Google Maps.</div>`
+          : `<div class="empty-search">
+              <strong>No registered salons in ${escapeHtml(localAreaLabel)} yet.</strong>
+              <p style="margin:6px 0 12px">Explore registered studios across India or change your State / District filter.</p>
+              <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+                ${districtFilter && stateFilter !== "All India" ? `<button class="button-secondary" type="button" data-show-state-only="${escapeHtml(stateFilter)}">Show all in ${escapeHtml(stateFilter)}</button>` : ""}
+                <button class="button-primary" type="button" data-show-all-india>Show All India</button>
+              </div>
+            </div>`
       }</div>
     `;
   }
@@ -1675,10 +1813,23 @@
   function visibleShops() {
     const query = shopSearch.trim().toLowerCase();
     const favSet = new Set(state.favorites || []);
+    const activePin = String(capturedLocation?.pincode || (/^\d{6}$/.test(pincodeQuery.trim()) ? pincodeQuery.trim() : "")).trim();
+    const activeAreaHint = districtFilter || capturedLocation?.city || capturedLocation?.district || capturedLocation?.area || (currentUser === "customer" ? state.customer?.location : "") || "";
+
     let results = customerShopListings().filter((shop) => {
-      if (!query && !locationCoordinates && stateFilter !== "All India" && shop.region !== stateFilter)
-        return false;
-      if (locationCoordinates && nearbyShopIds && !nearbyShopIds.has(shop.id)) return false;
+      const pinMatch = Boolean(activePin && shop.pincode && String(shop.pincode).trim() === activePin);
+      if (locationCoordinates) {
+        if (nearbyShopIds && !nearbyShopIds.has(shop.id) && !pinMatch) return false;
+      } else if (!query) {
+        if (activePin && capturedLocation) {
+          const sameState = stateFilter === "All India" || shop.region === stateFilter;
+          const areaHit = shopMatchesLocalArea(shop, capturedLocation.city || capturedLocation.district || capturedLocation.area);
+          if (!pinMatch && !(sameState && areaHit)) return false;
+        } else if (stateFilter !== "All India") {
+          if (shop.region !== stateFilter) return false;
+          if (districtFilter && !shopMatchesLocalArea(shop, districtFilter)) return false;
+        }
+      }
       const svcs = servicesForCustomer(shop).map((s) => serviceFor(s.id, shop.id));
       const minPrice = svcs.length ? Math.min(...svcs.map((s) => s.price)) : 999999;
       if (discoveryCategory !== "All" && !svcs.some((s) => s.category === discoveryCategory))
@@ -1705,7 +1856,7 @@
       }
       if (!query) return true;
       const shopBlob = [
-        shop.name, shop.area, shop.city, shop.region, shop.address, shop.tag,
+        shop.name, shop.area, shop.city, shop.region, shop.address, shop.tag, shop.pincode || "",
         "salon", "parlour", "barber shop", "grooming",
       ].join(" ");
       const svcBlob = svcs.map((s) => `${s.name} ${s.category} ${s.description || ""}`).join(" ");
@@ -1730,21 +1881,31 @@
               shop.lng,
             )
           : shop.distanceKm ?? null;
-      return { ...shop, minPrice, distanceKm, matchedServices };
+      const pinHit = Boolean(activePin && shop.pincode && String(shop.pincode).trim() === activePin);
+      const areaHit = Boolean(activeAreaHint && shopMatchesLocalArea(shop, activeAreaHint));
+      const localPriority = pinHit ? 2 : areaHit ? 1 : 0;
+      return { ...shop, minPrice, distanceKm, matchedServices, localPriority };
     });
 
     if (locationCoordinates) {
       const limitKm = discoveryFilters.maxDistanceKm > 0 ? discoveryFilters.maxDistanceKm : 40;
-      results = results.filter((s) => s.distanceKm === null || s.distanceKm <= limitKm);
+      results = results.filter((s) => s.localPriority >= 2 || s.distanceKm === null || s.distanceKm <= limitKm);
     }
 
     results.sort((a, b) => {
-      if (discoveryFilters.sort === "distance")
+      if (discoveryFilters.sort === "distance") {
+        if (b.localPriority !== a.localPriority && !locationCoordinates) return b.localPriority - a.localPriority;
         return (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999);
+      }
       if (discoveryFilters.sort === "rating")
         return (Number(b.rating) || 0) - (Number(a.rating) || 0);
       if (discoveryFilters.sort === "price_asc") return a.minPrice - b.minPrice;
-      if (locationCoordinates) return (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999);
+      if (locationCoordinates) {
+        if (b.localPriority !== a.localPriority && b.localPriority === 2) return 1;
+        if (a.localPriority !== b.localPriority && a.localPriority === 2) return -1;
+        return (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999);
+      }
+      if (b.localPriority !== a.localPriority) return b.localPriority - a.localPriority;
       return (Number(b.rating) || 0) - (Number(a.rating) || 0);
     });
     return results;
@@ -2186,16 +2347,20 @@
     </article>`;
   }
 
+  const hasFiniteCoord = (v) =>
+    v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+
   function unifiedNearbyItems(registeredResults = visibleShops()) {
     const refLat = locationCoordinates?.latitude ?? capturedLocation?.lat ?? null;
     const refLng = locationCoordinates?.longitude ?? capturedLocation?.lng ?? null;
-    const hasRef = Number.isFinite(Number(refLat)) && Number.isFinite(Number(refLng));
-    const query = shopSearch.trim().toLowerCase();
+    const hasRef = hasFiniteCoord(refLat) && hasFiniteCoord(refLng);
+    const seg = directorySegment === "female" || directorySegment === "male" ? directorySegment : "all";
 
     const items = [];
     for (const shop of registeredResults) {
-      let dist = Number.isFinite(Number(shop.distanceKm)) ? Number(shop.distanceKm) : null;
-      if (dist === null && hasRef && Number.isFinite(Number(shop.lat)) && Number.isFinite(Number(shop.lng))) {
+      if (!shopSupportsWing(shop, seg)) continue;
+      let dist = hasFiniteCoord(shop.distanceKm) ? Number(shop.distanceKm) : null;
+      if (dist === null && hasRef && hasFiniteCoord(shop.lat) && hasFiniteCoord(shop.lng)) {
         dist = distanceBetween(Number(refLat), Number(refLng), Number(shop.lat), Number(shop.lng));
       }
       if (dist !== null) shop.distanceKm = dist;
@@ -2203,62 +2368,23 @@
       items.push({ kind: "registered", dist, item: shop });
     }
 
-    if (directorySegment !== "registered") {
-      for (const dir of directoryListings) {
-        if (directorySegment === "female" && dir.audience === "male") continue;
-        if (directorySegment === "male" && dir.audience === "female") continue;
-        if (discoveryFilters.verifiedPhoneOnly && !String(dir.phone || "").trim()) continue;
-        if (discoveryFilters.openNow && !isDirectoryOpenNow(dir.open)) continue;
-        if (discoveryFilters.minRating > 0) {
-          const r = ratingForDirectoryItem(dir);
-          if (!r || r.avg < discoveryFilters.minRating) continue;
-        }
-        if (discoveryFilters.offersOnly || discoveryFilters.maxPrice > 0 || discoveryFilters.favoritesOnly) continue;
-        const shopDirBlob = `${dir.name} ${dir.typeLabel} ${dir.address} ${dir.area} ${dir.city} ${dir.region} ${dir.pincode} ${dir.phone || ""}`;
-        const svcDirBlob = `${dir.typeLabel} ${dir.audience === "female" ? "womens beauty parlour hair facial threading waxing bridal makeup nails spa" : dir.audience === "male" ? "mens barber haircut fade shave beard trim grooming" : "unisex salon haircut hair styling facial grooming"}`;
-        const textBlob = shopDirBlob;
-        if (query) {
-          if (searchScope === "service") {
-            if (!fuzzyContains(svcDirBlob, query)) continue;
-          } else if (!fuzzyContains(shopDirBlob, query)) {
-            continue;
-          }
-        }
-        if (discoveryFilters.specialtyChip === "bridal") {
-          const lower = textBlob.toLowerCase();
-          if (dir.audience === "male" || (!/(bridal|ladies|women|beauty|parlour|parlor|glow|facial|nail|makeup)/.test(lower) && dir.audience !== "female")) continue;
-        } else if (discoveryFilters.specialtyChip === "fade") {
-          const lower = textBlob.toLowerCase();
-          if (dir.audience === "female" || (!/(barber|gents|men|fade|beard|shave|hair|salon|saloon)/.test(lower) && dir.audience !== "male")) continue;
-        }
-        if (!matchesDiscoveryShortcut(textBlob, dir.audience, discoveryShortcut)) continue;
-        let dist = Number.isFinite(Number(dir.distanceKm)) ? Number(dir.distanceKm) : null;
-        if (dist === null && hasRef && Number.isFinite(Number(dir.lat)) && Number.isFinite(Number(dir.lng))) {
-          dist = distanceBetween(Number(refLat), Number(refLng), Number(dir.lat), Number(dir.lng));
-        }
-        if (discoveryFilters.maxDistanceKm > 0 && dist !== null && dist > discoveryFilters.maxDistanceKm) continue;
-        items.push({ kind: "directory", dist, item: dir });
-      }
-    }
-
     if (discoveryFilters.sort === "rating") {
-      items.sort((a, b) => {
-        const ra = a.kind === "registered" ? (Number(a.item.rating) || 0) : (ratingForDirectoryItem(a.item)?.avg || 0);
-        const rb = b.kind === "registered" ? (Number(b.item.rating) || 0) : (ratingForDirectoryItem(b.item)?.avg || 0);
-        if (Math.abs(rb - ra) > 0.05) return rb - ra;
-        return a.kind === "registered" ? -1 : 1;
-      });
+      items.sort((a, b) => (Number(b.item.rating) || 0) - (Number(a.item.rating) || 0));
+    } else if (discoveryFilters.sort === "price_asc") {
+      items.sort((a, b) => (a.item.minPrice ?? 999999) - (b.item.minPrice ?? 999999));
     } else if (hasRef || discoveryFilters.sort === "distance") {
       items.sort((a, b) => {
-        const da = a.dist ?? 99999;
-        const db = b.dist ?? 99999;
-        if (Math.abs(da - db) > 0.05) return da - db;
-        return a.kind === "registered" ? -1 : 1;
+        if ((b.item.localPriority || 0) !== (a.item.localPriority || 0) && (b.item.localPriority === 2 || a.item.localPriority === 2)) {
+          return (b.item.localPriority || 0) - (a.item.localPriority || 0);
+        }
+        return (a.dist ?? 99999) - (b.dist ?? 99999);
       });
     } else {
       items.sort((a, b) => {
-        if (a.kind !== b.kind) return a.kind === "registered" ? -1 : 1;
-        return 0;
+        if ((b.item.localPriority || 0) !== (a.item.localPriority || 0)) {
+          return (b.item.localPriority || 0) - (a.item.localPriority || 0);
+        }
+        return (Number(b.item.rating) || 0) - (Number(a.item.rating) || 0);
       });
     }
     return items.slice(0, 40);
@@ -2367,66 +2493,49 @@
   }
 
   function renderDirectoryCardsMarkup(registeredResults = visibleShops()) {
-    if (directoryMeta.loading && !registeredResults.length) {
-      return `<div class="empty-search">Loading nearby salons &amp; Women's Beauty Parlours near you…</div>`;
-    }
     const items = unifiedNearbyItems(registeredResults);
     if (!items.length) {
-      return `<div class="empty-search"><strong>No salons or beauty parlours match this filter yet.</strong><br>Missing your neighborhood shop? Add it cleanly in 10 seconds so everyone in this pincode can discover it!<div class="empty-launch-actions" style="margin-top:10px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="button-primary" type="button" data-open-add-missing>＋ Add Missing Local Salon / Parlour</button><a class="button-quiet" href="${escapeHtml(googleMapsNearbySalonsUrl())}" target="_blank" rel="noopener noreferrer">Open 5 km in Google Maps ↗</a></div></div>`;
+      const areaLabel = currentLocalAreaLabel();
+      return `<div class="empty-search">
+        <strong>No registered salons in ${escapeHtml(areaLabel)} match this filter yet.</strong>
+        <p style="margin:6px 0 12px">Try clearing your search filters or view all registered studios across India.</p>
+        <div class="empty-launch-actions" style="margin-top:10px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+          ${districtFilter && stateFilter !== "All India" ? `<button class="button-secondary" type="button" data-show-state-only="${escapeHtml(stateFilter)}">Show all in ${escapeHtml(stateFilter)}</button>` : ""}
+          <button class="button-primary" type="button" data-show-all-india>Show All India</button>
+        </div>
+      </div>`;
     }
     return `<div class="unified-results-list">${items
-      .map((entry) => (entry.kind === "registered" ? shopCard(entry.item) : directoryCard(entry.item)))
+      .map((entry) => shopCard(entry.item))
       .join("")}</div>`;
   }
 
   function renderDirectorySection(registeredResults = visibleShops()) {
+    if (directorySegment === "registered") directorySegment = "all";
     const unified = unifiedNearbyItems(registeredResults);
-    const regCount = unified.filter((i) => i.kind === "registered").length;
-    const dirCount = unified.filter((i) => i.kind === "directory").length;
-    const within5KmCount = unified.filter((i) => i.dist !== null && i.dist <= 5).length;
+    const regCount = unified.length;
+    const areaLabel = currentLocalAreaLabel();
+    const headingText = `Registered Salons in ${escapeHtml(areaLabel)}`;
     const sourceCopy = capturedLocation || locationCoordinates
-      ? `Sorted strictly nearest-first within ${discoveryFilters.maxDistanceKm || 25} km (${regCount} Registered · ${dirCount} Nearby Local Listings).`
-      : `Sorted across India (${regCount} Registered · Book Online, ${dirCount} Local Directory · Listing Only). Share GPS or enter any 6-digit pincode.`;
-    const hasLoc = Boolean(capturedLocation || locationCoordinates);
-    const areaTitle = capturedLocation?.area || capturedLocation?.city || (capturedLocation?.pincode ? `PIN ${capturedLocation.pincode}` : "your 5 km area");
-    const launchStrip =
-      hasLoc && within5KmCount === 0
-        ? `<div class="launch-strip">
-            <span><strong>0 shops mapped within 5 km of ${escapeHtml(areaTitle)} yet.</strong> Free open maps mostly cover major towns (20+ km). Add any local shop in 10 sec or open Google Maps for all 5 km shops:</span>
-            <div class="launch-strip-actions">
-              <button class="button-primary" type="button" data-open-add-missing>＋ Add Local 5 km Shop</button>
-              <a class="button-secondary" href="${escapeHtml(googleMapsNearbySalonsUrl())}" target="_blank" rel="noopener noreferrer">View 5 km on Google Maps ↗</a>
-              ${demoSeedEnabled && shops.length === 0 ? `<button class="button-quiet" type="button" data-seed-demo>Load sample demos</button>` : ""}
-            </div>
-          </div>`
-        : shops.length === 0
-          ? `<div class="launch-strip">
-              <span><strong>Local shop missing in your town/pincode?</strong> Add any salon or beauty parlour below, or register your own studio free.</span>
-              <div class="launch-strip-actions">
-                <button class="button-secondary" type="button" data-open-add-missing>＋ Add Missing Salon / Parlour</button>
-                ${demoSeedEnabled ? `<button class="button-quiet" type="button" data-seed-demo>Load sample demos</button>` : ""}
-                <button class="button-primary" type="button" data-open-auth-owner>List your salon →</button>
-              </div>
-            </div>`
-          : "";
+      ? `Sorted nearest-first within ${discoveryFilters.maxDistanceKm || 40} km (${regCount} registered ${regCount === 1 ? "studio" : "studios"} · instant online booking).`
+      : areaLabel === "All India"
+        ? `Showing ${regCount} registered ${regCount === 1 ? "studio" : "studios"} across India · share GPS or pick State & District.`
+        : `Showing ${regCount} registered ${regCount === 1 ? "studio" : "studios"} in ${areaLabel} · instant online booking.`;
 
     return `<section class="directory-section" id="directory-section">
       <div class="discovery-summary">
         <div>
-          <h2>Salons &amp; Women's Beauty Parlours Near You</h2>
+          <h2>${headingText}</h2>
           <p id="directory-source-copy">${escapeHtml(sourceCopy)}</p>
         </div>
-        <span class="shop-count" id="directory-count-pill">${unified.length} ${unified.length === 1 ? "listing" : "listings"}</span>
+        <span class="shop-count" id="directory-count-pill">${regCount} ${regCount === 1 ? "studio" : "studios"}</span>
       </div>
-      ${launchStrip}
       <div class="directory-controls">
-        <div class="directory-tabs" role="group" aria-label="Filter nearby feed">
-          <button class="filter-button ${directorySegment === "all" ? "active" : ""}" type="button" data-dir-segment="all">All Nearby</button>
-          <button class="filter-button ${directorySegment === "registered" ? "active" : ""}" type="button" data-dir-segment="registered">★ Registered · Book Online</button>
-          <button class="filter-button ${directorySegment === "female" ? "active" : ""}" type="button" data-dir-segment="female">Women's Beauty Parlours</button>
-          <button class="filter-button ${directorySegment === "male" ? "active" : ""}" type="button" data-dir-segment="male">Men's Barber Studios</button>
+        <div class="directory-tabs" role="group" aria-label="Filter registered salons">
+          <button class="filter-button ${directorySegment === "all" ? "active" : ""}" type="button" data-dir-segment="all">All Studios</button>
+          <button class="filter-button ${directorySegment === "female" ? "active" : ""}" type="button" data-dir-segment="female">Women's Wing</button>
+          <button class="filter-button ${directorySegment === "male" ? "active" : ""}" type="button" data-dir-segment="male">Men's Wing</button>
         </div>
-        <button class="button-secondary" type="button" data-open-add-missing>＋ Add Missing Local Shop</button>
       </div>
       <div id="directory-grid-wrap">${renderDirectoryCardsMarkup(registeredResults)}</div>
     </section>`;
@@ -2528,10 +2637,16 @@
       ? `📍 ${escapeHtml(capturedLocation.fullAddress)}`
       : locationCoordinates
         ? `📍 GPS (${locationCoordinates.latitude.toFixed(4)}, ${locationCoordinates.longitude.toFixed(4)})`
-        : `${escapeHtml(stateFilter)} · click ◎ Use GPS or enter any 6-digit Indian pincode`;
+        : `${escapeHtml(districtFilter && stateFilter !== "All India" ? `${districtFilter}, ${stateFilter}` : stateFilter)} · click ◎ Use GPS or enter any 6-digit Indian pincode`;
     const regionOptions = `<option value="All India" ${!locationCoordinates && stateFilter === "All India" ? "selected" : ""}>All India</option>${indiaRegions
       .map((region) => `<option ${!locationCoordinates && stateFilter === region ? "selected" : ""} value="${escapeHtml(region)}">${escapeHtml(region)}</option>`)
       .join("")}`;
+    const districtOptions =
+      !locationCoordinates && stateFilter !== "All India"
+        ? `<option value="" ${!districtFilter ? "selected" : ""}>All Districts</option>${districtsForState(stateFilter)
+            .map((d) => `<option value="${escapeHtml(d)}" ${districtFilter === d ? "selected" : ""}>${escapeHtml(d)}</option>`)
+            .join("")}`
+        : `<option value="">All Districts</option>`;
     const genderSelected = !currentUser || ["male", "female", "nonbinary"].includes(state.customer.gender);
 
     const storyThumb = (cat) => {
@@ -2551,18 +2666,6 @@
       ? ""
       : `<div class="salon-note"><strong>Select a gender in your profile to filter personalized menus, prices, and category pills.</strong> <button class="section-link" type="button" data-edit-profile>Edit profile</button></div>`;
 
-    const externalPlacesPanel =
-      placesEnabled && locationCoordinates
-        ? `<section class="maps-discovery"><div><div class="eyebrow">Google Places API</div><h2>Live Google Places Results</h2><button class="button-quiet" type="button" data-places-search>Refresh Google Places</button><div id="places-results">${placesResults
-            .map(
-              (place) =>
-                `<article class="place-result"><strong>${escapeHtml(place.name)}</strong><span>${escapeHtml(place.address)}</span>${
-                  place.rating ? `<span>★ ${escapeHtml(place.rating)} · ${Number(place.reviewCount || 0)} external reviews</span>` : ""
-                }<a href="${escapeHtml(place.mapsUrl)}" target="_blank" rel="noopener noreferrer">Open external listing ↗</a></article>`,
-            )
-            .join("")}</div></div></section>`
-        : "";
-
     content.innerHTML = `
       <section class="market-hero">
         <div class="market-hero-media" aria-hidden="true">
@@ -2580,16 +2683,20 @@
         </div>
         <div class="hero-highlights">
           <div class="hero-stat-chip"><strong>25 km Live</strong><span>GPS &amp; Pincode</span></div>
-          <div class="hero-stat-chip"><strong>Up to 40</strong><span>Nearest Listings</span></div>
+          <div class="hero-stat-chip"><strong>Registered</strong><span>Book Online</span></div>
         </div>
       </section>
 
       ${renderQuickRebookBanner()}
 
-      <section class="discover-toolbar">
+      <section class="discover-toolbar has-district-filter">
         <div class="field">
           <label for="state-filter">${escapeHtml(tr("search.state", "Location / State"))}</label>
           <select id="state-filter">${regionOptions}</select>
+        </div>
+        <div class="field">
+          <label for="district-filter">District / Area</label>
+          <select id="district-filter" ${locationCoordinates || stateFilter === "All India" ? "disabled" : ""}>${districtOptions}</select>
         </div>
         <div class="field">
           <label for="pincode-input">${escapeHtml(tr("search.pincode", "6-digit Pincode / Town"))}</label>
@@ -2662,8 +2769,6 @@
       ${noGenderMessage}
 
       ${renderDirectorySection(results)}
-
-      ${externalPlacesPanel}
 
       ${renderFacilitiesShowcase(activeSegment)}
     `;
@@ -4140,6 +4245,7 @@
     modal.hidden = false;
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
+    window.FadeLuxury3D?.onCheckoutOpen?.();
   }
 
   function refreshBookingServiceLabels(shop, chosenBarberId) {
@@ -4269,15 +4375,64 @@
   }
 
   function openProfile() {
+    document.getElementById("profile-form")?.remove();
     document.getElementById("booking-form").hidden = true;
     const profileForm = document.createElement("form");
-    profileForm.className = "modal";
+    profileForm.className = "modal modal-wide profile-settings-modal";
     profileForm.id = "profile-form";
     const initialState = indiaRegions.includes(state.customer.state) ? state.customer.state : "West Bengal";
     const districtOpts = districtsForState(initialState)
       .map((d) => `<option value="${escapeHtml(d)}" ${state.customer.location === d ? "selected" : ""}>${escapeHtml(d)}</option>`)
       .join("");
-    profileForm.innerHTML = `<div class="modal-header"><div><h2>Your details.</h2><p>Personalizes available services and barber matching.</p></div><button class="close-button" data-close-modal type="button" aria-label="Close">×</button></div><div class="form-grid"><div class="field full"><label>Your name</label><input name="name" required value="${escapeHtml(state.customer.name)}" /></div><div class="field full"><label>Email</label><input name="email" type="email" required value="${escapeHtml(state.customer.email)}" /></div><div class="field full"><label>Mobile number</label><input name="phone" type="tel" value="${escapeHtml(state.customer.phone || "")}" /></div><div class="field"><label>Gender</label><select name="gender"><option value="" ${!state.customer.gender ? "selected" : ""}>Not selected</option><option value="female" ${state.customer.gender === "female" ? "selected" : ""}>Female</option><option value="male" ${state.customer.gender === "male" ? "selected" : ""}>Male</option><option value="nonbinary" ${state.customer.gender === "nonbinary" ? "selected" : ""}>Non-binary</option><option value="unspecified" ${state.customer.gender === "unspecified" ? "selected" : ""}>Prefer not to say</option></select></div><div class="field"><label>Preferred barber gender</label><select name="barberPreference"><option value="any" ${!state.customer.preferredBarberGender || state.customer.preferredBarberGender === "any" ? "selected" : ""}>Any gender</option><option value="female" ${state.customer.preferredBarberGender === "female" ? "selected" : ""}>Women barbers</option><option value="male" ${state.customer.preferredBarberGender === "male" ? "selected" : ""}>Men barbers</option><option value="nonbinary" ${state.customer.preferredBarberGender === "nonbinary" ? "selected" : ""}>Non-binary barbers</option></select></div><div class="field"><label>State / Union Territory</label><select name="state" id="profile-state-select">${indiaRegions.map((r) => `<option value="${escapeHtml(r)}" ${initialState === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></div><div class="field"><label>District</label><select name="location" id="profile-location-select">${districtOpts}</select></div></div><div class="modal-actions"><button class="button-secondary" data-close-modal type="button">Cancel</button><button class="button-primary" type="submit">Save details</button></div>`;
+    const photoUrl = safeImageUrl(state.customer?.photo);
+    const custInitials = initials(state.customer?.name) || "FM";
+    const themeLabel = themeMode === "dark" ? "Dark" : "Light";
+
+    profileForm.innerHTML = `
+      <div class="modal-header">
+        <div>
+          <h2>Profile &amp; Account Settings</h2>
+          <p>Update your photo, password, theme, and local salon preferences.</p>
+        </div>
+        <button class="close-button" data-close-modal type="button" aria-label="Close">×</button>
+      </div>
+
+      <div class="profile-modal-hero">
+        <div class="profile-avatar-preview" id="profile-avatar-preview">
+          <img id="profile-photo-preview" data-upload-preview="photo" src="${escapeHtml(photoUrl)}" alt="${escapeHtml(state.customer.name || "Profile picture")}" referrerpolicy="no-referrer" ${photoUrl ? "" : "hidden"} />
+          <span id="profile-photo-initials" ${photoUrl ? "hidden" : ""}>${escapeHtml(custInitials)}</span>
+        </div>
+        <div class="profile-hero-info">
+          <strong>${escapeHtml(state.customer.name || "Customer")}</strong>
+          <span>${escapeHtml(state.customer.email || "")}${state.customer.location ? ` · ${escapeHtml(state.customer.location)}` : ""}</span>
+          <div class="profile-avatar-actions">
+            <label class="upload-btn">
+              📷 Upload profile picture
+              <input type="file" id="profile-photo-file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden />
+            </label>
+            <button class="button-quiet" type="button" id="profile-remove-photo-btn" ${photoUrl ? "" : "hidden"}>Remove</button>
+            <input type="hidden" name="photo" id="profile-photo-input" value="${escapeHtml(photoUrl)}" />
+          </div>
+        </div>
+      </div>
+
+      <div class="profile-quick-actions" role="group" aria-label="Account quick actions">
+        <button class="button-secondary" type="button" id="profile-change-password-btn">🔑 Reset / Change Password</button>
+        <button class="button-secondary" type="button" id="profile-theme-toggle-btn">🌓 Theme: ${themeLabel}</button>
+        <button class="button-quiet profile-signout-action" type="button" id="profile-signout-btn">Sign out</button>
+      </div>
+
+      <div class="form-grid">
+        <div class="field full"><label>Your name</label><input name="name" required value="${escapeHtml(state.customer.name)}" /></div>
+        <div class="field"><label>Email</label><input name="email" type="email" required value="${escapeHtml(state.customer.email)}" /></div>
+        <div class="field"><label>Mobile number</label><input name="phone" type="tel" value="${escapeHtml(state.customer.phone || "")}" placeholder="+91 98..." /></div>
+        <div class="field"><label>Gender</label><select name="gender"><option value="" ${!state.customer.gender ? "selected" : ""}>Not selected</option><option value="female" ${state.customer.gender === "female" ? "selected" : ""}>Female</option><option value="male" ${state.customer.gender === "male" ? "selected" : ""}>Male</option><option value="nonbinary" ${state.customer.gender === "nonbinary" ? "selected" : ""}>Non-binary</option><option value="unspecified" ${state.customer.gender === "unspecified" ? "selected" : ""}>Prefer not to say</option></select></div>
+        <div class="field"><label>Preferred barber / stylist gender</label><select name="barberPreference"><option value="any" ${!state.customer.preferredBarberGender || state.customer.preferredBarberGender === "any" ? "selected" : ""}>Any gender</option><option value="female" ${state.customer.preferredBarberGender === "female" ? "selected" : ""}>Women stylists</option><option value="male" ${state.customer.preferredBarberGender === "male" ? "selected" : ""}>Men barbers</option><option value="nonbinary" ${state.customer.preferredBarberGender === "nonbinary" ? "selected" : ""}>Non-binary stylists</option></select></div>
+        <div class="field"><label>State / Union Territory</label><select name="state" id="profile-state-select">${indiaRegions.map((r) => `<option value="${escapeHtml(r)}" ${initialState === r ? "selected" : ""}>${escapeHtml(r)}</option>`).join("")}</select></div>
+        <div class="field"><label>District</label><select name="location" id="profile-location-select">${districtOpts}</select></div>
+      </div>
+      <div class="modal-actions"><button class="button-secondary" data-close-modal type="button">Cancel</button><button class="button-primary" type="submit">Save details</button></div>
+    `;
     modal.appendChild(profileForm);
     modal.hidden = false;
   }
@@ -4289,6 +4444,20 @@
     bookingForm.hidden = false;
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
+    const resolvedView = isOwner()
+      ? "owner"
+      : currentUser === "barber"
+        ? "barber"
+        : selectedShopDetailId
+          ? "shop-detail"
+          : currentView;
+    window.FadeLuxury3D?.onRender?.({
+      view: resolvedView,
+      currentUser,
+      customerGender: state.customer?.gender,
+      activeSegment,
+      maxDistanceKm: discoveryFilters.maxDistanceKm,
+    });
   }
 
   function closeSecondaryModal() {
@@ -4904,15 +5073,17 @@
     const sourceEl = document.getElementById("directory-source-copy");
     if (wrap) wrap.innerHTML = renderDirectoryCardsMarkup(registeredResults);
     const unified = unifiedNearbyItems(registeredResults);
+    const regCount = unified.length;
+    const areaLabel = currentLocalAreaLabel();
     if (countPill) {
-      countPill.textContent = `${unified.length} ${unified.length === 1 ? "listing" : "listings"}`;
+      countPill.textContent = `${regCount} ${regCount === 1 ? "studio" : "studios"}`;
     }
     if (sourceEl) {
-      const regCount = unified.filter((i) => i.kind === "registered").length;
-      const dirCount = unified.filter((i) => i.kind === "directory").length;
       sourceEl.textContent = capturedLocation || locationCoordinates
-        ? `Sorted strictly nearest-first within ${discoveryFilters.maxDistanceKm || 25} km (${regCount} Registered · ${dirCount} Nearby Local Listings).`
-        : `Sorted across India (${regCount} Registered · Book Online, ${dirCount} Local Directory · Listing Only). Share GPS or enter any 6-digit pincode.`;
+        ? `Sorted nearest-first within ${discoveryFilters.maxDistanceKm || 40} km (${regCount} registered ${regCount === 1 ? "studio" : "studios"} · instant online booking).`
+        : areaLabel === "All India"
+          ? `Showing ${regCount} registered ${regCount === 1 ? "studio" : "studios"} across India · share GPS or pick State & District.`
+          : `Showing ${regCount} registered ${regCount === 1 ? "studio" : "studios"} in ${areaLabel} · instant online booking.`;
     }
   }
 
@@ -4967,10 +5138,11 @@
       locationCoordinates = null;
       nearbyShopIds = null;
       pincodeQuery = "";
+      districtFilter = "";
+      manualAllIndiaSelected = stateFilter === "All India";
       discoveryFilters.maxDistanceKm = 0;
       clearSavedLocationPrefs();
       updateTopbarLocationPill();
-      await loadDirectoryListings();
       renderShops();
       return;
     }
@@ -4983,13 +5155,15 @@
       }
       capturedLocation = {
         ...res,
-        lat: Number.isFinite(Number(res.lat)) ? Number(res.lat) : null,
-        lng: Number.isFinite(Number(res.lng)) ? Number(res.lng) : null,
+        lat: hasFiniteCoord(res.lat) ? Number(res.lat) : null,
+        lng: hasFiniteCoord(res.lng) ? Number(res.lng) : null,
       };
+      districtFilter = "";
+      manualAllIndiaSelected = false;
       if (capturedLocation.state && indiaRegions.includes(capturedLocation.state)) {
         stateFilter = capturedLocation.state;
       }
-      if (Number.isFinite(capturedLocation.lat) && Number.isFinite(capturedLocation.lng)) {
+      if (hasFiniteCoord(capturedLocation.lat) && hasFiniteCoord(capturedLocation.lng)) {
         locationCoordinates = {
           latitude: capturedLocation.lat,
           longitude: capturedLocation.lng,
@@ -5004,7 +5178,6 @@
       if (res.pincode) pincodeQuery = res.pincode;
       saveLocationPrefs();
       updateTopbarLocationPill();
-      await loadDirectoryListings();
       renderShops();
       showToast(`Location found: ${capturedLocation.fullAddress}`);
     } catch (err) {
@@ -5055,6 +5228,8 @@
         if (capturedLocation.state && indiaRegions.includes(capturedLocation.state)) {
           stateFilter = capturedLocation.state;
         }
+        districtFilter = "";
+        manualAllIndiaSelected = false;
       } catch {
         capturedLocation = {
           fullAddress: `GPS coordinates (${lat.toFixed(5)}, ${lng.toFixed(5)})`,
@@ -5063,6 +5238,7 @@
           accuracyMeters,
           source: "browser-gps",
         };
+        manualAllIndiaSelected = false;
       }
       saveLocationPrefs();
       updateTopbarLocationPill();
@@ -5072,12 +5248,11 @@
           `Captured location: ${capturedLocation.fullAddress} (${lat.toFixed(5)}, ${lng.toFixed(5)}${acc}).`,
           "success",
         );
-        await loadDirectoryListings().catch(() => {});
         return;
       }
       if (!currentUser || currentUser === "customer") {
         try {
-          const [nearby] = await Promise.all([loadNearbyShops(), loadDirectoryListings()]);
+          const nearby = await loadNearbyShops();
           discoveryFilters.sort = "distance";
           renderShops();
           const placeLabel =
@@ -5086,7 +5261,7 @@
             capturedLocation.district ||
             `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
           showToast(
-            `GPS Captured: ${placeLabel}${capturedLocation.pincode ? ` · PIN ${capturedLocation.pincode}` : ""} · ${nearby.shops.length + directoryListings.length} listings nearby`,
+            `GPS Captured: ${placeLabel}${capturedLocation.pincode ? ` · PIN ${capturedLocation.pincode}` : ""} · ${nearby.shops.length} registered ${nearby.shops.length === 1 ? "salon" : "salons"} nearby`,
           );
         } catch (err) {
           renderShops();
@@ -5129,12 +5304,12 @@
       document.getElementById("role-menu").open = false;
     }),
   );
-  function openForgotPasswordModal() {
-    const prefill = document.getElementById("login-email").value.trim();
+  function openForgotPasswordModal(prefillOverride = "") {
+    const prefill = String(prefillOverride || document.getElementById("login-email")?.value || "").trim();
     secondaryModal.innerHTML = `<form class="modal" id="forgot-reset-form">
       <div class="modal-header"><div><h2>Reset your password</h2><p>Get a 6-digit verification code on your registered Gmail address.</p></div><button class="close-button" data-close-secondary type="button" aria-label="Close">×</button></div>
       <div class="form-grid">
-        <div class="field full"><label for="reset-role">Account type</label><select id="reset-role" name="role"><option value="customer" ${loginRole === "customer" ? "selected" : ""}>Customer</option><option value="barber" ${loginRole === "barber" ? "selected" : ""}>Barber team</option><option value="owner" ${loginRole === "owner" ? "selected" : ""}>Shop owner</option></select></div>
+        <div class="field full"><label for="reset-role">Account type</label><select id="reset-role" name="role"><option value="customer" ${(currentUser || loginRole) === "customer" ? "selected" : ""}>Customer</option><option value="barber" ${(currentUser || loginRole) === "barber" ? "selected" : ""}>Barber team</option><option value="owner" ${(currentUser || loginRole) === "owner" ? "selected" : ""}>Shop owner</option></select></div>
         <div class="field full"><label for="reset-identifier">Email or Employee ID</label><div class="password-control"><input id="reset-identifier" name="identifier" required value="${escapeHtml(prefill)}" placeholder="you@gmail.com or FM-XXXX-1234" /><button class="password-toggle" type="button" id="send-reset-otp-btn">Send code</button></div><small class="promo-feedback" id="reset-otp-status"></small></div>
         <div class="field"><label for="reset-code">6-digit code from Gmail</label><input id="reset-code" name="code" inputmode="numeric" maxlength="6" pattern="\\d{6}" required placeholder="123456" /></div>
         <div class="field"><label for="reset-new-password">New password (10+ chars)</label><div class="password-control"><input id="reset-new-password" name="newPassword" type="password" required minlength="10" placeholder="New password" /><button class="password-toggle" type="button" data-password-toggle="reset-new-password" aria-pressed="false">Show</button></div></div>
@@ -5146,15 +5321,17 @@
 
   function openChangePasswordModal() {
     secondaryModal.innerHTML = `<form class="modal" id="change-password-form">
-      <div class="modal-header"><div><h2>Change password</h2><p>Update your account password securely.</p></div><button class="close-button" data-close-secondary type="button" aria-label="Close">×</button></div>
+      <div class="modal-header"><div><h2>Change or reset password</h2><p>Update your account password securely, or reset via email OTP.</p></div><button class="close-button" data-close-secondary type="button" aria-label="Close">×</button></div>
       <div class="form-grid">
         <div class="field full"><label for="current-pwd-input">Current password</label><div class="password-control"><input id="current-pwd-input" name="currentPassword" type="password" required /><button class="password-toggle" type="button" data-password-toggle="current-pwd-input" aria-pressed="false">Show</button></div></div>
         <div class="field full"><label for="new-pwd-input">New password (10+ characters)</label><div class="password-control"><input id="new-pwd-input" name="newPassword" type="password" required minlength="10" /><button class="password-toggle" type="button" data-password-toggle="new-pwd-input" aria-pressed="false">Show</button></div></div>
+        <div class="field full"><button class="section-link" type="button" id="switch-to-forgot-pwd">Forgot current password? Reset with Gmail OTP →</button></div>
       </div>
       <div class="modal-actions"><button class="button-secondary" data-close-secondary type="button">Cancel</button><button class="button-primary" type="submit">Update password</button></div>
     </form>`;
     secondaryModal.hidden = false;
   }
+  const openChangePassword = openChangePasswordModal;
 
   document.getElementById("forgot-password").addEventListener("click", openForgotPasswordModal);
   document.getElementById("theme-toggle").addEventListener("click", () => {
@@ -5226,6 +5403,8 @@
         isOwnerSignup || isCustomerSignup ? "/api/auth/signup" : "/api/auth/login",
         { method: "POST", body },
       );
+      manualAllIndiaSelected = false;
+      hadSavedLoc = false;
       applyBootstrap(result);
       currentView = currentUser === "customer" ? "shops" : "barber";
       if (currentUser === "owner" && pendingClaimDirectory) ownerTab = "shop";
@@ -5238,10 +5417,19 @@
             : "Account created! Welcome to Fade Masters.",
         );
       }
-      if (currentUser === "customer" && locationCoordinates) {
-        try {
-          await Promise.all([loadNearbyShops(), loadDirectoryListings()]);
-        } catch {}
+      if (currentUser === "customer") {
+        if (!locationCoordinates && !capturedLocation && (!stateFilter || stateFilter === "All India") && state.customer.state) {
+          stateFilter = state.customer.state;
+        }
+        if (!locationCoordinates && !capturedLocation && !districtFilter && state.customer.location && stateFilter === state.customer.state) {
+          districtFilter = state.customer.location;
+        }
+        updateTopbarLocationPill();
+        if (locationCoordinates) {
+          try {
+            await loadNearbyShops();
+          } catch {}
+        }
       }
       render();
       window.scrollTo({ top: 0, behavior: "auto" });
@@ -5266,11 +5454,17 @@
     locationCoordinates = null;
     capturedLocation = null;
     pincodeQuery = "";
+    stateFilter = "All India";
+    districtFilter = "";
+    manualAllIndiaSelected = false;
+    hadSavedLoc = false;
     pendingClaimDirectory = null;
     nearbyShopIds = null;
     placesResults = [];
+    clearSavedLocationPrefs();
+    updateTopbarLocationPill();
     selectLoginRole("customer");
-    loadDirectoryListings().then(() => render()).catch(() => render());
+    render();
   });
 
   document.getElementById("account-button").addEventListener("click", () => {
@@ -5327,16 +5521,6 @@
       shopSearch = event.target.value;
       clearTimeout(searchTimer);
       refreshDirectoryDom(); // instant 0ms client-side filter without losing input focus
-      const val = shopSearch.trim();
-      if (/^\d{6}$/.test(val) || (val === "" && lastDirectorySearchQuery)) {
-        searchTimer = setTimeout(() => {
-          loadDirectoryListings(true).catch(() => {});
-        }, 200);
-      } else if (val.length >= 3 && unifiedNearbyItems().length === 0) {
-        searchTimer = setTimeout(() => {
-          loadDirectoryListings(true).catch(() => {});
-        }, 280);
-      }
     }
   });
 
@@ -5363,6 +5547,12 @@
           if (formPreview) {
             formPreview.src = res.url;
             formPreview.hidden = false;
+          }
+          if (form?.id === "profile-form" && targetName === "photo") {
+            const initEl = document.getElementById("profile-photo-initials");
+            const remBtn = document.getElementById("profile-remove-photo-btn");
+            if (initEl) initEl.hidden = true;
+            if (remBtn) remBtn.hidden = false;
           }
           if (field?.id === "booking-ref-photo") {
             const previewEl = document.getElementById("booking-ref-preview");
@@ -5404,6 +5594,8 @@
       }
     } else if (event.target.id === "state-filter" && (!currentUser || currentUser === "customer")) {
       stateFilter = event.target.value;
+      districtFilter = "";
+      manualAllIndiaSelected = stateFilter === "All India";
       locationCoordinates = null;
       capturedLocation = null;
       nearbyShopIds = null;
@@ -5411,7 +5603,17 @@
       discoveryFilters.maxDistanceKm = 0;
       saveLocationPrefs();
       updateTopbarLocationPill();
-      await loadDirectoryListings();
+      renderShops();
+    } else if (event.target.id === "district-filter" && (!currentUser || currentUser === "customer")) {
+      districtFilter = event.target.value;
+      manualAllIndiaSelected = false;
+      locationCoordinates = null;
+      capturedLocation = null;
+      nearbyShopIds = null;
+      pincodeQuery = "";
+      discoveryFilters.maxDistanceKm = 0;
+      saveLocationPrefs();
+      updateTopbarLocationPill();
       renderShops();
     } else if (event.target.id === "discovery-sort" && (!currentUser || currentUser === "customer")) {
       discoveryFilters.sort = event.target.value;
@@ -5542,6 +5744,75 @@
       openProfile();
       return;
     }
+    if ((event.target.closest(".sidebar .profile") || event.target.closest("#session-role")) && currentUser === "customer") {
+      openProfile();
+      return;
+    }
+    if (event.target.closest("#profile-remove-photo-btn")) {
+      const inp = document.getElementById("profile-photo-input");
+      const prev = document.getElementById("profile-photo-preview");
+      const initEl = document.getElementById("profile-photo-initials");
+      const fileInp = document.getElementById("profile-photo-file");
+      const remBtn = document.getElementById("profile-remove-photo-btn");
+      if (inp) inp.value = "";
+      if (prev) {
+        prev.removeAttribute("src");
+        prev.hidden = true;
+      }
+      if (initEl) initEl.hidden = false;
+      if (fileInp) fileInp.value = "";
+      if (remBtn) remBtn.hidden = true;
+      return;
+    }
+    if (event.target.closest("#profile-change-password-btn")) {
+      closeModal();
+      openChangePasswordModal();
+      return;
+    }
+    if (event.target.closest("#switch-to-forgot-pwd")) {
+      openForgotPasswordModal(state.customer?.email || "");
+      return;
+    }
+    if (event.target.closest("#profile-theme-toggle-btn")) {
+      applyTheme(themeMode === "dark" ? "light" : "dark");
+      const btn = document.getElementById("profile-theme-toggle-btn");
+      if (btn) btn.textContent = `🌓 Theme: ${themeMode === "dark" ? "Dark" : "Light"}`;
+      return;
+    }
+    if (event.target.closest("#profile-signout-btn")) {
+      closeModal();
+      document.getElementById("logout-button")?.click();
+      return;
+    }
+    if (event.target.closest("[data-show-all-india]") && (!currentUser || currentUser === "customer")) {
+      stateFilter = "All India";
+      districtFilter = "";
+      manualAllIndiaSelected = true;
+      locationCoordinates = null;
+      capturedLocation = null;
+      nearbyShopIds = null;
+      pincodeQuery = "";
+      discoveryFilters.maxDistanceKm = 0;
+      saveLocationPrefs();
+      updateTopbarLocationPill();
+      render();
+      return;
+    }
+    if (event.target.closest("[data-show-state-only]") && (!currentUser || currentUser === "customer")) {
+      const targetState = event.target.closest("[data-show-state-only]").dataset.showStateOnly;
+      if (targetState) stateFilter = targetState;
+      districtFilter = "";
+      manualAllIndiaSelected = false;
+      locationCoordinates = null;
+      capturedLocation = null;
+      nearbyShopIds = null;
+      pincodeQuery = "";
+      discoveryFilters.maxDistanceKm = 0;
+      saveLocationPrefs();
+      updateTopbarLocationPill();
+      render();
+      return;
+    }
     if (event.target.closest("[data-close-modal]") || event.target === modal) {
       closeModal();
       return;
@@ -5620,14 +5891,11 @@
     const dirSegBtn = event.target.closest("[data-dir-segment]");
     if (dirSegBtn && (!currentUser || currentUser === "customer")) {
       directorySegment = dirSegBtn.dataset.dirSegment || "all";
+      if (directorySegment === "registered") directorySegment = "all";
       document.querySelectorAll("[data-dir-segment]").forEach((b) =>
         b.classList.toggle("active", b.dataset.dirSegment === directorySegment),
       );
-      if (directorySegment === "registered") {
-        refreshDirectoryDom();
-      } else {
-        await loadDirectoryListings(true);
-      }
+      refreshDirectoryDom();
       return;
     }
 
@@ -5663,7 +5931,6 @@
       activeSegment = segBtn.dataset.segment || "all";
       directorySegment = activeSegment;
       discoveryCategory = "All";
-      await loadDirectoryListings();
       if (segBtn.hasAttribute("data-scroll-shops")) {
         selectedShopDetailId = null;
         currentView = "shops";
@@ -5686,7 +5953,6 @@
       discoveryCategory = targetCat;
       selectedShopDetailId = null;
       currentView = "shops";
-      await loadDirectoryListings();
       render();
       const targetEl = document.getElementById("directory-section");
       if (targetEl) targetEl.scrollIntoView({ behavior: "smooth" });
@@ -5957,7 +6223,6 @@
         await lookupIndiaLocationQuery(pinVal);
         return;
       }
-      await loadDirectoryListings();
       renderShops();
       return;
     }
@@ -7463,10 +7728,19 @@
             preferredBarberGender: String(data.get("barberPreference") || "any"),
             location: String(data.get("location") || ""),
             state: String(data.get("state") || "All India"),
+            photo: String(data.get("photo") || "").trim(),
           },
         }),
       );
       stateFilter = state.customer.state || "All India";
+      districtFilter = state.customer.location || "";
+      manualAllIndiaSelected = stateFilter === "All India";
+      locationCoordinates = null;
+      capturedLocation = null;
+      nearbyShopIds = null;
+      pincodeQuery = "";
+      saveLocationPrefs();
+      updateTopbarLocationPill();
       closeModal();
       render();
       showToast("Profile updated.");
@@ -7487,12 +7761,40 @@
     cmdkInput.focus();
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
+    const resolvedView = isOwner()
+      ? "owner"
+      : currentUser === "barber"
+        ? "barber"
+        : selectedShopDetailId
+          ? "shop-detail"
+          : currentView;
+    window.FadeLuxury3D?.onRender?.({
+      view: resolvedView,
+      currentUser,
+      customerGender: state.customer?.gender,
+      activeSegment,
+      maxDistanceKm: discoveryFilters.maxDistanceKm,
+    });
   }
 
   function closeCmdk() {
     cmdkModal.hidden = true;
     updateCartBar();
     window.FM_I18N?.applyDomTranslations();
+    const resolvedView = isOwner()
+      ? "owner"
+      : currentUser === "barber"
+        ? "barber"
+        : selectedShopDetailId
+          ? "shop-detail"
+          : currentView;
+    window.FadeLuxury3D?.onRender?.({
+      view: resolvedView,
+      currentUser,
+      customerGender: state.customer?.gender,
+      activeSegment,
+      maxDistanceKm: discoveryFilters.maxDistanceKm,
+    });
   }
 
   function renderCmdk(query) {
@@ -7606,6 +7908,11 @@
   });
 
   document.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target.closest?.(".sidebar .profile.is-clickable") && currentUser === "customer") {
+      event.preventDefault();
+      openProfile();
+      return;
+    }
     if (event.key === "Enter" && event.target.id === "pincode-input" && (!currentUser || currentUser === "customer")) {
       event.preventDefault();
       lookupIndiaLocationQuery(event.target.value);
@@ -7636,6 +7943,7 @@
   initLobbyShowcase();
   initPremium3DDepth();
   initGlobal3DClickEffects();
+  window.FadeLuxury3D?.init?.();
   render();
 
   try {
@@ -7645,15 +7953,13 @@
     if (qrShopId && qrToken) {
       pendingArrivalScan = { shopId: qrShopId, token: qrToken };
     }
-    const hadSavedLoc = loadSavedLocationPrefs();
+    hadSavedLoc = loadSavedLocationPrefs();
     applyBootstrap(await apiRequest("/api/bootstrap"));
     render();
     if (!currentUser || currentUser === "customer") {
       if (hadSavedLoc && locationCoordinates) {
         discoveryFilters.sort = "distance";
-        Promise.all([loadNearbyShops().catch(() => {}), loadDirectoryListings()]).then(() => render());
-      } else {
-        loadDirectoryListings().then(() => render());
+        loadNearbyShops().catch(() => {}).finally(() => render());
       }
     }
   } catch (error) {

@@ -943,6 +943,7 @@ ensureColumn("razorpay_orders", "booking_payload", "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn("users", "delay_buffer_minutes", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("users", "delay_buffer_date", "TEXT NOT NULL DEFAULT ''");
   ensureColumn("users", "loyalty_points", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("users", "photo", "TEXT NOT NULL DEFAULT ''");
 
   ensureColumn("owner_settings", "billing_plan", "TEXT NOT NULL DEFAULT 'per_booking'");
   ensureColumn("owner_settings", "credit_limit", "INTEGER NOT NULL DEFAULT 500");
@@ -1921,6 +1922,7 @@ function userView(row) {
     delayBufferMinutes:
       row.delay_buffer_date === localTodayIso() ? Number(row.delay_buffer_minutes) || 0 : 0,
     ...profile,
+    photo: row.photo || profile.photo || "",
   };
 }
 
@@ -3118,6 +3120,7 @@ function stateFor(user) {
           preferredBarberGender: "any",
           location: "",
           state: "",
+          photo: "",
         };
   const allCatalog = db
     .prepare("SELECT * FROM catalog_services ORDER BY category,name")
@@ -3476,6 +3479,26 @@ function cleanImage(value, label) {
   }
   if (url.protocol !== "https:")
     throw new HttpError(400, `${label} must use HTTPS.`);
+  return url.href;
+}
+
+function cleanCustomerPhoto(value, label = "Profile photo") {
+  const image = optionalText(value, label, 500);
+  if (!image) return "";
+  if (/^\/uploads\/[a-zA-Z0-9._-]+$/.test(image)) return image;
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/i.test(image)) {
+    return image;
+  }
+  let url;
+  try {
+    url = new URL(image);
+  } catch {
+    throw new HttpError(400, `${label} must be a valid image URL or uploaded photo.`);
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    throw new HttpError(400, `${label} must use HTTP, HTTPS, or an uploaded image.`);
+  if (url.href.length > 500)
+    throw new HttpError(400, `${label} is too long.`);
   return url.href;
 }
 
@@ -4205,8 +4228,12 @@ function syncCustomer(user, snapshot) {
     profile.state && INDIA_REGIONS.has(profile.state)
       ? profile.state
       : user.region;
+  const photo =
+    profile.photo === undefined
+      ? user.photo || ""
+      : cleanCustomerPhoto(profile.photo, "Profile photo");
   db.prepare(
-    "UPDATE users SET name=?,email=?,email_lc=?,phone=?,gender=?,barber_preference=?,location=?,region=? WHERE id=?",
+    "UPDATE users SET name=?,email=?,email_lc=?,phone=?,gender=?,barber_preference=?,location=?,region=?,photo=? WHERE id=?",
   ).run(
     name,
     email,
@@ -4216,6 +4243,7 @@ function syncCustomer(user, snapshot) {
     preference,
     location,
     region,
+    photo,
     user.id,
   );
   const existing = new Map(
@@ -5902,8 +5930,12 @@ async function apiRoute(req, res, url) {
     const location = optionalText(body.location ?? user.location, "City", 100);
     const region =
       body.state && INDIA_REGIONS.has(body.state) ? body.state : user.region;
+    const photo =
+      body.photo === undefined
+        ? user.photo || ""
+        : cleanCustomerPhoto(body.photo, "Profile photo");
     db.prepare(
-      "UPDATE users SET name=?,email=?,email_lc=?,phone=?,gender=?,barber_preference=?,location=?,region=? WHERE id=?",
+      "UPDATE users SET name=?,email=?,email_lc=?,phone=?,gender=?,barber_preference=?,location=?,region=?,photo=? WHERE id=?",
     ).run(
       name,
       email,
@@ -5913,6 +5945,7 @@ async function apiRoute(req, res, url) {
       preference,
       location,
       region,
+      photo,
       user.id,
     );
     return sendJson(res, 200, bootstrap(sqlUser.get(user.id)));
@@ -8379,8 +8412,18 @@ async function staticFile(req, res, url) {
       contentType: "text/css; charset=utf-8",
       cacheControl: "no-cache",
     },
+    "/css/luxury-3d.css": {
+      file: "css/luxury-3d.css",
+      contentType: "text/css; charset=utf-8",
+      cacheControl: "no-cache",
+    },
     "/js/app.js": {
       file: "js/app.js",
+      contentType: "application/javascript; charset=utf-8",
+      cacheControl: "no-cache",
+    },
+    "/js/luxury-3d.js": {
+      file: "js/luxury-3d.js",
       contentType: "application/javascript; charset=utf-8",
       cacheControl: "no-cache",
     },
