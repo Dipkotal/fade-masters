@@ -628,6 +628,48 @@
         });
       }
     }
+
+    // Queue #31: 3D Pull-Out Referral Invite Gift Pass (angled pocket + sliding copper pass)
+    const refBox = document.querySelector(".referral-box");
+    if (refBox && refBox.dataset.ref3dReady !== "1") {
+      const codeEl = refBox.querySelector("code");
+      const copyBtn = refBox.querySelector("[data-copy-referral]");
+      const refCode = (copyBtn?.dataset.copyReferral || codeEl?.textContent || "").trim();
+      if (refCode) {
+        refBox.dataset.ref3dReady = "1";
+        refBox.classList.add("ref-envelope-stage");
+        refBox.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong style="font-size:13px">🎁 Give ₹50, Get ₹50 · 3D Gift Invite Pass</strong>
+            <span style="font-size:11px;opacity:0.82" id="ref-pull-hint">Tap to pull out pass ↗</span>
+          </div>
+          <p style="margin:4px 0 0;font-size:11.5px;opacity:0.82">Both unlock +100 pts (₹50) automatically after their 1st verified cut.</p>
+          <div class="ref-pocket-wrap">
+            <div class="ref-slip-pass">
+              <div class="ref-slip-head">
+                <span>FADE MASTERS · VIP INVITE</span>
+                <span>₹50 + ₹50 REWARD</span>
+              </div>
+              <div class="ref-slip-code-row">
+                <code>${esc(refCode)}</code>
+                <button class="button-secondary" type="button" data-copy-referral="${esc(refCode)}">Copy Code</button>
+              </div>
+            </div>
+            <div class="ref-pocket-front">
+              <span>✉ Copper Invite Pocket</span>
+              <strong>Slide / Copy</strong>
+            </div>
+          </div>
+        `;
+        refBox.addEventListener("click", (e) => {
+          const pulled = e.target.closest("[data-copy-referral]")
+            ? (refBox.classList.add("is-pulled"), true)
+            : refBox.classList.toggle("is-pulled");
+          const hint = document.getElementById("ref-pull-hint");
+          if (hint) hint.textContent = pulled ? "Pass pulled out ✓" : "Tap to pull out pass ↗";
+        });
+      }
+    }
   }
 
   /* ==================== 8. OWNER & BARBER OPS WIDGETS (#43, #69–#73, #82, #85) ==================== */

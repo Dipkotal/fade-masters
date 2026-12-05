@@ -704,11 +704,13 @@ html[data-theme="dark"] .profile-quick-actions {
 @media (prefers-reduced-motion: reduce) {
   .bell-swing-ico, .fm-sonar-beam, .fm-sonar-ripple,
   .dist-fill::after, .analytics-bar-fill.has-data::after, .fm-live-hb-dot,
-  .vip-stamp-card::after, .fm-timer-ring, .polish-swatch.on::after {
+  .vip-stamp-card::after, .fm-timer-ring, .polish-swatch.on::after,
+  .ref-slip-pass::after {
     animation: none !important;
   }
   .nv-flipper, .shop-card, .directory-card, .service-card, .staff-card,
-  .guard-dial-knob, .polish-swatch, .iso-pin, .vip-stamp-card {
+  .guard-dial-knob, .polish-swatch, .iso-pin, .vip-stamp-card,
+  .ref-slip-pass, .ref-pocket-front, .ref-flap-3d {
     transition: none !important;
   }
 }
@@ -936,4 +938,117 @@ html[data-theme="light"] .vip-stamp-card .loyalty-copy .stamp-well {
   .iso-pin {
     transform: none;
   }
+}
+
+/* ==================== QUEUE #31: 3D PULL-OUT REFERRAL INVITE GIFT PASS ==================== */
+.referral-box.ref-envelope-stage {
+  display: block !important;
+  position: relative;
+  margin-top: 14px;
+  padding: 18px 16px 14px !important;
+  border: 1.5px solid rgba(250, 151, 83, 0.44) !important;
+  border-radius: 18px !important;
+  background: linear-gradient(155deg, rgba(39, 19, 8, 0.94), rgba(17, 9, 6, 0.98)) !important;
+  color: #fff4ea !important;
+  box-shadow: 0 7px 0 #4d1900, 0 18px 34px rgba(0, 0, 0, 0.28) !important;
+  perspective: 950px;
+  cursor: pointer;
+  overflow: visible;
+}
+html[data-theme="light"] .referral-box.ref-envelope-stage {
+  background: linear-gradient(155deg, #fff6ef 0%, #f1decb 100%) !important;
+  color: #211007 !important;
+  border-color: rgba(205, 85, 22, 0.36) !important;
+  box-shadow: 0 6px 0 #c79f80, 0 16px 28px rgba(90, 44, 15, 0.14) !important;
+}
+.ref-pocket-wrap {
+  position: relative;
+  margin-top: 22px;
+  padding-top: 18px;
+  transform-style: preserve-3d;
+}
+.ref-slip-pass {
+  position: relative;
+  overflow: hidden;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid #ffd3ad;
+  background: linear-gradient(135deg, #fa9753 0%, #cd5516 62%, #8c2d07 100%);
+  color: #120701;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+  transform: rotateX(8deg) translateY(6px) translateZ(4px);
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.38s ease;
+  z-index: 2;
+}
+.ref-slip-pass::after {
+  content: "";
+  position: absolute;
+  inset: -25%;
+  background: linear-gradient(112deg, transparent 34%, rgba(255, 245, 232, 0.38) 50%, transparent 66%);
+  pointer-events: none;
+  animation: fmCopperSheen 4.4s ease-in-out infinite;
+}
+.ref-envelope-stage:hover .ref-slip-pass,
+.ref-envelope-stage.is-pulled .ref-slip-pass {
+  transform: rotateX(0deg) translateY(-16px) translateZ(22px) scale(1.02);
+  box-shadow: 0 16px 32px rgba(205, 85, 22, 0.42), 0 0 22px rgba(250, 151, 83, 0.34);
+}
+.ref-slip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.ref-slip-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ref-slip-code-row code {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #140905;
+  color: #ffb880;
+}
+.ref-slip-code-row .button-secondary {
+  min-height: 38px;
+  border-color: rgba(18, 7, 1, 0.32);
+  background: #fff7f0;
+  color: #1f0d04;
+  font-weight: 800;
+}
+.ref-pocket-front {
+  position: relative;
+  margin-top: -12px;
+  padding: 14px 12px 6px;
+  border-radius: 0 0 14px 14px;
+  border: 1px dashed rgba(250, 151, 83, 0.45);
+  border-top: 2px solid rgba(250, 151, 83, 0.62);
+  background: linear-gradient(180deg, rgba(20, 10, 6, 0.92), rgba(10, 5, 3, 0.96));
+  color: #f4dfcf;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  z-index: 3;
+  transition: transform 0.32s ease;
+}
+html[data-theme="light"] .ref-pocket-front {
+  background: linear-gradient(180deg, #ead1bc, #dfc0a5);
+  color: #3c1807;
+  border-color: rgba(154, 52, 18, 0.38);
+}
+.ref-envelope-stage.is-pulled .ref-pocket-front {
+  transform: rotateX(-8deg) translateY(2px);
 }
