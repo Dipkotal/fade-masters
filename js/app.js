@@ -1240,7 +1240,6 @@
     }
 
     document.getElementById("account-button").hidden = currentUser !== "customer";
-    document.getElementById("security-button").hidden = !signedIn;
     document.getElementById("logout-button").hidden = !signedIn;
     document.getElementById("notif-wrap").hidden = !signedIn;
     document.getElementById("live-sync-pill").hidden = !signedIn;
@@ -5348,9 +5347,6 @@
     if (!currentUser) openAuthScreen("customer", "signin");
     else if (currentUser === "customer") openProfile();
     else setView("barber");
-  });
-  document.getElementById("security-button").addEventListener("click", () => {
-    if (currentUser) openChangePasswordModal();
   });
   document.getElementById("signin-mode").addEventListener("click", () => setAuthMode("signin"));
   document.getElementById("signup-mode").addEventListener("click", () => setAuthMode("signup"));
