@@ -254,6 +254,8 @@
   let saveQueue = Promise.resolve();
   let placesEnabled = false;
   let emailConfigured = false;
+  let emailDrivers = [];
+  let ownerMailDiagnostics = null;
   let nearbyShopIds = null;
   let placesResults = [];
   const invitePasswords = new Map();
@@ -541,6 +543,7 @@
     backendError = "";
     placesEnabled = Boolean(data.placesEnabled);
     emailConfigured = Boolean(data.emailConfigured);
+    emailDrivers = Array.isArray(data.emailDrivers) ? data.emailDrivers : [];
     demoSeedEnabled = Boolean(data.demoSeedEnabled);
     razorpayEnabled = Boolean(data.razorpayEnabled);
     currentUser = data.user?.role || null;
@@ -3447,9 +3450,39 @@
             <button class="button-primary" type="button" data-copy-barber-creds>Copy login</button>
           </div>`
         : "";
+      const driverLabel = emailConfigured
+        ? `Mail Active: ${emailDrivers.length ? emailDrivers.join(" → ").toUpperCase() : "Connected"}`
+        : "Mail: Preview Only (Set BREVO_API_KEY / GMAIL_WEBHOOK_URL)";
+      const diagRowsHtml = ownerMailDiagnostics?.recentOutbox?.length
+        ? ownerMailDiagnostics.recentOutbox
+            .slice(0, 8)
+            .map(
+              (row) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px;flex-wrap:wrap">
+                <div><strong>${escapeHtml(row.toEmail)}</strong> · <span>${escapeHtml(row.kind)}</span>${row.errorMessage ? `<div style="color:var(--coral);margin-top:2px">${escapeHtml(row.errorMessage)}</div>` : ""}</div>
+                <span class="status status-${row.status === "sent" ? "completed" : row.status === "failed" ? "cancelled" : "pending"}">${escapeHtml(row.status)}</span>
+              </div>`,
+            )
+            .join("")
+        : ownerMailDiagnostics
+          ? `<div style="font-size:12px;color:var(--muted);padding-top:6px">No owner or barber emails logged yet.</div>`
+          : "";
+      const mailDiagPanel = `<div class="panel" style="padding:14px 16px;margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div>
+            <strong>Gmail &amp; Barber Booking Alert Status</strong>
+            <div style="font-size:12px;color:var(--muted)">${escapeHtml(driverLabel)}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="button-secondary" type="button" data-check-mail-log>Check Delivery Log</button>
+            <button class="button-primary" type="button" data-test-mail>Send Test Mail to Me</button>
+          </div>
+        </div>
+        ${diagRowsHtml ? `<div style="margin-top:10px">${diagRowsHtml}</div>` : ""}
+      </div>`;
       tabHtml = `
         ${credsBanner}
-        <div class="section-heading"><div><h2>Add barber to ${shop ? escapeHtml(shop.name) : "your shop"}</h2><p>Generates an employee ID &amp; temporary password and emails them to the barber's personal Gmail.</p></div><span class="tier-chip">${emailConfigured ? "Gmail SMTP: Connected" : "Gmail SMTP: Preview (.env needed)"}</span></div>
+        ${mailDiagPanel}
+        <div class="section-heading"><div><h2>Add barber to ${shop ? escapeHtml(shop.name) : "your shop"}</h2><p>Generates an employee ID &amp; temporary password and emails them to the barber's personal Gmail.</p></div><span class="tier-chip">${escapeHtml(driverLabel)}</span></div>
         <form class="panel management-form" id="staff-form">
           <div class="field"><label>Barber name</label><input name="name" required minlength="2" /></div>
           <div class="field"><label>Personal email</label><input name="email" type="email" required /></div>
@@ -3474,11 +3507,13 @@
                   <p>${escapeHtml(barber.specialty)}<br>Employee ID: <strong>${escapeHtml(barber.employeeId || "Legacy")}</strong> · Shift ${escapeHtml(barber.shiftStart || "09:00")}–${escapeHtml(barber.shiftEnd || "20:30")}${barber.breakStart && barber.breakEnd ? ` · Break ${escapeHtml(barber.breakStart)}–${escapeHtml(barber.breakEnd)}` : ""}<br>Base ${money(barber.base)} · Commission ${money(barber.commission)}</p>
                   <div class="staff-card-actions">
                     <a class="button-quiet" href="mailto:${encodeURIComponent(barber.email || "")}?subject=${encodeURIComponent("Fade Masters barber access")}&body=${encodeURIComponent(`Employee ID: ${barber.employeeId || ""} Temp password: ${invitePasswords.get(barber.id) || "(shared by owner)"}`)}">Email draft</a>
+                    <button class="button-secondary" type="button" data-test-barber-mail="${escapeHtml(barber.id)}">Test Gmail</button>
                     <button class="button-danger" type="button" data-remove-barber="${escapeHtml(barber.id)}">Remove</button>
                   </div>
                   <details><summary>Edit details &amp; shift</summary>
                     <form class="management-form" data-edit-barber-form="${escapeHtml(barber.id)}">
                       <div class="field"><label>Name</label><input name="name" value="${escapeHtml(barber.name)}" required /></div>
+                      <div class="field"><label>Barber Gmail / Email</label><input name="email" type="email" value="${escapeHtml(barber.email || "")}" required /></div>
                       <div class="field"><label>Specialty</label><input name="specialty" value="${escapeHtml(barber.specialty)}" required /></div>
                       <div class="field"><label>Tier</label><select name="tier"><option value="intern" ${barber.tier === "intern" ? "selected" : ""}>Intern</option><option value="regular" ${barber.tier === "regular" ? "selected" : ""}>Regular</option><option value="specialist" ${barber.tier === "specialist" ? "selected" : ""}>Specialist</option></select></div>
                       <div class="field"><label>Gender</label><select name="gender"><option value="" ${!barber.gender ? "selected" : ""}>Not shared</option><option value="female" ${barber.gender === "female" ? "selected" : ""}>Woman</option><option value="male" ${barber.gender === "male" ? "selected" : ""}>Man</option><option value="nonbinary" ${barber.gender === "nonbinary" ? "selected" : ""}>Non-binary</option></select></div>
@@ -6902,6 +6937,44 @@
       return;
     }
 
+    if (event.target.closest("[data-check-mail-log]") && isOwner()) {
+      try {
+        ownerMailDiagnostics = await apiRequest("/api/owner/email-status");
+        render();
+        showToast(
+          ownerMailDiagnostics.configured
+            ? `Loaded delivery log (${ownerMailDiagnostics.recentOutbox.length} entries).`
+            : "Mail transport is not configured in server environment yet.",
+        );
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const testMailBtn = event.target.closest("[data-test-mail], [data-test-barber-mail]");
+    if (testMailBtn && isOwner()) {
+      const barberId = testMailBtn.dataset.testBarberMail || "";
+      try {
+        const res = await apiRequest("/api/owner/email-test", {
+          method: "POST",
+          body: barberId ? { barberId } : {},
+        });
+        ownerMailDiagnostics = res.diagnostics || ownerMailDiagnostics;
+        render();
+        showToast(
+          res.status === "sent"
+            ? `Test email delivered to ${res.toEmail} via ${res.driver || "mail"} ✓`
+            : res.status === "failed"
+              ? `Mail failed to ${res.toEmail}: ${res.error || "Check server mail config"}`
+              : `Preview logged only for ${res.toEmail} (set BREVO_API_KEY or GMAIL_WEBHOOK_URL on Render).`,
+        );
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
     const genStaff = event.target.closest("[data-generate-staff]");
     if (genStaff && isOwner()) {
       const f = genStaff.closest("form");
@@ -7609,7 +7682,9 @@
         showToast(
           result.invite?.delivery === "sent"
             ? `${name} added & login emailed to ${result.barber.email}!`
-            : `${name} added (ID: ${result.barber.employeeId}). Configure .env to auto-email Gmail.`,
+            : result.invite?.delivery === "failed"
+              ? `${name} added (ID: ${result.barber.employeeId}), but email failed: ${result.invite.error || "Check Render mail config"}`
+              : `${name} added (ID: ${result.barber.employeeId}). Configure mail keys in Render to auto-email Gmail.`,
         );
       } catch (err) {
         showToast(err.message);
@@ -7628,6 +7703,7 @@
           method: "PATCH",
           body: {
             name: String(data.get("name") || "").trim(),
+            email: String(data.get("email") || "").trim(),
             specialty: String(data.get("specialty")).trim(),
             tier: String(data.get("tier")),
             gender: String(data.get("gender") || ""),

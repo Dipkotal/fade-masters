@@ -1099,6 +1099,12 @@ const escapeEmailHtml = (v) =>
 
 const sanitizeHeader = (v) => String(v ?? "").replace(/[\r\n]+/g, " ").trim();
 
+const wrapBase64 = (str) =>
+  Buffer.from(String(str ?? ""), "utf8")
+    .toString("base64")
+    .replace(/(.{1,76})/g, "$1\r\n")
+    .trimEnd();
+
 function sendSmtpMail({ host, port, user, pass, fromName, to, subject, text, html }) {
   return new Promise((resolve, reject) => {
     const cleanTo = sanitizeHeader(to);
@@ -1122,13 +1128,13 @@ function sendSmtpMail({ host, port, user, pass, fromName, to, subject, text, htm
       "Content-Type: text/plain; charset=utf-8",
       "Content-Transfer-Encoding: base64",
       "",
-      Buffer.from(text, "utf8").toString("base64"),
+      wrapBase64(text),
       "",
       `--${boundary}`,
       "Content-Type: text/html; charset=utf-8",
       "Content-Transfer-Encoding: base64",
       "",
-      Buffer.from(html, "utf8").toString("base64"),
+      wrapBase64(html),
       "",
       `--${boundary}--`,
     ];
@@ -1137,8 +1143,11 @@ function sendSmtpMail({ host, port, user, pass, fromName, to, subject, text, htm
       .map((line) => (line.startsWith(".") ? `.${line}` : line))
       .join("\r\n");
 
-    const socket = tls.connect({ host, port, servername: host });
-    socket.setTimeout(12000);
+    const useStartTls = Number(port) === 587;
+    let activeSocket = useStartTls
+      ? net.connect({ host, port })
+      : tls.connect({ host, port, servername: host });
+    activeSocket.setTimeout(9000);
 
     let buffer = "";
     let step = 0;
@@ -1148,62 +1157,85 @@ function sendSmtpMail({ host, port, user, pass, fromName, to, subject, text, htm
     const fail = (err) => {
       if (settled) return;
       settled = true;
-      socket.destroy();
+      try {
+        activeSocket.destroy();
+      } catch {}
       reject(err);
     };
 
     const done = () => {
       if (settled) return;
       settled = true;
-      socket.end();
+      try {
+        activeSocket.end();
+      } catch {}
       resolve();
     };
 
-    socket.on("timeout", () => fail(new Error("SMTP connection timed out.")));
-    socket.on("error", fail);
-    socket.on("data", (chunk) => {
-      buffer += chunk.toString("utf8");
-      while (buffer.includes("\r\n")) {
-        const idx = buffer.indexOf("\r\n");
-        const line = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-        const match = line.match(/^(\d{3})([ -])(.*)$/);
-        if (!match) continue;
-        if (match[2] === "-") continue;
-        const code = Number(match[1]);
+    const attachHandlers = (sock) => {
+      sock.on("timeout", () => fail(new Error("SMTP connection timed out (Render Free Tier blocks ports 465/587; use BREVO_API_KEY or GMAIL_WEBHOOK_URL).")));
+      sock.on("error", fail);
+      sock.on("data", (chunk) => {
+        buffer += chunk.toString("utf8");
+        while (buffer.includes("\r\n")) {
+          const idx = buffer.indexOf("\r\n");
+          const line = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          const match = line.match(/^(\d{3})([ -])(.*)$/);
+          if (!match) continue;
+          if (match[2] === "-") continue;
+          const code = Number(match[1]);
 
-        if (step === 0) {
-          if (code !== 220) return fail(new Error(`SMTP greeting error: ${line}`));
-          step = 1;
-          socket.write("EHLO fademasters.local\r\n");
-        } else if (step === 1) {
-          if (code !== 250) return fail(new Error(`SMTP EHLO error: ${line}`));
-          step = 2;
-          socket.write(`AUTH PLAIN ${authPayload}\r\n`);
-        } else if (step === 2) {
-          if (code !== 235) return fail(new Error(`Gmail SMTP auth failed: ${line}`));
-          step = 3;
-          socket.write(`MAIL FROM:<${cleanFrom}>\r\n`);
-        } else if (step === 3) {
-          if (code !== 250) return fail(new Error(`SMTP MAIL FROM error: ${line}`));
-          step = 4;
-          socket.write(`RCPT TO:<${cleanTo}>\r\n`);
-        } else if (step === 4) {
-          if (code !== 250 && code !== 251) return fail(new Error(`SMTP RCPT TO error: ${line}`));
-          step = 5;
-          socket.write("DATA\r\n");
-        } else if (step === 5) {
-          if (code !== 354) return fail(new Error(`SMTP DATA error: ${line}`));
-          step = 6;
-          socket.write(`${dotStuffed}\r\n.\r\n`);
-        } else if (step === 6) {
-          if (code !== 250) return fail(new Error(`SMTP send error: ${line}`));
-          step = 7;
-          socket.write("QUIT\r\n");
-          done();
+          if (step === 0) {
+            if (code !== 220) return fail(new Error(`SMTP greeting error: ${line}`));
+            step = useStartTls ? 10 : 1;
+            sock.write("EHLO fademasters.local\r\n");
+          } else if (step === 10) {
+            if (code !== 250) return fail(new Error(`SMTP EHLO error: ${line}`));
+            step = 11;
+            sock.write("STARTTLS\r\n");
+          } else if (step === 11) {
+            if (code !== 220) return fail(new Error(`SMTP STARTTLS error: ${line}`));
+            step = 1;
+            buffer = "";
+            sock.removeAllListeners("data");
+            sock.removeAllListeners("timeout");
+            sock.removeAllListeners("error");
+            activeSocket = tls.connect({ socket: sock, servername: host });
+            activeSocket.setTimeout(9000);
+            attachHandlers(activeSocket);
+            activeSocket.write("EHLO fademasters.local\r\n");
+          } else if (step === 1) {
+            if (code !== 250) return fail(new Error(`SMTP EHLO error: ${line}`));
+            step = 2;
+            sock.write(`AUTH PLAIN ${authPayload}\r\n`);
+          } else if (step === 2) {
+            if (code !== 235) return fail(new Error(`Gmail SMTP auth failed: ${line}`));
+            step = 3;
+            sock.write(`MAIL FROM:<${cleanFrom}>\r\n`);
+          } else if (step === 3) {
+            if (code !== 250) return fail(new Error(`SMTP MAIL FROM error: ${line}`));
+            step = 4;
+            sock.write(`RCPT TO:<${cleanTo}>\r\n`);
+          } else if (step === 4) {
+            if (code !== 250 && code !== 251) return fail(new Error(`SMTP RCPT TO error: ${line}`));
+            step = 5;
+            sock.write("DATA\r\n");
+          } else if (step === 5) {
+            if (code !== 354) return fail(new Error(`SMTP DATA error: ${line}`));
+            step = 6;
+            sock.write(`${dotStuffed}\r\n.\r\n`);
+          } else if (step === 6) {
+            if (code !== 250) return fail(new Error(`SMTP send error: ${line}`));
+            step = 7;
+            sock.write("QUIT\r\n");
+            done();
+          }
         }
-      }
-    });
+      });
+    };
+
+    attachHandlers(activeSocket);
   });
 }
 
@@ -1258,65 +1290,113 @@ async function sendWebhookMail({ webhookUrl, webhookToken, fromName, to, subject
       text,
       html,
     }),
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(9000),
   });
+  const rawBody = await res.text().catch(() => "");
   if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Gmail webhook error (${res.status}): ${errText.slice(0, 160)}`);
+    throw new Error(`Gmail webhook error (${res.status}): ${rawBody.slice(0, 160)}`);
   }
+  const trimmed = rawBody.trim();
+  if (trimmed) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && (parsed.ok === false || parsed.error || parsed.status === "error")) {
+        throw new Error(`Gmail webhook rejected send: ${String(parsed.error || parsed.message || trimmed).slice(0, 160)}`);
+      }
+    } catch (parseErr) {
+      if (parseErr instanceof SyntaxError) {
+        if (/<!doctype|<html|ServiceLogin|Authorization is required|Script function not found|TypeError:|Exception:/i.test(trimmed)) {
+          throw new Error(`Gmail webhook returned HTML/script error instead of sending: ${trimmed.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160)}`);
+        }
+      } else {
+        throw parseErr;
+      }
+    }
+  }
+}
+
+function configuredMailDrivers(cfg = getSmtpConfig()) {
+  const drivers = [];
+  if (cfg.brevoKey && cfg.user) {
+    drivers.push({ name: "brevo", run: (msg) => sendBrevoMail({ ...cfg, ...msg }) });
+  }
+  if (cfg.webhookUrl) {
+    drivers.push({ name: "webhook", run: (msg) => sendWebhookMail({ ...cfg, ...msg }) });
+  }
+  if (cfg.user && cfg.pass) {
+    drivers.push({ name: "smtp", run: (msg) => sendSmtpMail({ ...cfg, ...msg }) });
+  }
+  return drivers;
 }
 
 async function deliverEmail({ to, subject, kind, text, html, sensitive = false }) {
   const id = randomId("mail");
+  const cleanTo = sanitizeHeader(to);
   const cfg = getSmtpConfig();
   const preview = sensitive ? "[Sensitive credentials omitted from outbox log]" : text.slice(0, 300);
 
+  if (!cleanTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo)) {
+    db.prepare(
+      "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
+    ).run(id, String(to || ""), subject, kind, "failed", "Recipient email address is missing or invalid.", preview, nowIso());
+    return { status: "failed", configured: cfg.configured || Boolean(customMailTransport), error: "Recipient email address is missing or invalid." };
+  }
+
   if (customMailTransport) {
     try {
-      await customMailTransport({ to, subject, kind, text, html });
+      await customMailTransport({ to: cleanTo, subject, kind, text, html });
       db.prepare(
         "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
-      ).run(id, to, subject, kind, "sent", "", preview, nowIso());
+      ).run(id, cleanTo, subject, kind, "sent", "", preview, nowIso());
       return { status: "sent", configured: true };
     } catch (err) {
       db.prepare(
         "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
-      ).run(id, to, subject, kind, "failed", String(err.message || err), preview, nowIso());
+      ).run(id, cleanTo, subject, kind, "failed", String(err.message || err), preview, nowIso());
       return { status: "failed", configured: true, error: err.message };
     }
   }
 
-  if (!cfg.configured) {
+  const drivers = configuredMailDrivers(cfg);
+  if (!drivers.length) {
     db.prepare(
       "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
-    ).run(id, to, subject, kind, "preview_only", "", preview, nowIso());
+    ).run(id, cleanTo, subject, kind, "preview_only", "", preview, nowIso());
     if (!sensitive) {
-      console.log(`[Fade Masters Mail Preview] To: ${to} | Subject: ${subject}\n${text}\n`);
+      console.log(`[Fade Masters Mail Preview] To: ${cleanTo} | Subject: ${subject}\n${text}\n`);
     } else {
-      console.log(`[Fade Masters Mail Preview] To: ${to} | Subject: ${subject} (${kind})`);
+      console.log(`[Fade Masters Mail Preview] To: ${cleanTo} | Subject: ${subject} (${kind})`);
     }
     return { status: "preview_only", configured: false };
   }
 
-  try {
-    if (cfg.brevoKey && cfg.user) {
-      await sendBrevoMail({ ...cfg, to, subject, text, html });
-    } else if (cfg.webhookUrl) {
-      await sendWebhookMail({ ...cfg, to, subject, text, html });
-    } else {
-      await sendSmtpMail({ ...cfg, to, subject, text, html });
+  const errors = [];
+  for (const driver of drivers) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await driver.run({ to: cleanTo, subject, text, html });
+        db.prepare(
+          "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
+        ).run(id, cleanTo, subject, kind, "sent", "", preview, nowIso());
+        return { status: "sent", configured: true, driver: driver.name };
+      } catch (err) {
+        const msg = String(err?.message || err);
+        if (attempt === 0 && /429|5\d\d|timed out|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(msg)) {
+          await new Promise((resolve) => setTimeout(resolve, 450));
+          continue;
+        }
+        errors.push(`${driver.name}: ${msg}`);
+        break;
+      }
     }
-    db.prepare(
-      "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
-    ).run(id, to, subject, kind, "sent", "", preview, nowIso());
-    return { status: "sent", configured: true };
-  } catch (err) {
-    console.error(`[Fade Masters Mail Error] To: ${to} ->`, err.message);
-    db.prepare(
-      "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
-    ).run(id, to, subject, kind, "failed", String(err.message || err), preview, nowIso());
-    return { status: "failed", configured: true, error: err.message };
   }
+
+  const summaryErr = errors.join(" | ").slice(0, 400);
+  console.error(`[Fade Masters Mail Error] To: ${cleanTo} (${kind}) ->`, summaryErr);
+  db.prepare(
+    "INSERT INTO email_outbox (id,to_email,subject,kind,status,error_message,preview_text,created_at) VALUES (?,?,?,?,?,?,?,?)",
+  ).run(id, cleanTo, subject, kind, "failed", summaryErr, preview, nowIso());
+  return { status: "failed", configured: true, error: summaryErr };
 }
 
 async function sendWelcomeEmail(account) {
@@ -1418,16 +1498,42 @@ function bookingEmailContext(appointmentId) {
 
 async function sendBookingCreatedEmails(appointmentId) {
   const ctx = bookingEmailContext(appointmentId);
-  if (!ctx || !ctx.customer || !ctx.shop || !ctx.barber) return { customerStatus: "skipped" };
-  const { appt, shop, customer, barber, owner, servicesLabel } = ctx;
-  const custText = `Hi ${customer.name},\n\nYour appointment request at ${shop.name} is recorded.\n\nServices: ${servicesLabel}\nStylist: ${barber.name}\nDate & Time: ${appt.date} at ${appt.time}\nTotal: ₹${appt.price}\nYour Check-in PIN: ${appt.checkin_code}\n\nShare this 4-digit PIN when you arrive at the studio chair.\n\n— ${shop.name} via Fade Masters`;
+  if (!ctx || !ctx.customer || !ctx.shop || !ctx.barber) {
+    return { status: "skipped", customerStatus: "skipped", barberStatus: "skipped", ownerStatus: "skipped" };
+  }
+  const { appt, shop, customer, owner, servicesLabel } = ctx;
+  const groupRows = appt.split_group_id
+    ? db
+        .prepare("SELECT * FROM appointments WHERE split_group_id=? ORDER BY created_at ASC, rowid ASC")
+        .all(appt.split_group_id)
+    : [appt];
+
+  const barberEntries = [];
+  const seenBarberIds = new Set();
+  for (const row of groupRows) {
+    if (seenBarberIds.has(row.barber_id)) continue;
+    const bUser = sqlUser.get(row.barber_id);
+    if (bUser) {
+      seenBarberIds.add(row.barber_id);
+      barberEntries.push({ appt: row, barber: bUser });
+    }
+  }
+  const barberNamesLabel = barberEntries.map((e) => e.barber.name).join(" & ") || ctx.barber.name;
+  const barberEmailsSet = new Set(
+    barberEntries.map((e) => String(e.barber.email || "").trim().toLowerCase()).filter(Boolean),
+  );
+
+  const stagger = (index) =>
+    customMailTransport || index === 0 ? Promise.resolve() : new Promise((r) => setTimeout(r, index * 140));
+
+  const custText = `Hi ${customer.name},\n\nYour appointment request at ${shop.name} is recorded.\n\nServices: ${servicesLabel}\nStylist: ${barberNamesLabel}\nDate & Time: ${appt.date} at ${appt.time}\nTotal: ₹${appt.price}\nYour Check-in PIN: ${appt.checkin_code}\n\nShare this 4-digit PIN when you arrive at the studio chair.\n\n— ${shop.name} via Fade Masters`;
   const custHtml = wrapEmailHtml(
     `Booking Requested · ${shop.name}`,
     `<p>Hi <strong>${escapeEmailHtml(customer.name)}</strong>,</p>
      <p>We received your booking request at <strong>${escapeEmailHtml(shop.name)}</strong> (${escapeEmailHtml(shop.area)}, ${escapeEmailHtml(shop.city)}).</p>
      <div style="margin:14px 0;padding:14px 16px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
        <div><strong>Services:</strong> ${escapeEmailHtml(servicesLabel)}</div>
-       <div><strong>Stylist:</strong> ${escapeEmailHtml(barber.name)}</div>
+       <div><strong>Stylist:</strong> ${escapeEmailHtml(barberNamesLabel)}</div>
        <div><strong>Date &amp; Time:</strong> ${escapeEmailHtml(appt.date)} at ${escapeEmailHtml(appt.time)} (${Number(appt.duration_minutes) || 30} min)</div>
        <div><strong>Estimated Total:</strong> ₹${Number(appt.price) || 0}</div>
      </div>
@@ -1436,7 +1542,8 @@ async function sendBookingCreatedEmails(appointmentId) {
        <strong style="font-size:26px;letter-spacing:0.25em;">${escapeEmailHtml(appt.checkin_code)}</strong>
      </div>`,
   );
-  const custRes = await deliverEmail({
+
+  const custPromise = deliverEmail({
     to: customer.email,
     subject: `Booking & Check-in PIN (${appt.checkin_code}) — ${shop.name}`,
     kind: "booking_created",
@@ -1445,58 +1552,99 @@ async function sendBookingCreatedEmails(appointmentId) {
     sensitive: true,
   });
 
-  const barberText = `Hi ${barber.name},\n\nNew booking request at ${shop.name}:\nCustomer: ${customer.name}\nServices: ${servicesLabel}\nDate & Time: ${appt.date} at ${appt.time}\nAmount: ₹${appt.price}\n\nOpen your Barber Desk on Fade Masters to confirm this visit.`;
-  const barberHtml = wrapEmailHtml(
-    "New Client Booking Request",
-    `<p>Hi <strong>${escapeEmailHtml(barber.name)}</strong>,</p>
-     <p><strong>${escapeEmailHtml(customer.name)}</strong> requested <strong>${escapeEmailHtml(servicesLabel)}</strong> on <strong>${escapeEmailHtml(appt.date)}</strong> at <strong>${escapeEmailHtml(appt.time)}</strong> (₹${Number(appt.price) || 0}).</p>
-     <p>Sign in to your Barber Desk to approve this slot.</p>`,
-  );
-  await deliverEmail({
-    to: barber.email,
-    subject: `New Booking: ${customer.name} · ${appt.date} ${appt.time}`,
-    kind: "booking_alert",
-    text: barberText,
-    html: barberHtml,
+  const barberPromises = barberEntries.map(async ({ appt: bAppt, barber: bUser }, idx) => {
+    await stagger(idx + 1);
+    const amountLabel = bAppt.is_custom_cut ? "Custom Quote Pending" : `₹${bAppt.price}`;
+    const barberText = `Hi ${bUser.name},\n\nNew booking request at ${shop.name}:\nCustomer: ${customer.name}\nServices: ${servicesLabel}\nDate & Time: ${bAppt.date} at ${bAppt.time}\nAmount: ${amountLabel}\n\nOpen your Barber Desk on Fade Masters to confirm this visit.`;
+    const barberHtml = wrapEmailHtml(
+      "New Client Booking Request",
+      `<p>Hi <strong>${escapeEmailHtml(bUser.name)}</strong>,</p>
+       <p><strong>${escapeEmailHtml(customer.name)}</strong> requested <strong>${escapeEmailHtml(servicesLabel)}</strong> on <strong>${escapeEmailHtml(bAppt.date)}</strong> at <strong>${escapeEmailHtml(bAppt.time)}</strong> (${escapeEmailHtml(amountLabel)}).</p>
+       <p>Sign in to your Barber Desk to approve this slot.</p>`,
+    );
+    return deliverEmail({
+      to: bUser.email,
+      subject: `New Booking: ${customer.name} · ${bAppt.date} ${bAppt.time}`,
+      kind: "booking_alert",
+      text: barberText,
+      html: barberHtml,
+    });
   });
 
-  if (owner && owner.email && owner.email !== barber.email) {
-    await deliverEmail({
-      to: owner.email,
-      subject: `[${shop.name}] New Booking: ${customer.name} (${appt.date} ${appt.time})`,
-      kind: "booking_owner_alert",
-      text: `Hi ${owner.name},\n\n${customer.name} booked ${servicesLabel} with ${barber.name} at ${shop.name} on ${appt.date} at ${appt.time} (₹${appt.price}).`,
-      html: wrapEmailHtml(
-        `New Booking · ${shop.name}`,
-        `<p><strong>${escapeEmailHtml(customer.name)}</strong> booked <strong>${escapeEmailHtml(servicesLabel)}</strong> with <strong>${escapeEmailHtml(barber.name)}</strong> on ${escapeEmailHtml(appt.date)} at ${escapeEmailHtml(appt.time)} (₹${Number(appt.price) || 0}).</p>`,
-      ),
-    });
-  }
-  return custRes;
+  const ownerEmail = String(owner?.email || "").trim();
+  const shouldEmailOwner = Boolean(owner && ownerEmail && !barberEmailsSet.has(ownerEmail.toLowerCase()));
+  const ownerPromise = shouldEmailOwner
+    ? (async () => {
+        await stagger(barberEntries.length + 1);
+        return deliverEmail({
+          to: owner.email,
+          subject: `[${shop.name}] New Booking: ${customer.name} (${appt.date} ${appt.time})`,
+          kind: "booking_owner_alert",
+          text: `Hi ${owner.name},\n\n${customer.name} booked ${servicesLabel} with ${barberNamesLabel} at ${shop.name} on ${appt.date} at ${appt.time} (₹${appt.price}).`,
+          html: wrapEmailHtml(
+            `New Booking · ${shop.name}`,
+            `<p><strong>${escapeEmailHtml(customer.name)}</strong> booked <strong>${escapeEmailHtml(servicesLabel)}</strong> with <strong>${escapeEmailHtml(barberNamesLabel)}</strong> on ${escapeEmailHtml(appt.date)} at ${escapeEmailHtml(appt.time)} (₹${Number(appt.price) || 0}).</p>`,
+          ),
+        });
+      })()
+    : Promise.resolve({ status: "skipped" });
+
+  const [custRes, barberResults, ownerRes] = await Promise.all([
+    custPromise,
+    Promise.all(barberPromises),
+    ownerPromise,
+  ]);
+  const primaryBarberRes = barberResults[0] || { status: "skipped" };
+  return {
+    ...custRes,
+    customerStatus: custRes.status,
+    barberStatus: primaryBarberRes.status,
+    barberStatuses: barberResults.map((r) => r.status),
+    barberError: barberResults.find((r) => r.error)?.error || "",
+    ownerStatus: ownerRes.status,
+  };
 }
 
 async function sendBookingStatusEmail(appointmentId, status) {
   const ctx = bookingEmailContext(appointmentId);
   if (!ctx || !ctx.customer || !ctx.shop || !ctx.barber) return;
   const { appt, shop, customer, barber, servicesLabel } = ctx;
-  if (status === "confirmed") {
-    await deliverEmail({
-      to: customer.email,
-      subject: `Confirmed: ${shop.name} on ${appt.date} at ${appt.time}`,
-      kind: "booking_confirmed",
-      text: `Hi ${customer.name},\n\nYour visit at ${shop.name} is confirmed for ${appt.date} at ${appt.time} with ${barber.name}.\nAddress: ${shop.address}\nCheck-in PIN: ${appt.checkin_code}\n\n— ${shop.name} via Fade Masters`,
-      html: wrapEmailHtml(
-        `Booking Confirmed · ${shop.name}`,
-        `<p>Hi <strong>${escapeEmailHtml(customer.name)}</strong>, your chair is locked!</p>
-         <p><strong>${escapeEmailHtml(servicesLabel)}</strong> with <strong>${escapeEmailHtml(barber.name)}</strong> on <strong>${escapeEmailHtml(appt.date)}</strong> at <strong>${escapeEmailHtml(appt.time)}</strong>.</p>
-         <p><strong>Studio address:</strong> ${escapeEmailHtml(shop.address)}</p>
-         <div style="margin:12px 0;padding:12px;border-radius:10px;background:#fef7e0;text-align:center;">
-           <div style="font-size:11px;color:#7c5e10;">CHECK-IN PIN</div>
-           <strong style="font-size:24px;letter-spacing:0.22em;">${escapeEmailHtml(appt.checkin_code)}</strong>
-         </div>`,
-      ),
-      sensitive: true,
-    });
+  if (status === "confirmed" || status === "quote_accepted") {
+    const tasks = [
+      deliverEmail({
+        to: customer.email,
+        subject: `Confirmed: ${shop.name} on ${appt.date} at ${appt.time}`,
+        kind: "booking_confirmed",
+        text: `Hi ${customer.name},\n\nYour visit at ${shop.name} is confirmed for ${appt.date} at ${appt.time} with ${barber.name}.\nAddress: ${shop.address}\nCheck-in PIN: ${appt.checkin_code}\n\n— ${shop.name} via Fade Masters`,
+        html: wrapEmailHtml(
+          `Booking Confirmed · ${shop.name}`,
+          `<p>Hi <strong>${escapeEmailHtml(customer.name)}</strong>, your chair is locked!</p>
+           <p><strong>${escapeEmailHtml(servicesLabel)}</strong> with <strong>${escapeEmailHtml(barber.name)}</strong> on <strong>${escapeEmailHtml(appt.date)}</strong> at <strong>${escapeEmailHtml(appt.time)}</strong>.</p>
+           <p><strong>Studio address:</strong> ${escapeEmailHtml(shop.address)}</p>
+           <div style="margin:12px 0;padding:12px;border-radius:10px;background:#fef7e0;text-align:center;">
+             <div style="font-size:11px;color:#7c5e10;">CHECK-IN PIN</div>
+             <strong style="font-size:24px;letter-spacing:0.22em;">${escapeEmailHtml(appt.checkin_code)}</strong>
+           </div>`,
+        ),
+        sensitive: true,
+      }),
+    ];
+    if (status === "quote_accepted") {
+      tasks.push(
+        deliverEmail({
+          to: barber.email,
+          subject: `Quote Accepted (₹${appt.price}): ${customer.name} · ${appt.date} ${appt.time}`,
+          kind: "booking_alert",
+          text: `Hi ${barber.name},\n\n${customer.name} accepted your ₹${appt.price} custom cut quote at ${shop.name} for ${appt.date} at ${appt.time}. The appointment is now confirmed.`,
+          html: wrapEmailHtml(
+            "Custom Price Quote Accepted",
+            `<p>Hi <strong>${escapeEmailHtml(barber.name)}</strong>,</p>
+             <p><strong>${escapeEmailHtml(customer.name)}</strong> accepted your <strong>₹${Number(appt.price) || 0}</strong> custom cut quote for <strong>${escapeEmailHtml(appt.date)}</strong> at <strong>${escapeEmailHtml(appt.time)}</strong>. The slot is confirmed.</p>`,
+          ),
+        }),
+      );
+    }
+    await Promise.all(tasks);
   } else if (status === "completed") {
     await deliverEmail({
       to: customer.email,
@@ -3543,6 +3691,40 @@ function verifyAndConsumeRazorpayProof(user, body, expectedPaise, purpose) {
   return true;
 }
 
+function computeOwnerEmailDiagnostics(owner) {
+  if (!owner?.id) return null;
+  const drivers = configuredMailDrivers().map((d) => d.name);
+  const teamEmails = db
+    .prepare("SELECT email_lc FROM users WHERE role='barber' AND owner_id=?")
+    .all(owner.id)
+    .map((r) => String(r.email_lc || "").trim())
+    .filter(Boolean);
+  const allowedTargets = [...new Set([String(owner.email_lc || "").trim(), ...teamEmails].filter(Boolean))];
+  let recentOutbox = [];
+  if (allowedTargets.length) {
+    const placeholders = allowedTargets.map(() => "?").join(",");
+    recentOutbox = db
+      .prepare(
+        `SELECT id, to_email, subject, kind, status, error_message, created_at FROM email_outbox WHERE lower(to_email) IN (${placeholders}) ORDER BY created_at DESC LIMIT 20`,
+      )
+      .all(...allowedTargets)
+      .map((row) => ({
+        id: row.id,
+        toEmail: row.to_email,
+        subject: row.subject,
+        kind: row.kind,
+        status: row.status,
+        errorMessage: row.error_message || "",
+        createdAt: row.created_at,
+      }));
+  }
+  return {
+    configured: isMailerConfigured(),
+    drivers,
+    recentOutbox,
+  };
+}
+
 function bootstrap(user) {
   const rz = getRazorpayConfig();
   return {
@@ -3550,6 +3732,7 @@ function bootstrap(user) {
     user: user ? userView(user) : null,
     placesEnabled: Boolean(process.env.GOOGLE_MAPS_API_KEY),
     emailConfigured: isMailerConfigured(),
+    ...(user?.role === "owner" ? { emailDrivers: configuredMailDrivers().map((d) => d.name) } : {}),
     demoSeedEnabled: isDemoSeedAllowed(),
     razorpayEnabled: rz.enabled,
     razorpayKeyId: rz.enabled ? rz.keyId : "",
@@ -6769,6 +6952,7 @@ async function apiRoute(req, res, url) {
       id: appointmentId,
       paymentId,
       emailDelivery: mailResult.status,
+      barberEmailDelivery: mailResult.barberStatus,
       ...bootstrap(user),
     });
   }
@@ -6795,6 +6979,47 @@ async function apiRoute(req, res, url) {
       ? String(url.searchParams.get("date"))
       : localTodayIso();
     return sendJson(res, 200, { eodRegister: computeEodRegister(user.id, date) });
+  }
+  if (route === "GET /api/owner/email-status") {
+    requireRole(user, ["owner"]);
+    return sendJson(res, 200, computeOwnerEmailDiagnostics(user));
+  }
+  if (route === "POST /api/owner/email-test") {
+    requireRole(user, ["owner"]);
+    enforceRateLimit(
+      apiRateLimits,
+      `mailtest:${user.id}`,
+      6,
+      15 * 60 * 1000,
+      "Too many test emails sent. Please wait a few minutes.",
+    );
+    const body = await readJson(req);
+    let targetEmail = user.email;
+    let targetLabel = user.name;
+    if (body.barberId) {
+      const barber = db
+        .prepare("SELECT name, email FROM users WHERE id=? AND role='barber' AND owner_id=?")
+        .get(String(body.barberId), user.id);
+      if (!barber) throw new HttpError(404, "Barber not found in your team.");
+      targetEmail = barber.email;
+      targetLabel = barber.name;
+    }
+    const resMail = await deliverEmail({
+      to: targetEmail,
+      subject: "Fade Masters — Gmail Delivery Diagnostic Check",
+      kind: "diagnostic_test",
+      text: `Hi ${targetLabel},\n\nThis is a live email delivery test from Fade Masters (${new Date().toISOString()}).\n\nIf you received this message, customer & barber notifications are working!`,
+      html: wrapEmailHtml(
+        "Email Delivery Check",
+        `<p>Hi <strong>${escapeEmailHtml(targetLabel)}</strong>,</p>
+         <p>Your Fade Masters booking notifications are connected and delivering properly.</p>`,
+      ),
+    });
+    return sendJson(res, 200, {
+      ...resMail,
+      toEmail: targetEmail,
+      diagnostics: computeOwnerEmailDiagnostics(user),
+    });
   }
   if (route === "POST /api/packs/buy") {
     requireRole(user, ["customer"]);
@@ -7152,6 +7377,15 @@ async function apiRoute(req, res, url) {
       throw new HttpError(400, "Break start must be before break end.");
     }
     const nextName = body.name ? requireText(body.name, "Barber name", 120, 2) : barber.name;
+    const nextEmail = body.email !== undefined ? validEmail(body.email) : barber.email_lc;
+    if (nextEmail !== barber.email_lc) {
+      const emailTaken = db
+        .prepare("SELECT id FROM users WHERE email_lc=? AND id<>?")
+        .get(nextEmail, barber.id);
+      if (emailTaken) {
+        throw new HttpError(409, "That email address is already registered to another user.");
+      }
+    }
     const nextGender =
       body.gender !== undefined ? validateGender(body.gender, true) : barber.gender;
     if (nextName !== barber.name) {
@@ -7166,9 +7400,11 @@ async function apiRoute(req, res, url) {
     if (body.newPassword) {
       const nextPwd = passwordRecord(validPassword(String(body.newPassword).trim()));
       db.prepare(
-        "UPDATE users SET name=?, gender=?, password_salt=?, password_hash=?, profile_json=? WHERE id=? AND owner_id=?",
+        "UPDATE users SET name=?, email=?, email_lc=?, gender=?, password_salt=?, password_hash=?, profile_json=? WHERE id=? AND owner_id=?",
       ).run(
         nextName,
+        nextEmail,
+        nextEmail,
         nextGender,
         nextPwd.salt,
         nextPwd.hash,
@@ -7181,8 +7417,10 @@ async function apiRoute(req, res, url) {
         authFailures.delete(authAttemptKey(req, String(barber.employee_id).toLowerCase()));
       }
     } else {
-      db.prepare("UPDATE users SET name=?, gender=?, profile_json=? WHERE id=? AND owner_id=?").run(
+      db.prepare("UPDATE users SET name=?, email=?, email_lc=?, gender=?, profile_json=? WHERE id=? AND owner_id=?").run(
         nextName,
+        nextEmail,
+        nextEmail,
         nextGender,
         JSON.stringify(update),
         barber.id,
@@ -7620,6 +7858,7 @@ async function apiRoute(req, res, url) {
           employeeId: barber.employeeId,
           temporaryPassword: body.password,
           delivery: mailResult.status,
+          error: mailResult.error || "",
         },
         ...bootstrap(user),
       });
@@ -7640,6 +7879,7 @@ async function apiRoute(req, res, url) {
     return sendJson(res, 201, {
       id,
       emailDelivery: mailResult.status,
+      barberEmailDelivery: mailResult.barberStatus,
       ...bootstrap(sqlUser.get(user.id)),
     });
   }
@@ -8175,7 +8415,7 @@ async function apiRoute(req, res, url) {
         "booking.updated",
         { id, status: "confirmed", customPriceStatus: "accepted" },
       );
-      await sendBookingStatusEmail(id, "confirmed");
+      await sendBookingStatusEmail(id, "quote_accepted");
       return sendJson(res, 200, bootstrap(user));
     }
 

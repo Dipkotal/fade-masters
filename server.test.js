@@ -2824,6 +2824,126 @@ test("28. Defensive security hardening protects barber PII, email changes, CSP, 
   assert.equal(cBoot.user.role, "customer");
 });
 
+test("29. Barber email notifications cover split-chair, quote acceptance, failure isolation, email updates, and webhook errors", async () => {
+  const { cookie: oCookie, body: oBoot } = await testSignup("owner", "Mail Owner", "mail.owner@test.example", "MailOwner123!");
+  await testCreateShop(oCookie, oBoot, "shop-mail-lab", "Mail Lab Salon");
+  const b1 = await testCreateBarber(oCookie, "shop-mail-lab", "Barber Alpha", "alpha.old@test.example", "BarberPass1!");
+  const b2 = await testCreateBarber(oCookie, "shop-mail-lab", "Barber Beta", "beta@test.example", "BarberPass1!");
+  const { cookie: cCookie } = await testSignup("customer", "Mail Guest", "mail.guest@test.example", "GuestPass123!", { gender: "male", location: "New Delhi" });
+
+  // Owner updates Barber Alpha email via PATCH /api/barbers/:id
+  const updatedBarber = await request(`/api/barbers/${b1.id}`, {
+    method: "PATCH",
+    cookie: oCookie,
+    body: { email: "alpha.new@test.example" },
+  });
+  assert.equal(updatedBarber.status, 200);
+
+  const sent = [];
+  let failCustomerMail = true;
+  setMailTransport(async (msg) => {
+    if (failCustomerMail && msg.to === "mail.guest@test.example") {
+      throw new Error("Simulated customer recipient bounce");
+    }
+    sent.push(msg);
+  });
+
+  try {
+    const bookDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    const slots = (await json(await request(`/api/shops/shop-mail-lab/slots?barberId=${b1.id}&date=${bookDate}&duration=30`, { cookie: cCookie }))).slots;
+    assert.ok(slots.length >= 2);
+
+    // Split-Chair booking -> even if customer email bounces, BOTH Barber Alpha (new email) & Barber Beta receive booking_alert!
+    const splitRes = await json(await request("/api/bookings", {
+      method: "POST",
+      cookie: cCookie,
+      body: {
+        shopId: "shop-mail-lab",
+        barberId: b1.id,
+        secondBarberId: b2.id,
+        splitChair: true,
+        guestCount: 2,
+        serviceIds: ["haircut"],
+        date: bookDate,
+        time: slots[0],
+        paymentMethod: "at_salon",
+      },
+    }));
+    assert.equal(splitRes.emailDelivery, "failed");
+    assert.equal(splitRes.barberEmailDelivery, "sent");
+    assert.ok(sent.some((m) => m.to === "alpha.new@test.example" && m.kind === "booking_alert"), "Barber Alpha new email must receive booking_alert");
+    assert.ok(sent.some((m) => m.to === "beta@test.example" && m.kind === "booking_alert"), "Split-Chair Barber Beta must receive booking_alert");
+    assert.ok(sent.some((m) => m.to === "mail.owner@test.example" && m.kind === "booking_owner_alert"), "Owner must receive booking_owner_alert");
+
+    // Quote acceptance notifies barber by email too
+    failCustomerMail = false;
+    sent.length = 0;
+    const b1Cookie = await testLogin("barber", b1.employeeId, "BarberPass1!");
+    const customDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const customSlots = (await json(await request(`/api/shops/shop-mail-lab/slots?barberId=${b1.id}&date=${customDate}&duration=45`, { cookie: cCookie }))).slots;
+    assert.ok(customSlots.length >= 1);
+    const customBooking = await json(await request("/api/bookings", {
+      method: "POST",
+      cookie: cCookie,
+      body: {
+        shopId: "shop-mail-lab",
+        barberId: b1.id,
+        serviceIds: [],
+        date: customDate,
+        time: customSlots[0],
+        isCustomCut: true,
+        referenceLabel: "Burst Taper",
+      },
+    }));
+    assert.ok(customBooking.id, `Expected custom booking id, got: ${JSON.stringify(customBooking)}`);
+    await request(`/api/bookings/${customBooking.id}/quote`, {
+      method: "POST",
+      cookie: b1Cookie,
+      body: { customPrice: 450, customQuoteNote: "Includes styling" },
+    });
+    sent.length = 0;
+    const acceptRes = await request(`/api/bookings/${customBooking.id}/accept-quote`, {
+      method: "POST",
+      cookie: cCookie,
+      body: { paymentMethod: "at_salon" },
+    });
+    assert.equal(acceptRes.status, 200);
+    assert.ok(sent.some((m) => m.to === "mail.guest@test.example" && m.kind === "booking_confirmed"));
+    assert.ok(sent.some((m) => m.to === "alpha.new@test.example" && m.kind === "booking_alert" && m.subject.includes("Quote Accepted")));
+
+    // Owner mail diagnostics & test endpoint
+    const custDenied = await request("/api/owner/email-status", { cookie: cCookie });
+    assert.equal(custDenied.status, 403);
+    const diag = await json(await request("/api/owner/email-status", { cookie: oCookie }));
+    assert.equal(diag.configured, true);
+    assert.ok(diag.recentOutbox.some((r) => r.toEmail === "alpha.new@test.example" && r.status === "sent"));
+    const testSend = await json(await request("/api/owner/email-test", { method: "POST", cookie: oCookie, body: { barberId: b1.id } }));
+    assert.equal(testSend.status, "sent");
+    assert.equal(testSend.toEmail, "alpha.new@test.example");
+  } finally {
+    setMailTransport(null);
+  }
+
+  // Google Apps Script HTTP 200 HTML error page must be detected as failed (never falsely logged 'sent')
+  const http = require("node:http");
+  const mockWebhook = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end("<!doctype html><html><body>Authorization is required to perform that action.</body></html>");
+  });
+  await new Promise((r) => mockWebhook.listen(0, "127.0.0.1", r));
+  const prevWebhook = process.env.GMAIL_WEBHOOK_URL;
+  process.env.GMAIL_WEBHOOK_URL = `http://127.0.0.1:${mockWebhook.address().port}/exec`;
+  try {
+    const testHookRes = await json(await request("/api/owner/email-test", { method: "POST", cookie: oCookie, body: {} }));
+    assert.equal(testHookRes.status, "failed");
+    assert.ok(testHookRes.error.includes("HTML/script error"));
+  } finally {
+    if (prevWebhook === undefined) delete process.env.GMAIL_WEBHOOK_URL;
+    else process.env.GMAIL_WEBHOOK_URL = prevWebhook;
+    await new Promise((r) => mockWebhook.close(r));
+  }
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);
