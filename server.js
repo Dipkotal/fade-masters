@@ -8910,12 +8910,6 @@ async function staticFile(req, res, url) {
       cacheControl: "no-cache",
       includeCsp: true,
     },
-    "/showcase.html": {
-      file: "showcase.html",
-      contentType: "text/html; charset=utf-8",
-      cacheControl: "no-cache",
-      includeCsp: true,
-    },
     "/css/style.css": {
       file: "css/style.css",
       contentType: "text/css; charset=utf-8",
@@ -8926,11 +8920,6 @@ async function staticFile(req, res, url) {
       contentType: "text/css; charset=utf-8",
       cacheControl: "no-cache",
     },
-    "/css/showcase-3d.css": {
-      file: "css/showcase-3d.css",
-      contentType: "text/css; charset=utf-8",
-      cacheControl: "no-cache",
-    },
     "/js/app.js": {
       file: "js/app.js",
       contentType: "application/javascript; charset=utf-8",
@@ -8938,11 +8927,6 @@ async function staticFile(req, res, url) {
     },
     "/js/luxury-3d.js": {
       file: "js/luxury-3d.js",
-      contentType: "application/javascript; charset=utf-8",
-      cacheControl: "no-cache",
-    },
-    "/js/showcase-3d.js": {
-      file: "js/showcase-3d.js",
       contentType: "application/javascript; charset=utf-8",
       cacheControl: "no-cache",
     },

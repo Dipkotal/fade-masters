@@ -1755,14 +1755,6 @@
     const list = mine.length
       ? mine.map((a) => appointmentCard(a)).join("")
       : `<div class="empty-state"><strong>Nothing on the books just yet.</strong>Explore nearby salons and add services to book your chair.</div>`;
-    const nearBy = visibleShops().slice(0, 4);
-    const localAreaLabel = currentLocalAreaLabel();
-    const customerAreaTitle = `Registered Salons in ${localAreaLabel}`;
-    const customerAreaSub = locationCoordinates
-      ? `Nearest registered studios within ${discoveryFilters.maxDistanceKm || 40} km · instant online booking.`
-      : localAreaLabel === "All India"
-        ? "Bookable registered studios across India with live slots and verified pricing."
-        : `Registered studios serving ${localAreaLabel} · instant online booking.`;
     const membership = membershipForCustomer();
 
     const nudge = state.overdueNudge;
@@ -1855,22 +1847,6 @@
           ${punchCardsHtml}
         </aside>
       </div>
-      <div class="discovery-summary">
-        <div><h2>${escapeHtml(customerAreaTitle)}</h2><p>${escapeHtml(customerAreaSub)}</p></div>
-        <button class="section-link" type="button" data-view="shops">Explore all →</button>
-      </div>
-      <div class="shop-grid">${
-        nearBy.length
-          ? nearBy.map(shopCard).join("")
-          : `<div class="empty-search">
-              <strong>No registered salons in ${escapeHtml(localAreaLabel)} yet.</strong>
-              <p style="margin:6px 0 12px">Explore registered studios across India or change your State / District filter.</p>
-              <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-                ${districtFilter && stateFilter !== "All India" ? `<button class="button-secondary" type="button" data-show-state-only="${escapeHtml(stateFilter)}">Show all in ${escapeHtml(stateFilter)}</button>` : ""}
-                <button class="button-primary" type="button" data-show-all-india>Show All India</button>
-              </div>
-            </div>`
-      }</div>
     `;
   }
 
@@ -2180,8 +2156,67 @@
 
   function wingShopsList(wingKey) {
     const visibleIds = new Set(visibleShops().map((s) => s.id));
-    const matches = shops.filter((s) => shopSupportsWing(s, wingKey));
+    const favSet = new Set(state.favorites || []);
+    const refLat = locationCoordinates?.latitude ?? capturedLocation?.lat ?? null;
+    const refLng = locationCoordinates?.longitude ?? capturedLocation?.lng ?? null;
+    const hasRef = hasFiniteCoord(refLat) && hasFiniteCoord(refLng);
+
+    const matches = shops.filter((shop) => {
+      if (!shopSupportsWing(shop, wingKey)) return false;
+      const wingSvcs = servicesForGender(servicesForShop(shop), wingKey).map((s) => serviceFor(s.id, shop.id));
+      const minPrice = wingSvcs.length ? Math.min(...wingSvcs.map((s) => s.price)) : 999999;
+
+      if (discoveryCategory !== "All" && !wingSvcs.some((s) => s.category === discoveryCategory)) {
+        return false;
+      }
+      if (discoveryFilters.minRating > 0 && (Number(shop.rating) || 0) < discoveryFilters.minRating) {
+        return false;
+      }
+      if (discoveryFilters.offersOnly && activePromotionsForShop(shop.id).length === 0) {
+        return false;
+      }
+      if (discoveryFilters.openNow && !isShopOpenNow(shop)) {
+        return false;
+      }
+      if (discoveryFilters.maxPrice > 0 && minPrice > discoveryFilters.maxPrice) {
+        return false;
+      }
+      if (discoveryFilters.favoritesOnly && !favSet.has(shop.id)) {
+        return false;
+      }
+      if (discoveryFilters.verifiedPhoneOnly && !String(shop.phone || "").trim()) {
+        return false;
+      }
+      if (discoveryFilters.specialtyChip === "bridal") {
+        const text = `${shop.name} ${shop.tag} ${wingSvcs.map((s) => `${s.name} ${s.category}`).join(" ")}`.toLowerCase();
+        if (!/(bridal|glow|hydra|facial|makeup|wax|nail|women|parlour)/.test(text)) return false;
+      } else if (discoveryFilters.specialtyChip === "fade") {
+        const text = `${shop.name} ${shop.tag} ${wingSvcs.map((s) => `${s.name} ${s.category}`).join(" ")}`.toLowerCase();
+        if (!/(fade|beard|shave|haircut|groom|men|barber)/.test(text)) return false;
+      }
+      if (discoveryFilters.maxDistanceKm > 0) {
+        let dist = hasFiniteCoord(shop.distanceKm) ? Number(shop.distanceKm) : null;
+        if (dist === null && hasRef && hasFiniteCoord(shop.lat) && hasFiniteCoord(shop.lng)) {
+          dist = distanceBetween(Number(refLat), Number(refLng), Number(shop.lat), Number(shop.lng));
+          shop.distanceKm = dist;
+        }
+        if (dist !== null && dist > discoveryFilters.maxDistanceKm) return false;
+      }
+      return true;
+    });
+
     matches.sort((a, b) => {
+      if (discoveryFilters.sort === "rating") {
+        return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+      }
+      if (discoveryFilters.sort === "price_asc") {
+        const minA = servicesForGender(servicesForShop(a), wingKey).map((s) => serviceFor(s.id, a.id).price);
+        const minB = servicesForGender(servicesForShop(b), wingKey).map((s) => serviceFor(s.id, b.id).price);
+        return (minA.length ? Math.min(...minA) : 999999) - (minB.length ? Math.min(...minB) : 999999);
+      }
+      if (discoveryFilters.sort === "distance") {
+        return (Number(a.distanceKm) || 99999) - (Number(b.distanceKm) || 99999);
+      }
       const aVis = visibleIds.has(a.id) ? 1 : 0;
       const bVis = visibleIds.has(b.id) ? 1 : 0;
       if (bVis !== aVis) return bVis - aVis;
@@ -2839,11 +2874,6 @@
           <div class="eyebrow">${escapeHtml(tr("hero.eyebrow", "India's Grooming & Salon Marketplace"))}</div>
           <h1>${escapeHtml(tr("hero.title", "Discover Salons & Beauty Parlours Around You."))}</h1>
           <p>${escapeHtml(tr("hero.subtitle", "Tap Use GPS or search any 6-digit Indian pincode to browse nearby Men's Salons & Women's Beauty Parlours, sorted nearest-first with instant booking for registered studios."))}</p>
-          <div class="hero-segment-pills">
-            <button class="hero-pill ${activeSegment === "all" ? "active" : ""}" type="button" data-segment="all">${escapeHtml(tr("seg.all", "All Studios"))}</button>
-            <button class="hero-pill ${activeSegment === "male" ? "active" : ""}" type="button" data-segment="male">${escapeHtml(tr("seg.male", "Men's Wing"))}</button>
-            <button class="hero-pill ${activeSegment === "female" ? "active" : ""}" type="button" data-segment="female">${escapeHtml(tr("seg.female", "Women's Wing"))}</button>
-          </div>
         </div>
         <div class="hero-highlights">
           <div class="hero-stat-chip"><strong>25 km Live</strong><span>GPS &amp; Pincode</span></div>
@@ -2852,39 +2882,6 @@
       </section>
 
       ${renderQuickRebookBanner()}
-
-      <section class="discover-toolbar is-search-only">
-        <div class="field">
-          <div class="search-field-head">
-            <label for="shop-search">${escapeHtml(
-              searchScope === "shop"
-                ? "Search for shop"
-                : searchScope === "service"
-                  ? "Search for service"
-                  : tr("search.query", "Search salons & services"),
-            )}</label>
-            <div class="search-mode-switch" role="group" aria-label="Search scope">
-              <button type="button" class="search-mode-pill ${searchScope === "all" ? "active" : ""}" data-search-scope="all">All</button>
-              <button type="button" class="search-mode-pill ${searchScope === "shop" ? "active" : ""}" data-search-scope="shop">Shop</button>
-              <button type="button" class="search-mode-pill ${searchScope === "service" ? "active" : ""}" data-search-scope="service">Service</button>
-            </div>
-          </div>
-          <input id="shop-search" type="search" value="${escapeHtml(shopSearch)}" placeholder="${escapeHtml(
-            searchScope === "shop"
-              ? "Search salon or parlour name, area, PIN..."
-              : searchScope === "service"
-                ? "Search haircut, fade, beard, facial, bridal..."
-                : "e.g. beauty parlour, fade, bridal, Keranitola...",
-          )}" />
-        </div>
-        <button class="button-primary" data-search-shops type="button">${escapeHtml(tr("search.findSalons", "Find salons"))}</button>
-      </section>
-
-      <div class="shortcut-rail" role="group" aria-label="Quick category shortcuts">
-        ${DISCOVERY_SHORTCUTS.map(
-          (sc) => `<button class="shortcut-pill ${discoveryShortcut === sc.key ? "active" : ""}" type="button" data-category-shortcut="${escapeHtml(sc.key)}"><span>${sc.icon}</span><span>${escapeHtml(sc.label)}</span></button>`,
-        ).join("")}
-      </div>
 
       <div class="cat-story-rail" role="group" aria-label="Service categories">${categoryPills}</div>
 
@@ -2912,8 +2909,6 @@
       </div>
 
       ${noGenderMessage}
-
-      ${renderDirectorySection(results)}
 
       ${renderFacilitiesShowcase(activeSegment)}
     `;
@@ -6235,7 +6230,7 @@
         selectedShopDetailId = null;
         currentView = "shops";
         render();
-        document.getElementById("directory-section")?.scrollIntoView({ behavior: "smooth" });
+        document.getElementById("facilities-hub")?.scrollIntoView({ behavior: "smooth" });
       } else {
         render();
       }
@@ -6254,7 +6249,7 @@
       selectedShopDetailId = null;
       currentView = "shops";
       render();
-      const targetEl = document.getElementById("directory-section");
+      const targetEl = document.getElementById("facilities-hub");
       if (targetEl) targetEl.scrollIntoView({ behavior: "smooth" });
       showToast(`Showing ${activeSegment === "male" ? "Men's" : activeSegment === "female" ? "Women's" : "all"} salons with ${targetCat} facilities`);
       return;
