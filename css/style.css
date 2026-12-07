@@ -7341,4 +7341,86 @@ html[data-theme="dark"] .service-split-box .facility-picker label {
   border: 1px solid var(--line);
 }
 
+/* Shop Category (Male / Female / Unisex) 3-Option Selector */
+.audience-radio-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.audience-radio-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.audience-radio-pill input[type="radio"] {
+  accent-color: var(--orange);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.audience-radio-pill span {
+  display: grid;
+  gap: 2px;
+}
+.audience-radio-pill strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+.audience-radio-pill small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.audience-radio-pill.is-checked {
+  border-color: var(--orange);
+  background: rgba(250, 151, 83, 0.12);
+}
+@media (max-width: 720px) {
+  .audience-radio-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Delete Shop Danger Card & Reason Checklist Modal */
+.danger-zone-card {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border: 1px solid rgba(220, 38, 38, 0.38);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.danger-zone-card p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.delete-reason-list {
+  display: grid;
+  gap: 8px;
+}
+.delete-reason-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  font-size: 13px;
+  cursor: pointer;
+}
+.delete-reason-item input[type="checkbox"] {
+  accent-color: var(--coral);
+  width: 16px;
+  height: 16px;
+}
+
 

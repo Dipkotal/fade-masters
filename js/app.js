@@ -326,6 +326,7 @@
       items: [
         ["shop-hours", "Hours & Schedule"],
         ["shop-profile", "Profile & Services"],
+        ["shop-portfolio", "Before & After Photos"],
         ["shop-pricing", "Prices & Custom Service"],
         ["shop-rules", "Happy Hour & Peak QR"],
         ["shop-register", "Register New Shop"],
@@ -838,6 +839,9 @@
 
   function shopSupportsWing(shop, wing) {
     if (!wing || wing === "all" || wing === "registered") return true;
+    const explicitAud = String(shop?.audience || "").toLowerCase();
+    if (explicitAud === "male") return wing === "male";
+    if (explicitAud === "female") return wing === "female";
     const svcs = servicesForShop(shop);
     const hasTarget = svcs.some((s) => serviceAudience(s) === wing);
     const hasOpposite = svcs.some((s) => serviceAudience(s) === (wing === "male" ? "female" : "male"));
@@ -2947,6 +2951,36 @@
       .join("");
   }
 
+  function portfolioGalleryHtml(posts, shop, { includeBookBtn = false, showShopTag = false } = {}) {
+    if (!posts.length) return "";
+    return `<div class="portfolio-grid">${posts
+      .map((post) => {
+        const canManage = (currentUser === "barber" && post.barberId === signedInBarberId) || isOwner();
+        const postShop = shop || shopFor(post.shopId);
+        const svcName = post.serviceName || (post.serviceId ? serviceFor(post.serviceId, post.shopId)?.name : "") || "Signature Cut";
+        return `<article class="portfolio-card">
+          <div class="portfolio-photos">
+            ${safeImageUrl(post.beforePhoto) ? `<img src="${escapeHtml(safeImageUrl(post.beforePhoto))}" alt="Before cut" class="${post.hideFace ? "blur-face" : ""}" loading="lazy">` : ""}
+            <img src="${escapeHtml(safeImageUrl(post.afterPhoto) || "")}" alt="${escapeHtml(post.caption || "Haircut look")}" class="${post.hideFace ? "blur-face" : ""}" loading="lazy">
+          </div>
+          <div class="portfolio-body">
+            <div class="portfolio-meta"><strong>${escapeHtml(post.barberName || barberFor(post.barberId).name)}</strong><span>· ${escapeHtml(svcName)}${showShopTag && postShop?.name ? ` · ${escapeHtml(postShop.name)}` : ""}</span></div>
+            <p style="margin:0;font-size:12px">${escapeHtml(post.caption || "")}</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+              ${
+                includeBookBtn && postShop
+                  ? `<button class="button-quiet" type="button" data-book-look-shop="${escapeHtml(postShop.id)}" data-book-look-barber="${escapeHtml(post.barberId)}" data-book-look-service="${escapeHtml(post.serviceId || "")}" data-book-look-photo="${escapeHtml(post.afterPhoto || "")}" data-book-look-label="${escapeHtml(post.caption || svcName)}">Book This Exact Look</button>`
+                  : ""
+              }
+              ${canManage ? `<button class="button-secondary" type="button" data-edit-portfolio="${escapeHtml(post.id)}" style="min-height:34px;padding:0 12px">Edit</button>` : ""}
+              ${canManage ? `<button class="button-danger" type="button" data-delete-portfolio="${escapeHtml(post.id)}" style="min-height:34px;padding:0 10px">Delete</button>` : ""}
+            </div>
+          </div>
+        </article>`;
+      })
+      .join("")}</div>`;
+  }
+
   function renderShopDetail(shop) {
     const shopTeam = shopBarberIds(shop).map((id) => barberFor(id));
     const availableBarbers = barbersForShop(shop);
@@ -3046,25 +3080,7 @@
         : "";
     const portfolioHtml = shopPortfolio.length
       ? `<div class="section-heading"><div><h2>Before &amp; After Transformation Lookbook</h2><p>Real studio results — tap any look to book the exact barber &amp; cut.</p></div></div>
-         <div class="portfolio-grid">${shopPortfolio
-           .map((post) => {
-             const canDel = (currentUser === "barber" && post.barberId === signedInBarberId) || isOwner();
-             return `<article class="portfolio-card">
-               <div class="portfolio-photos">
-                 ${safeImageUrl(post.beforePhoto) ? `<img src="${escapeHtml(safeImageUrl(post.beforePhoto))}" alt="Before cut" class="${post.hideFace ? "blur-face" : ""}" loading="lazy">` : ""}
-                 <img src="${escapeHtml(safeImageUrl(post.afterPhoto) || "")}" alt="${escapeHtml(post.caption || "Haircut look")}" class="${post.hideFace ? "blur-face" : ""}" loading="lazy">
-               </div>
-               <div class="portfolio-body">
-                 <div class="portfolio-meta"><strong>${escapeHtml(post.barberName || barberFor(post.barberId).name)}</strong><span>· ${escapeHtml(post.serviceName || "Signature Cut")}</span></div>
-                 <p style="margin:0;font-size:12px">${escapeHtml(post.caption || "")}</p>
-                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-                   <button class="button-quiet" type="button" data-book-look-shop="${escapeHtml(shop.id)}" data-book-look-barber="${escapeHtml(post.barberId)}" data-book-look-service="${escapeHtml(post.serviceId || "")}" data-book-look-photo="${escapeHtml(post.afterPhoto || "")}" data-book-look-label="${escapeHtml(post.caption || post.serviceName || "Portfolio Look")}">Book This Exact Look</button>
-                   ${canDel ? `<button class="button-danger" type="button" data-delete-portfolio="${escapeHtml(post.id)}" style="min-height:34px;padding:0 10px">Delete</button>` : ""}
-                 </div>
-               </div>
-             </article>`;
-           })
-           .join("")}</div>`
+         ${portfolioGalleryHtml(shopPortfolio, shop, { includeBookBtn: true })}`
       : "";
 
     content.innerHTML = `
@@ -3247,7 +3263,35 @@
     return owned.find((s) => s.id === currentOwnerShopId) || null;
   }
 
-  function renderGenderSplitServicePicker(selectedIds, extraCustomServices = [], shopIdForPrice = "") {
+  function defaultServiceIdsForAudience(aud = "unisex") {
+    if (aud === "female") {
+      return ["layercut", "wolfcut", "threading", "waxing", "manicure", "pedicure", "womens_hydrafacial", "womens_keratin", "bridaltrial"];
+    }
+    if (aud === "male") {
+      return ["haircut", "fade", "taper", "beardshape", "hotshave", "mens_charcoal_facial", "mens_scalp_ritual"];
+    }
+    return ["haircut", "fade", "beardshape", "faceclean", "layercut", "threading", "manicure", "cleanup"];
+  }
+
+  function renderShopAudienceSelector(activeAudience = "unisex") {
+    const opts = [
+      ["male", "Male", "Men's Salons & Grooming"],
+      ["female", "Female", "Women's Beauty Parlours"],
+      ["unisex", "Unisex", "Both Men's & Women's Wings"],
+    ];
+    return `<div class="audience-radio-row" role="radiogroup" aria-label="Shop type">
+      ${opts
+        .map(
+          ([val, label, hint]) => `<label class="audience-radio-pill ${activeAudience === val ? "is-checked" : ""}">
+            <input type="radio" name="audience" value="${val}" data-shop-audience-radio ${activeAudience === val ? "checked" : ""} />
+            <span><strong>${label}</strong><small>${hint}</small></span>
+          </label>`,
+        )
+        .join("")}
+    </div>`;
+  }
+
+  function renderGenderSplitServicePicker(selectedIds, extraCustomServices = [], shopIdForPrice = "", audienceFilter = "unisex") {
     const selectedSet = new Set(Array.isArray(selectedIds) ? selectedIds : []);
     const baseServices = services.filter(
       (s) => !(state.customServices || []).some((c) => c.id === s.id),
@@ -3277,20 +3321,19 @@
         </div>
       </div>`;
 
+    const showMen = audienceFilter !== "female";
+    const showWomen = audienceFilter !== "male";
     return `<div class="service-split-grid">
-      ${renderGroup("1", "Men's Services", "Haircuts, fades, beard care, shaves & shared grooming", menServices)}
-      ${renderGroup("2", "Women's Services", "Layered cuts, facials, threading, waxing, nails & bridal", womenServices)}
+      ${showMen ? renderGroup("1", "Men's Services", "Haircuts, fades, beard care, shaves & shared grooming", menServices) : ""}
+      ${showWomen ? renderGroup(showMen ? "2" : "1", "Women's Services", "Layered cuts, facials, threading, waxing, nails & bridal", womenServices) : ""}
     </div>`;
   }
 
   function renderShopRegistrationForm() {
     const claim = pendingClaimDirectory;
-    const defaultServiceIds = claim?.audience === "female"
-      ? ["layercut", "wolfcut", "threading", "waxing", "manicure", "pedicure", "womens_hydrafacial", "womens_keratin", "bridaltrial"]
-      : claim?.audience === "male"
-        ? ["haircut", "fade", "taper", "beardshape", "hotshave", "mens_charcoal_facial", "mens_scalp_ritual"]
-        : ["haircut", "fade", "beardshape", "faceclean", "layercut", "threading", "manicure", "cleanup"];
-    const serviceSplitHtml = renderGenderSplitServicePicker(defaultServiceIds);
+    const initialAudience = claim?.audience === "female" ? "female" : claim?.audience === "male" ? "male" : "unisex";
+    const defaultServiceIds = defaultServiceIdsForAudience(initialAudience);
+    const serviceSplitHtml = renderGenderSplitServicePicker(defaultServiceIds, [], "", initialAudience);
     const claimRegion = claim?.region && indiaRegions.includes(claim.region) ? claim.region : "";
     const regionOptions = indiaRegions
       .map((r) => `<option value="${escapeHtml(r)}" ${r === claimRegion ? "selected" : ""}>${escapeHtml(r)}</option>`)
@@ -3345,7 +3388,8 @@
         <input name="coordinates" placeholder="26.9124, 75.7873" value="${escapeHtml(claimCoords)}" />
         <div class="preset-row">Quick presets: ${presetButtons}</div>
       </div>
-      <div class="field full"><label>Initial services</label>${serviceSplitHtml}</div>
+      <div class="field full"><label>Shop category</label>${renderShopAudienceSelector(initialAudience)}</div>
+      <div class="field full"><label>Initial services</label><div data-service-split-container>${serviceSplitHtml}</div></div>
       <button class="button-primary full" type="submit">${claim ? "Claim & Activate My Shop →" : "Register my shop"}</button>
     </form>`;
   }
@@ -3505,17 +3549,39 @@
         `;
       } else if (ownerSubTab === "shop-profile") {
         const customForShop = (state.customServices || []).filter((s) => s.shopId === shop.id);
+        const shopAud = ["male", "female", "unisex"].includes(shop.audience) ? shop.audience : "unisex";
         tabHtml = `
-          <div class="section-heading"><div><h2>Shop profile &amp; services</h2><p>Update photos, description, and choose Men's &amp; Women's catalog services.</p></div></div>
+          <div class="section-heading"><div><h2>Shop profile &amp; services</h2><p>Update photos, category, description, and Men's &amp; Women's catalog services.</p></div></div>
           <form class="panel management-form" id="shop-settings-form">
             <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
             <div class="field"><label>Shop name</label><input name="name" value="${escapeHtml(shop.name)}" required /></div>
             <div class="field"><label>Contact phone</label><input name="phone" value="${escapeHtml(shop.phone || "")}" /></div>
             <div class="field full"><label>Shop photo (upload original image)</label><div class="upload-row" style="display:flex;gap:8px;align-items:center"><label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label><img class="ref-look-thumb" data-upload-preview="photo" alt="Shop photo preview" ${safeImageUrl(shop.photo) ? `src="${escapeHtml(safeImageUrl(shop.photo))}"` : "hidden"} /><input name="photo" type="text" placeholder="Upload or paste image link" value="${escapeHtml(shop.photo || "")}" /></div></div>
             <div class="field full"><label>Description</label><textarea name="description" required maxlength="500">${escapeHtml(shop.description || "")}</textarea></div>
-            <div class="field full"><label>Facilities &amp; services</label>${renderGenderSplitServicePicker(shop.services, customForShop, shop.id)}</div>
+            <div class="field full"><label>Shop category</label>${renderShopAudienceSelector(shopAud)}</div>
+            <div class="field full"><label>Facilities &amp; services</label><div data-service-split-container>${renderGenderSplitServicePicker(shop.services, customForShop, shop.id, shopAud)}</div></div>
             <button class="button-primary full" type="submit">Save shop settings</button>
           </form>
+          <div class="panel danger-zone-card">
+            <div>
+              <strong>Delete ${escapeHtml(shop.name)}</strong>
+              <p>Permanently remove this shop listing, menu, promos, and gallery from Fade Masters (requires reason checklist).</p>
+            </div>
+            <button class="button-danger" type="button" data-open-delete-shop="${escapeHtml(shop.id)}">Delete Shop</button>
+          </div>
+        `;
+      } else if (ownerSubTab === "shop-portfolio") {
+        const shopLooks = (state.portfolioPosts || []).filter((p) => p.shopId === shop.id);
+        tabHtml = `
+          <div class="section-heading">
+            <div><h2>Before &amp; After Transformation Photos · ${escapeHtml(shop.name)}</h2><p>Upload, edit captions or swap photos, or remove lookbook transformations.</p></div>
+            <button class="button-primary" type="button" data-open-owner-portfolio="${escapeHtml(shop.id)}">📸 Upload Before &amp; After</button>
+          </div>
+          ${
+            shopLooks.length
+              ? portfolioGalleryHtml(shopLooks, shop)
+              : `<div class="empty-state"><strong>No Before &amp; After photos uploaded for ${escapeHtml(shop.name)} yet.</strong>Upload your first transformation using the button above or from Barber Desk.</div>`
+          }
         `;
       } else if (ownerSubTab === "shop-pricing") {
         tabHtml = `
@@ -3871,6 +3937,19 @@
           ${rows}
         </div>
       </div>
+
+      <div class="section-heading">
+        <div><h2>My Before &amp; After Photos</h2><p>Edit, swap Before/After photos, or delete any uploaded cut transformation.</p></div>
+        <button class="button-primary" type="button" data-open-portfolio-upload="">📸 Post Cut Transformation</button>
+      </div>
+      ${
+        (() => {
+          const myLooks = (state.portfolioPosts || []).filter((p) => p.barberId === barber.id);
+          return myLooks.length
+            ? portfolioGalleryHtml(myLooks, barberShop)
+            : `<div class="empty-state"><strong>No Before &amp; After transformations posted yet.</strong>Tap &ldquo;Post Cut Transformation&rdquo; or post directly from any completed visit above.</div>`;
+        })()
+      }
 
       <div class="section-heading"><div><h2>My shift, breaks &amp; days off</h2><p>Controls which time slots customers can book with you.</p></div></div>
       <form class="panel management-form" id="barber-schedule-form">
@@ -4971,43 +5050,100 @@
     secondaryModal.hidden = false;
   }
 
-  function openPortfolioUploadModal(appointmentId = "") {
+  function openPortfolioUploadModal(appointmentId = "", existingPost = null, ownerShopId = "") {
     const appt = appointmentId ? state.appointments.find((a) => a.id === appointmentId) : null;
-    const barber = barbers.find((b) => b.id === signedInBarberId) || barbers[0];
-    const shopServices = barber ? services : [];
-    secondaryModal.innerHTML = `<form class="modal" id="portfolio-upload-form" data-appointment-id="${escapeHtml(appointmentId)}">
+    const isEdit = Boolean(existingPost?.id);
+    const activeShopId = ownerShopId || existingPost?.shopId || currentOwnerShopId || "";
+    const shopObj = activeShopId ? shopFor(activeShopId) : null;
+    const shopServices = shopObj ? servicesForShop(shopObj) : services;
+    const preAfter = safeImageUrl(existingPost?.afterPhoto || "") || "";
+    const preBefore = safeImageUrl(existingPost?.beforePhoto || "") || "";
+    const preServiceId = existingPost?.serviceId || appt?.serviceId || shopServices[0]?.id || "haircut";
+    const shopBarbers = activeShopId ? shopBarberIds(shopObj).map(barberFor) : [];
+    const barberPickerHtml =
+      !isEdit && isOwner() && shopBarbers.length
+        ? `<div class="field full"><label>Credit Barber</label><select name="barberId">${shopBarbers.map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)}</option>`).join("")}</select></div>`
+        : "";
+
+    secondaryModal.innerHTML = `<form class="modal" id="portfolio-upload-form" data-appointment-id="${escapeHtml(appointmentId)}" data-edit-portfolio-id="${escapeHtml(existingPost?.id || "")}" data-owner-shop-id="${escapeHtml(ownerShopId || "")}">
       <div class="modal-header">
         <div>
           <div class="eyebrow">Before &amp; After Portfolio</div>
-          <h2>Post Cut Transformation</h2>
-          <p>Showcase real work on your salon profile so new customers can tap &ldquo;Book This Exact Look&rdquo;.</p>
+          <h2>${isEdit ? "Edit Cut Transformation" : "Post Cut Transformation"}</h2>
+          <p>${isEdit ? "Update your Before/After photos, service tag, caption, or privacy setting." : "Showcase real work on your salon profile so new customers can tap “Book This Exact Look”."}</p>
         </div>
         <button class="close-button" data-close-secondary type="button">×</button>
       </div>
       <div class="form-grid">
+        ${barberPickerHtml}
         <div class="field full">
           <label>After Photo (required)</label>
           <div class="upload-row">
             <label class="upload-btn">📷 Upload After Photo<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="afterPhoto" hidden /></label>
-            <img class="ref-look-thumb" data-upload-preview="afterPhoto" alt="After photo preview" hidden />
-            <input name="afterPhoto" required placeholder="Uploaded photo path or https://..." />
+            <img class="ref-look-thumb" data-upload-preview="afterPhoto" alt="After photo preview" ${preAfter ? `src="${escapeHtml(preAfter)}"` : "hidden"} />
+            <input name="afterPhoto" required value="${escapeHtml(existingPost?.afterPhoto || "")}" placeholder="Uploaded photo path or https://..." />
           </div>
         </div>
         <div class="field full">
           <label>Before Photo (optional)</label>
           <div class="upload-row">
             <label class="upload-btn">📷 Upload Before Photo<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="beforePhoto" hidden /></label>
-            <img class="ref-look-thumb" data-upload-preview="beforePhoto" alt="Before photo preview" hidden />
-            <input name="beforePhoto" placeholder="Uploaded photo path or https://... (optional)" />
+            <img class="ref-look-thumb" data-upload-preview="beforePhoto" alt="Before photo preview" ${preBefore ? `src="${escapeHtml(preBefore)}"` : "hidden"} />
+            <input name="beforePhoto" value="${escapeHtml(existingPost?.beforePhoto || "")}" placeholder="Uploaded photo path or https://... (optional)" />
+            <button class="button-quiet" type="button" data-clear-before-photo style="min-height:34px;padding:0 10px">Clear</button>
           </div>
         </div>
-        <div class="field full"><label>Cut Caption / Guard Breakdown</label><input name="caption" required maxlength="120" value="${escapeHtml(appt?.styleNote || "")}" placeholder="e.g. Mid skin fade (#1.5 -> 0) + scissor textured crop" /></div>
-        <div class="field"><label>Service Tag</label><select name="serviceId">${shopServices.map((s) => `<option value="${escapeHtml(s.id)}" ${appt?.serviceId === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`).join("")}</select></div>
-        <div class="field" style="display:flex;align-items:flex-end"><label class="checkbox-inline"><input type="checkbox" name="hideFace" value="1" /><span>Protect customer privacy (soft face blur)</span></label></div>
+        <div class="field full"><label>Cut Caption / Guard Breakdown</label><input name="caption" required maxlength="120" value="${escapeHtml(existingPost?.caption || appt?.styleNote || "")}" placeholder="e.g. Mid skin fade (#1.5 -> 0) + scissor textured crop" /></div>
+        <div class="field"><label>Service Tag</label><select name="serviceId">${shopServices.map((s) => `<option value="${escapeHtml(s.id)}" ${preServiceId === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`).join("")}</select></div>
+        <div class="field" style="display:flex;align-items:flex-end"><label class="checkbox-inline"><input type="checkbox" name="hideFace" value="1" ${existingPost?.hideFace ? "checked" : ""} /><span>Protect customer privacy (soft face blur)</span></label></div>
       </div>
       <div class="modal-actions">
         <button class="button-secondary" data-close-secondary type="button">Cancel</button>
-        <button class="button-primary" type="submit">Publish to Salon Lookbook ✓</button>
+        <button class="button-primary" type="submit">${isEdit ? "Save Changes ✓" : "Publish to Salon Lookbook ✓"}</button>
+      </div>
+    </form>`;
+    secondaryModal.hidden = false;
+  }
+
+  function openDeleteShopModal(shop) {
+    if (!shop) return;
+    const reasons = [
+      "Shop permanently closed",
+      "Duplicate or test shop listing",
+      "Rebranding or opening a new listing",
+      "Pausing online bookings temporarily",
+      "Switching to another tool",
+    ];
+    secondaryModal.innerHTML = `<form class="modal" id="delete-shop-form" data-delete-shop-id="${escapeHtml(shop.id)}">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow" style="color:var(--coral)">Permanent Action</div>
+          <h2>Delete ${escapeHtml(shop.name)}?</h2>
+          <p>${escapeHtml([shop.area, shop.city, shop.region].filter(Boolean).join(" · "))}</p>
+        </div>
+        <button class="close-button" data-close-secondary type="button">×</button>
+      </div>
+      <div class="notice" style="margin-bottom:14px;border-color:rgba(220,38,38,0.4)">
+        <strong>Please tell us why you are deleting this shop (required):</strong>
+        <span style="display:block;margin-top:4px;font-size:12px;color:var(--muted)">Removing this shop deletes its listing, menu services, promos, and lookbook photos permanently.</span>
+      </div>
+      <div class="delete-reason-list">
+        ${reasons
+          .map(
+            (r) => `<label class="delete-reason-item">
+              <input type="checkbox" name="reasons" value="${escapeHtml(r)}" />
+              <span>${escapeHtml(r)}</span>
+            </label>`,
+          )
+          .join("")}
+      </div>
+      <div class="field full" style="margin-top:12px">
+        <label for="delete-shop-details">Additional feedback <span style="font-weight:400">(optional)</span></label>
+        <textarea id="delete-shop-details" name="details" maxlength="240" placeholder="Optional details about why you are closing this listing..."></textarea>
+      </div>
+      <div class="modal-actions" style="margin-top:16px">
+        <button class="button-secondary" data-close-secondary type="button">Keep Shop</button>
+        <button class="button-danger" type="submit">Confirm &amp; Delete Shop</button>
       </div>
     </form>`;
     secondaryModal.hidden = false;
@@ -5847,6 +5983,36 @@
       return;
     }
 
+    if (event.target.matches("[data-shop-audience-radio]") && isOwner()) {
+      const form = event.target.closest("form");
+      const aud = event.target.value || "unisex";
+      form?.querySelectorAll(".audience-radio-pill").forEach((lbl) => {
+        const inp = lbl.querySelector("input[type='radio']");
+        lbl.classList.toggle("is-checked", Boolean(inp?.checked));
+      });
+      const container = form?.querySelector("[data-service-split-container]");
+      if (container && form?.id === "shop-form") {
+        container.innerHTML = renderGenderSplitServicePicker(
+          defaultServiceIdsForAudience(aud),
+          [],
+          "",
+          aud,
+        );
+      } else if (container && form?.id === "shop-settings-form") {
+        const shopId = String(form.elements.shop?.value || "");
+        const shop = ownerShops().find((s) => s.id === shopId);
+        const currentChecked = Array.from(form.querySelectorAll('input[name="services"]:checked')).map((i) => i.value);
+        const customForShop = (state.customServices || []).filter((s) => s.shopId === shopId);
+        container.innerHTML = renderGenderSplitServicePicker(
+          currentChecked.length ? currentChecked : shop?.services || defaultServiceIdsForAudience(aud),
+          customForShop,
+          shopId,
+          aud,
+        );
+      }
+      return;
+    }
+
     if (event.target.id === "owner-shop-select" && isOwner()) {
       currentOwnerShopId = event.target.value;
       selectedShopId = currentOwnerShopId || selectedShopId;
@@ -6655,6 +6821,37 @@
     const openPortBtn = event.target.closest("[data-open-portfolio-upload]");
     if (openPortBtn && currentUser === "barber") {
       openPortfolioUploadModal(openPortBtn.dataset.openPortfolioUpload || "");
+      return;
+    }
+
+    const openOwnerPortBtn = event.target.closest("[data-open-owner-portfolio]");
+    if (openOwnerPortBtn && isOwner()) {
+      openPortfolioUploadModal("", null, openOwnerPortBtn.dataset.openOwnerPortfolio || currentOwnerShopId);
+      return;
+    }
+
+    const editPortBtn = event.target.closest("[data-edit-portfolio]");
+    if (editPortBtn && (currentUser === "barber" || isOwner())) {
+      const post = (state.portfolioPosts || []).find((p) => p.id === editPortBtn.dataset.editPortfolio);
+      if (post) openPortfolioUploadModal("", post, post.shopId);
+      return;
+    }
+
+    if (event.target.closest("[data-clear-before-photo]")) {
+      const form = event.target.closest("form");
+      if (form?.elements?.beforePhoto) form.elements.beforePhoto.value = "";
+      const preview = form?.querySelector('img[data-upload-preview="beforePhoto"]');
+      if (preview) {
+        preview.removeAttribute("src");
+        preview.hidden = true;
+      }
+      return;
+    }
+
+    const delShopBtn = event.target.closest("[data-open-delete-shop]");
+    if (delShopBtn && isOwner()) {
+      const targetShop = ownerShops().find((s) => s.id === delShopBtn.dataset.openDeleteShop);
+      if (targetShop) openDeleteShopModal(targetShop);
       return;
     }
 
@@ -7492,26 +7689,62 @@
       return;
     }
 
-    if (form.id === "portfolio-upload-form" && currentUser === "barber") {
+    if (form.id === "portfolio-upload-form" && (currentUser === "barber" || isOwner())) {
       event.preventDefault();
       const data = new FormData(form);
+      const editId = String(form.dataset.editPortfolioId || "").trim();
+      const ownerShopId = String(form.dataset.ownerShopId || "").trim();
+      const payload = {
+        afterPhoto: String(data.get("afterPhoto") || "").trim(),
+        beforePhoto: String(data.get("beforePhoto") || "").trim(),
+        caption: String(data.get("caption") || "").trim(),
+        serviceId: String(data.get("serviceId") || ""),
+        appointmentId: form.dataset.appointmentId || "",
+        hideFace: data.get("hideFace") === "1",
+      };
+      if (data.get("barberId")) payload.barberId = String(data.get("barberId"));
       try {
-        applyBootstrap(
-          await apiRequest(`/api/barbers/${encodeURIComponent(signedInBarberId)}/portfolio`, {
-            method: "POST",
-            body: {
-              afterPhoto: String(data.get("afterPhoto") || "").trim(),
-              beforePhoto: String(data.get("beforePhoto") || "").trim(),
-              caption: String(data.get("caption") || "").trim(),
-              serviceId: String(data.get("serviceId") || ""),
-              appointmentId: form.dataset.appointmentId || "",
-              hideFace: data.get("hideFace") === "1",
-            },
-          }),
-        );
+        const endpoint = editId
+          ? `/api/portfolio/${encodeURIComponent(editId)}`
+          : isOwner() && ownerShopId
+            ? `/api/shops/${encodeURIComponent(ownerShopId)}/portfolio`
+            : `/api/barbers/${encodeURIComponent(signedInBarberId)}/portfolio`;
+        const method = editId ? "PATCH" : "POST";
+        applyBootstrap(await apiRequest(endpoint, { method, body: payload }));
         closeSecondaryModal();
         render();
-        showToast("📸 Cut transformation published to shop Lookbook!");
+        showToast(editId ? "✓ Before & After look updated!" : "📸 Cut transformation published to shop Lookbook!");
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "delete-shop-form" && isOwner()) {
+      event.preventDefault();
+      const data = new FormData(form);
+      const reasons = data.getAll("reasons").map((r) => String(r).trim()).filter(Boolean);
+      const details = String(data.get("details") || "").trim();
+      if (!reasons.length) {
+        showToast("Select at least one reason from the checklist to delete this shop.");
+        return;
+      }
+      const shopId = String(form.dataset.deleteShopId || "");
+      try {
+        const res = await apiRequest(`/api/shops/${encodeURIComponent(shopId)}`, {
+          method: "DELETE",
+          body: { reasons, details },
+        });
+        applyBootstrap(res);
+        currentOwnerShopId = ownerShops()[0]?.id || "";
+        if (!ownerShops().length) {
+          ownerTab = "shop";
+          ownerSubTab = "shop-register";
+          ownerOpenGroup = "shop";
+        }
+        closeSecondaryModal();
+        render();
+        showToast("Shop permanently deleted.");
       } catch (err) {
         showToast(err.message);
       }
@@ -7743,6 +7976,7 @@
           : [],
         lat: hasCoords ? coords[0] : null,
         lng: hasCoords ? coords[1] : null,
+        audience: String(data.get("audience") || "unisex"),
         services: selectedServices,
       };
       try {
@@ -7780,6 +8014,7 @@
               phone: String(data.get("phone") || "").trim(),
               photo: safeImageUrl(data.get("photo")),
               description: String(data.get("description")).trim(),
+              audience: String(data.get("audience") || shop.audience || "unisex"),
               services: data.getAll("services").map(String),
               servicePrices: shop.servicePrices || {},
             },

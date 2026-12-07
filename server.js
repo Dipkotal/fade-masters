@@ -972,6 +972,19 @@ ensureColumn("razorpay_orders", "booking_payload", "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn("shops", "home_visit_fee", "INTEGER NOT NULL DEFAULT 299");
   ensureColumn("shops", "tier_pricing_enabled", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("shops", "tier_surcharge_specialist", "INTEGER NOT NULL DEFAULT 100");
+  ensureColumn("shops", "audience", "TEXT NOT NULL DEFAULT 'unisex'");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS deleted_shop_logs (
+      id TEXT PRIMARY KEY,
+      shop_id TEXT NOT NULL,
+      shop_name TEXT NOT NULL,
+      owner_id TEXT NOT NULL,
+      reasons_json TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      deleted_at TEXT NOT NULL
+    );
+  `);
 
   ensureColumn("users", "referral_code", "TEXT NOT NULL DEFAULT ''");
   ensureColumn("users", "referred_by", "TEXT NOT NULL DEFAULT ''");
@@ -2509,6 +2522,7 @@ function shopView(row) {
     openTime: row.open_time || "09:00",
     closeTime: row.close_time || "20:30",
     closedDays: parseJsonArray(row.closed_days_json),
+    audience: ["male", "female", "unisex"].includes(row.audience) ? row.audience : "unisex",
     tag: row.tag,
     directoryId: row.directory_id || "",
     pincode: row.pincode || "",
@@ -3859,6 +3873,9 @@ function cleanShop(body, ownerId, newShop = false) {
     openTime,
     closeTime,
     closedDays,
+    audience: ["male", "female", "unisex"].includes(String(body.audience || "").toLowerCase())
+      ? String(body.audience).toLowerCase()
+      : "unisex",
   };
 }
 
@@ -3897,8 +3914,8 @@ function addOrUpdateShop(owner, body, creating) {
     }
     db.prepare(
       `
-      INSERT INTO shops (id,owner_id,name,city,area,region,address,pincode,directory_id,claim_status,claim_proof,phone,description,photo,work_photos_json,lat,lng,open,open_time,close_time,closed_days_json,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      INSERT INTO shops (id,owner_id,name,city,area,region,address,pincode,directory_id,claim_status,claim_proof,phone,description,photo,work_photos_json,lat,lng,open,open_time,close_time,closed_days_json,audience,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `,
     ).run(
       shop.id,
@@ -3922,13 +3939,14 @@ function addOrUpdateShop(owner, body, creating) {
       shop.openTime,
       shop.closeTime,
       JSON.stringify(shop.closedDays),
+      shop.audience,
       nowIso(),
     );
     shop.claimStatus = claimStatus;
   } else {
     db.prepare(
       `
-      UPDATE shops SET name=?,city=?,area=?,region=?,address=?,pincode=?,directory_id=?,phone=?,description=?,photo=?,work_photos_json=?,lat=?,lng=?,open=?,open_time=?,close_time=?,closed_days_json=? WHERE id=? AND owner_id=?
+      UPDATE shops SET name=?,city=?,area=?,region=?,address=?,pincode=?,directory_id=?,phone=?,description=?,photo=?,work_photos_json=?,lat=?,lng=?,open=?,open_time=?,close_time=?,closed_days_json=?,audience=? WHERE id=? AND owner_id=?
     `,
     ).run(
       shop.name,
@@ -3948,6 +3966,7 @@ function addOrUpdateShop(owner, body, creating) {
       shop.openTime,
       shop.closeTime,
       JSON.stringify(shop.closedDays),
+      shop.audience,
       shop.id,
       owner.id,
     );
@@ -7090,10 +7109,41 @@ async function apiRoute(req, res, url) {
     emitEvent([packRow.customer_id, user.id], "pack.updated", { id: packId, status });
     return sendJson(res, 200, bootstrap(user));
   }
-  const portfolioDelMatch = url.pathname.match(/^\/api\/portfolio\/([^/]+)$/);
-  if (req.method === "DELETE" && portfolioDelMatch) {
+  const portfolioMatch = url.pathname.match(/^\/api\/portfolio\/([^/]+)$/);
+  if (req.method === "PATCH" && portfolioMatch) {
     requireRole(user, ["barber", "owner"]);
-    const pid = decodeURIComponent(portfolioDelMatch[1]);
+    const pid = decodeURIComponent(portfolioMatch[1]);
+    const post = db.prepare("SELECT * FROM portfolio_posts WHERE id=?").get(pid);
+    if (!post) throw new HttpError(404, "Portfolio item not found.");
+    const shopRow = db.prepare("SELECT owner_id FROM shops WHERE id=?").get(post.shop_id);
+    if (user.role === "barber" && post.barber_id !== user.id) throw new HttpError(403, "Forbidden.");
+    if (user.role === "owner" && shopRow?.owner_id !== user.id) throw new HttpError(403, "Forbidden.");
+    const body = await readJson(req);
+    const nextAfter =
+      body.afterPhoto !== undefined ? cleanImage(body.afterPhoto, "After cut photo") : post.after_photo;
+    if (!nextAfter) throw new HttpError(400, "Provide a valid After cut photo URL or image.");
+    const nextBefore =
+      body.beforePhoto !== undefined
+        ? body.beforePhoto
+          ? cleanImage(body.beforePhoto, "Before photo")
+          : ""
+        : post.before_photo;
+    const nextCaption =
+      body.caption !== undefined ? requireText(body.caption, "Style caption", 140, 2) : post.caption;
+    const nextServiceId =
+      body.serviceId !== undefined
+        ? optionalText(body.serviceId, "Service ID", 100) || "haircut"
+        : post.service_id;
+    const nextHideFace =
+      body.hideFace !== undefined ? (body.hideFace ? 1 : 0) : Number(post.hide_face) ? 1 : 0;
+    db.prepare(
+      "UPDATE portfolio_posts SET service_id=?, caption=?, before_photo=?, after_photo=?, hide_face=? WHERE id=?",
+    ).run(nextServiceId, nextCaption, nextBefore, nextAfter, nextHideFace, pid);
+    return sendJson(res, 200, bootstrap(user));
+  }
+  if (req.method === "DELETE" && portfolioMatch) {
+    requireRole(user, ["barber", "owner"]);
+    const pid = decodeURIComponent(portfolioMatch[1]);
     const post = db.prepare("SELECT * FROM portfolio_posts WHERE id=?").get(pid);
     if (!post) throw new HttpError(404, "Portfolio item not found.");
     const shopRow = db.prepare("SELECT owner_id FROM shops WHERE id=?").get(post.shop_id);
@@ -7527,7 +7577,7 @@ async function apiRoute(req, res, url) {
   }
 
   const shopMatch = url.pathname.match(
-    /^\/api\/shops\/([^/]+)(?:\/(services|barbers|slots|promotions|schedule|reset-qr|happy-hour|walkin|hygiene-check|pricing-rules))?$/,
+    /^\/api\/shops\/([^/]+)(?:\/(services|barbers|slots|promotions|schedule|reset-qr|happy-hour|walkin|hygiene-check|pricing-rules|portfolio))?$/,
   );
   if (shopMatch) {
     const shopId = decodeURIComponent(shopMatch[1]);
@@ -7556,6 +7606,78 @@ async function apiRoute(req, res, url) {
       const body = await readJson(req);
       transaction(() => addOrUpdateShop(user, { ...body, id: shopId }, false));
       return sendJson(res, 200, bootstrap(user));
+    }
+    if (req.method === "DELETE" && !shopMatch[2]) {
+      requireRole(user, ["owner"]);
+      const shopRow = db.prepare("SELECT * FROM shops WHERE id=? AND owner_id=?").get(shopId, user.id);
+      if (!shopRow) throw new HttpError(404, "Shop not found in your account.");
+      let body = {};
+      try {
+        body = await readJson(req);
+      } catch {
+        body = {};
+      }
+      const rawReasons = Array.isArray(body.reasons)
+        ? body.reasons
+        : body.reason
+          ? [body.reason]
+          : [];
+      const reasons = rawReasons
+        .map((r) => optionalText(String(r || ""), "Deletion reason", 120))
+        .filter(Boolean)
+        .slice(0, 8);
+      if (!reasons.length) {
+        throw new HttpError(400, "Select at least one reason for deleting this shop.");
+      }
+      const details = optionalText(body.details, "Deletion details", 300);
+      transaction(() => {
+        db.prepare(
+          "INSERT INTO deleted_shop_logs (id,shop_id,shop_name,owner_id,reasons_json,details,deleted_at) VALUES (?,?,?,?,?,?,?)",
+        ).run(
+          randomId("sdel"),
+          shopRow.id,
+          shopRow.name,
+          user.id,
+          JSON.stringify(reasons),
+          details,
+          nowIso(),
+        );
+        db.prepare("DELETE FROM appointments WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM memberships WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM promotions WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM visit_packs WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM portfolio_posts WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM reviews WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM barber_shops WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM shop_services WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM custom_services WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM favorites WHERE shop_id=?").run(shopId);
+        db.prepare("DELETE FROM shops WHERE id=? AND owner_id=?").run(shopId, user.id);
+      });
+      return sendJson(res, 200, { deletedShopId: shopId, ...bootstrap(user) });
+    }
+    if (req.method === "POST" && shopMatch[2] === "portfolio") {
+      requireRole(user, ["owner"]);
+      const shopRow = db.prepare("SELECT * FROM shops WHERE id=? AND owner_id=?").get(shopId, user.id);
+      if (!shopRow) throw new HttpError(404, "Shop not found in your account.");
+      const body = await readJson(req);
+      const afterPhoto = cleanImage(body.afterPhoto, "After cut photo");
+      if (!afterPhoto) throw new HttpError(400, "Provide a valid After cut photo URL or image.");
+      const beforePhoto = body.beforePhoto ? cleanImage(body.beforePhoto, "Before photo") : "";
+      const caption = requireText(body.caption || "Signature cut", "Style caption", 140, 2);
+      const serviceId = optionalText(body.serviceId, "Service ID", 100) || "haircut";
+      const requestedBarber = optionalText(body.barberId, "Barber ID", 100);
+      const assignedBarber = requestedBarber
+        ? db
+            .prepare("SELECT u.id FROM users u JOIN barber_shops bs ON bs.barber_id=u.id WHERE bs.shop_id=? AND u.id=?")
+            .get(shopId, requestedBarber)?.id
+        : db.prepare("SELECT barber_id AS id FROM barber_shops WHERE shop_id=? LIMIT 1").get(shopId)?.id;
+      const creditUserId = assignedBarber || user.id;
+      const postId = randomId("look");
+      db.prepare(
+        "INSERT INTO portfolio_posts (id,shop_id,barber_id,appointment_id,service_id,caption,before_photo,after_photo,hide_face,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      ).run(postId, shopId, creditUserId, "", serviceId, caption, beforePhoto, afterPhoto, body.hideFace ? 1 : 0, nowIso());
+      return sendJson(res, 201, { id: postId, ...bootstrap(user) });
     }
     if (req.method === "PUT" && shopMatch[2] === "schedule") {
       requireRole(user, ["owner"]);

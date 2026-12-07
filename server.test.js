@@ -2944,6 +2944,115 @@ test("29. Barber email notifications cover split-chair, quote acceptance, failur
   }
 });
 
+test("30. Before/After portfolio edit/delete, shop audience (male/female/unisex), and reason-gated shop deletion work", async () => {
+  const own = await request("/api/auth/signup", {
+    method: "POST",
+    body: {
+      role: "owner",
+      name: "Aud Owner",
+      email: "aud.owner@test.example",
+      password: "OwnerPassword123!",
+      location: "Kolkata",
+      state: "West Bengal",
+    },
+  });
+  assert.equal(own.status, 201);
+  const oCookie = sessionCookie(own);
+
+  const tinyPng = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+  ]).toString("base64");
+  const up = await json(await request("/api/uploads", {
+    method: "POST",
+    cookie: oCookie,
+    body: { filename: "cut.png", dataUrl: `data:image/png;base64,${tinyPng}` },
+  }));
+  const imgUrl = up.url;
+
+  const shopId = "shop-aud-delete-01";
+  const cRes = await json(await request("/api/shops", {
+    method: "POST",
+    cookie: oCookie,
+    body: {
+      id: shopId,
+      name: "Alpha Groom Studio",
+      city: "Kolkata",
+      area: "Salt Lake",
+      region: "West Bengal",
+      address: "Sector 5, Salt Lake",
+      description: "Precision grooming.",
+      photo: imgUrl,
+      audience: "male",
+      services: ["haircut", "beardshape"],
+    },
+  }));
+  const created = cRes.state.shops.find((s) => s.id === shopId);
+  assert.equal(created.audience, "male");
+
+  const uRes = await json(await request(`/api/shops/${shopId}`, {
+    method: "PATCH",
+    cookie: oCookie,
+    body: { ...created, audience: "female", services: ["layercut", "bridaltrial"] },
+  }));
+  assert.equal(uRes.state.shops.find((s) => s.id === shopId).audience, "female");
+
+  const portCreate = await request(`/api/shops/${shopId}/portfolio`, {
+    method: "POST",
+    cookie: oCookie,
+    body: {
+      beforePhoto: imgUrl,
+      afterPhoto: imgUrl,
+      caption: "Initial Fade Look",
+      serviceId: "layercut",
+      hideFace: false,
+    },
+  });
+  assert.equal(portCreate.status, 201);
+  const pJson = await json(portCreate);
+  const postId = pJson.id;
+
+  const portEdit = await request(`/api/portfolio/${postId}`, {
+    method: "PATCH",
+    cookie: oCookie,
+    body: {
+      beforePhoto: "",
+      afterPhoto: imgUrl,
+      caption: "Updated Sharp Fade Look",
+      serviceId: "haircut",
+      hideFace: true,
+    },
+  });
+  assert.equal(portEdit.status, 200);
+  const eJson = await json(portEdit);
+  const editedPost = eJson.state.portfolioPosts.find((p) => p.id === postId);
+  assert.equal(editedPost.caption, "Updated Sharp Fade Look");
+  assert.equal(editedPost.beforePhoto, "");
+  assert.equal(editedPost.hideFace, true);
+
+  const portDel = await request(`/api/portfolio/${postId}`, { method: "DELETE", cookie: oCookie });
+  assert.equal(portDel.status, 200);
+  assert.equal((await json(portDel)).state.portfolioPosts.some((p) => p.id === postId), false);
+
+  const delMissingReason = await request(`/api/shops/${shopId}`, {
+    method: "DELETE",
+    cookie: oCookie,
+    body: { reasons: [] },
+  });
+  assert.equal(delMissingReason.status, 400);
+
+  const delOk = await request(`/api/shops/${shopId}`, {
+    method: "DELETE",
+    cookie: oCookie,
+    body: { reasons: ["Duplicate or test shop listing"], details: "Closing test branch." },
+  });
+  assert.equal(delOk.status, 200);
+  const dJson = await json(delOk);
+  assert.equal(dJson.state.shops.some((s) => s.id === shopId), false);
+});
+
 after(async () => {
   setGeoFetcher(null);
   setMailTransport(null);
