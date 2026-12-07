@@ -3504,7 +3504,7 @@
                 (barber) => `<article class="staff-card">
                   ${imageFrame(barber.photo, "barber-photo-image", barber.name, barber.initials)}
                   <h3 style="margin-top:9px">${escapeHtml(barber.name)} <span class="tier-chip">${escapeHtml(barber.tier || "regular")}</span> <span class="rating-pill">★ ${escapeHtml(barber.rating || "New")}</span></h3>
-                  <p>${escapeHtml(barber.specialty)}<br>Employee ID: <strong>${escapeHtml(barber.employeeId || "Legacy")}</strong> · Shift ${escapeHtml(barber.shiftStart || "09:00")}–${escapeHtml(barber.shiftEnd || "20:30")}${barber.breakStart && barber.breakEnd ? ` · Break ${escapeHtml(barber.breakStart)}–${escapeHtml(barber.breakEnd)}` : ""}<br>Base ${money(barber.base)} · Commission ${money(barber.commission)}</p>
+                  <p>${escapeHtml(barber.specialty)}<br>Employee ID: <strong>${escapeHtml(barber.employeeId || "Legacy")}</strong> · Email: <code>${escapeHtml(barber.email || "Not set")}</code><br>Shift ${escapeHtml(barber.shiftStart || "09:00")}–${escapeHtml(barber.shiftEnd || "20:30")}${barber.breakStart && barber.breakEnd ? ` · Break ${escapeHtml(barber.breakStart)}–${escapeHtml(barber.breakEnd)}` : ""}<br>Base ${money(barber.base)} · Commission ${money(barber.commission)}</p>
                   <div class="staff-card-actions">
                     <a class="button-quiet" href="mailto:${encodeURIComponent(barber.email || "")}?subject=${encodeURIComponent("Fade Masters barber access")}&body=${encodeURIComponent(`Employee ID: ${barber.employeeId || ""} Temp password: ${invitePasswords.get(barber.id) || "(shared by owner)"}`)}">Email draft</a>
                     <button class="button-secondary" type="button" data-test-barber-mail="${escapeHtml(barber.id)}">Test Gmail</button>
@@ -4628,37 +4628,53 @@
   async function openReceiptModal(appointmentId) {
     try {
       const { receipt } = await apiRequest(`/api/bookings/${encodeURIComponent(appointmentId)}/receipt`);
-      const cgst = Math.round((receipt.gstAmount / 2) * 100) / 100;
-      const sgst = Math.round((receipt.gstAmount - cgst) * 100) / 100;
-      secondaryModal.innerHTML = `<div class="modal receipt-print-sheet">
-        <div class="modal-header">
-          <div>
-            <div class="eyebrow">GST Tax &amp; Service Invoice</div>
-            <h2>Invoice ${escapeHtml(receipt.invoiceNumber)}</h2>
-            <p>${escapeHtml(receipt.shopName)} · ${escapeHtml(receipt.date)} at ${escapeHtml(receipt.time)}</p>
-          </div>
-          <button class="close-button" data-close-secondary type="button">×</button>
+      const totalVal = Number(receipt.total) || 0;
+      const gstVal = Number(receipt.gstAmount) || 0;
+      const taxableVal = Number(receipt.taxableValue) || 0;
+      const cgst = Math.round((gstVal / 2) * 100) / 100;
+      const sgst = Math.round((gstVal - cgst) * 100) / 100;
+      const lineItems = Array.isArray(receipt.items) && receipt.items.length
+        ? receipt.items
+        : [{ name: "Salon Service", duration: receipt.durationMinutes || 30, price: totalVal }];
+      secondaryModal.innerHTML = `<div class="modal receipt-print-sheet" role="dialog" aria-label="Salon receipt">
+        <div class="receipt-slip-head">
+          <button class="close-button receipt-close-btn" data-close-secondary type="button" aria-label="Close receipt">×</button>
+          <div class="receipt-brand-tag">FADE MASTERS · INDIA</div>
+          <h2>${escapeHtml(receipt.shopName || "Fade Masters Salon")}</h2>
+          ${receipt.shopAddress ? `<p class="receipt-sub">${escapeHtml(receipt.shopAddress)}</p>` : ""}
+          <div class="receipt-title-pill">SERVICE RECEIPT</div>
         </div>
-        <div class="receipt-stamp-row">
-          <div>
-            <div><strong>Studio:</strong> ${escapeHtml(receipt.shopName)}</div>
-            ${receipt.shopAddress ? `<div><strong>Address:</strong> ${escapeHtml(receipt.shopAddress)}</div>` : ""}
-            <div><strong>Customer:</strong> ${escapeHtml(receipt.customerName)}</div>
-            <div><strong>Stylist:</strong> ${escapeHtml(receipt.barberName)}</div>
-          </div>
-          ${upiQrSvg(`FM-INV:${receipt.invoiceNumber}:${receipt.total}`, 72)}
+        <div class="receipt-dash"></div>
+        <div class="receipt-meta-grid">
+          <div><span>Bill No</span><strong>${escapeHtml(receipt.invoiceNumber || "—")}</strong></div>
+          <div><span>Date &amp; Time</span><strong>${escapeHtml(receipt.date || "—")} · ${escapeHtml(receipt.time || "—")}</strong></div>
+          <div><span>Customer</span><strong>${escapeHtml(receipt.customerName || "Customer")}</strong></div>
+          <div><span>Stylist</span><strong>${escapeHtml(receipt.barberName || "Barber")}</strong></div>
         </div>
-        <div class="checkout-bill">
-          ${receipt.items.map((i) => `<div><span>${escapeHtml(i.name)} (${i.duration} min)</span><span>${money(i.price)}</span></div>`).join("")}
-          ${receipt.discountAmount ? `<div class="discount-row"><span>Promo (${escapeHtml(receipt.promoCode)})</span><span>-${money(receipt.discountAmount)}</span></div>` : ""}
-          <div><span>Taxable value</span><span>${money(receipt.taxableValue)}</span></div>
+        <div class="receipt-dash"></div>
+        <div class="checkout-bill receipt-items-list">
+          ${lineItems.map((i) => `<div><span>${escapeHtml(i.name)} (${Number(i.duration) || 30}m)</span><span>${money(i.price)}</span></div>`).join("")}
+          ${receipt.discountAmount ? `<div class="discount-row"><span>Discount (${escapeHtml(receipt.promoCode || "OFFER")})</span><span>-${money(receipt.discountAmount)}</span></div>` : ""}
+        </div>
+        <div class="receipt-dash"></div>
+        <div class="checkout-bill receipt-totals-list">
+          <div><span>Taxable Value</span><span>${money(taxableVal)}</span></div>
           <div><span>CGST (9% incl.)</span><span>${money(cgst)}</span></div>
           <div><span>SGST (9% incl.)</span><span>${money(sgst)}</span></div>
-          <div class="bill-total"><span>Total</span><strong>${money(receipt.total)}</strong></div>
+          <div class="bill-total"><strong>TOTAL PAID / DUE</strong><strong>${money(totalVal)}</strong></div>
         </div>
-        <div class="modal-note">Status: ${escapeHtml(receipt.status)} · Payment: ${escapeHtml(receipt.paymentStatus)} (${escapeHtml(receipt.paymentMethod)})${receipt.paymentRef ? ` · Ref: ${escapeHtml(receipt.paymentRef)}` : ""}<br>${escapeHtml(receipt.note)}</div>
+        <div class="receipt-dash"></div>
+        <div class="receipt-stamp-row">
+          <div class="receipt-pay-meta">
+            <div><strong>Status:</strong> ${escapeHtml(receipt.status || "—")}</div>
+            <div><strong>Pay:</strong> ${escapeHtml(receipt.paymentStatus || "—")} (${escapeHtml(receipt.paymentMethod || "at_salon")})</div>
+            ${receipt.paymentRef ? `<div><strong>Ref:</strong> ${escapeHtml(receipt.paymentRef)}</div>` : ""}
+          </div>
+          ${upiQrSvg(`FM-INV:${receipt.invoiceNumber}:${totalVal}`, 54)}
+        </div>
+        <div class="modal-note receipt-foot-note">${escapeHtml(receipt.note || "Thank you for visiting!")}</div>
         <div class="modal-actions">
-          <button class="button-secondary" id="print-receipt-btn" type="button">Print / Save PDF</button>
+          <button class="button-secondary" id="print-receipt-btn" type="button">Print Receipt</button>
           <button class="button-primary" data-close-secondary type="button">Close</button>
         </div>
       </div>`;

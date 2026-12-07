@@ -1523,8 +1523,8 @@ async function sendBookingCreatedEmails(appointmentId) {
     barberEntries.map((e) => String(e.barber.email || "").trim().toLowerCase()).filter(Boolean),
   );
 
-  const stagger = (index) =>
-    customMailTransport || index === 0 ? Promise.resolve() : new Promise((r) => setTimeout(r, index * 140));
+  const pauseMs = (ms) =>
+    customMailTransport ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms));
 
   const custText = `Hi ${customer.name},\n\nYour appointment request at ${shop.name} is recorded.\n\nServices: ${servicesLabel}\nStylist: ${barberNamesLabel}\nDate & Time: ${appt.date} at ${appt.time}\nTotal: ₹${appt.price}\nYour Check-in PIN: ${appt.checkin_code}\n\nShare this 4-digit PIN when you arrive at the studio chair.\n\n— ${shop.name} via Fade Masters`;
   const custHtml = wrapEmailHtml(
@@ -1543,7 +1543,7 @@ async function sendBookingCreatedEmails(appointmentId) {
      </div>`,
   );
 
-  const custPromise = deliverEmail({
+  const custRes = await deliverEmail({
     to: customer.email,
     subject: `Booking & Check-in PIN (${appt.checkin_code}) — ${shop.name}`,
     kind: "booking_created",
@@ -1552,8 +1552,9 @@ async function sendBookingCreatedEmails(appointmentId) {
     sensitive: true,
   });
 
-  const barberPromises = barberEntries.map(async ({ appt: bAppt, barber: bUser }, idx) => {
-    await stagger(idx + 1);
+  const barberResults = [];
+  for (const { appt: bAppt, barber: bUser } of barberEntries) {
+    await pauseMs(250);
     const amountLabel = bAppt.is_custom_cut ? "Custom Quote Pending" : `₹${bAppt.price}`;
     const barberText = `Hi ${bUser.name},\n\nNew booking request at ${shop.name}:\nCustomer: ${customer.name}\nServices: ${servicesLabel}\nDate & Time: ${bAppt.date} at ${bAppt.time}\nAmount: ${amountLabel}\n\nOpen your Barber Desk on Fade Masters to confirm this visit.`;
     const barberHtml = wrapEmailHtml(
@@ -1562,38 +1563,34 @@ async function sendBookingCreatedEmails(appointmentId) {
        <p><strong>${escapeEmailHtml(customer.name)}</strong> requested <strong>${escapeEmailHtml(servicesLabel)}</strong> on <strong>${escapeEmailHtml(bAppt.date)}</strong> at <strong>${escapeEmailHtml(bAppt.time)}</strong> (${escapeEmailHtml(amountLabel)}).</p>
        <p>Sign in to your Barber Desk to approve this slot.</p>`,
     );
-    return deliverEmail({
-      to: bUser.email,
-      subject: `New Booking: ${customer.name} · ${bAppt.date} ${bAppt.time}`,
-      kind: "booking_alert",
-      text: barberText,
-      html: barberHtml,
-    });
-  });
+    barberResults.push(
+      await deliverEmail({
+        to: bUser.email,
+        subject: `New Booking: ${customer.name} · ${bAppt.date} ${bAppt.time}`,
+        kind: "booking_alert",
+        text: barberText,
+        html: barberHtml,
+      }),
+    );
+  }
 
   const ownerEmail = String(owner?.email || "").trim();
   const shouldEmailOwner = Boolean(owner && ownerEmail && !barberEmailsSet.has(ownerEmail.toLowerCase()));
-  const ownerPromise = shouldEmailOwner
-    ? (async () => {
-        await stagger(barberEntries.length + 1);
-        return deliverEmail({
-          to: owner.email,
-          subject: `[${shop.name}] New Booking: ${customer.name} (${appt.date} ${appt.time})`,
-          kind: "booking_owner_alert",
-          text: `Hi ${owner.name},\n\n${customer.name} booked ${servicesLabel} with ${barberNamesLabel} at ${shop.name} on ${appt.date} at ${appt.time} (₹${appt.price}).`,
-          html: wrapEmailHtml(
-            `New Booking · ${shop.name}`,
-            `<p><strong>${escapeEmailHtml(customer.name)}</strong> booked <strong>${escapeEmailHtml(servicesLabel)}</strong> with <strong>${escapeEmailHtml(barberNamesLabel)}</strong> on ${escapeEmailHtml(appt.date)} at ${escapeEmailHtml(appt.time)} (₹${Number(appt.price) || 0}).</p>`,
-          ),
-        });
-      })()
-    : Promise.resolve({ status: "skipped" });
+  let ownerRes = { status: "skipped" };
+  if (shouldEmailOwner) {
+    await pauseMs(250);
+    ownerRes = await deliverEmail({
+      to: owner.email,
+      subject: `[${shop.name}] New Booking: ${customer.name} (${appt.date} ${appt.time})`,
+      kind: "booking_owner_alert",
+      text: `Hi ${owner.name},\n\n${customer.name} booked ${servicesLabel} with ${barberNamesLabel} at ${shop.name} on ${appt.date} at ${appt.time} (₹${appt.price}).`,
+      html: wrapEmailHtml(
+        `New Booking · ${shop.name}`,
+        `<p><strong>${escapeEmailHtml(customer.name)}</strong> booked <strong>${escapeEmailHtml(servicesLabel)}</strong> with <strong>${escapeEmailHtml(barberNamesLabel)}</strong> on ${escapeEmailHtml(appt.date)} at ${escapeEmailHtml(appt.time)} (₹${Number(appt.price) || 0}).</p>`,
+      ),
+    });
+  }
 
-  const [custRes, barberResults, ownerRes] = await Promise.all([
-    custPromise,
-    Promise.all(barberPromises),
-    ownerPromise,
-  ]);
   const primaryBarberRes = barberResults[0] || { status: "skipped" };
   return {
     ...custRes,
@@ -8040,8 +8037,11 @@ async function apiRoute(req, res, url) {
           issuedAt: appointment.created_at,
           shopName: shop?.name || "Fade Masters Shop",
           shopAddress: shop?.address || "",
-          customerName: cust?.name || "",
-          customerEmail: cust?.email || "",
+          customerName:
+            appointment.is_walkin && appointment.walkin_name
+              ? appointment.walkin_name
+              : cust?.name || "Guest",
+          customerEmail: appointment.is_walkin ? "" : cust?.email || "",
           barberName: barb?.name || "",
           date: appointment.date,
           time: appointment.time,

@@ -4726,14 +4726,176 @@ html[data-theme="dark"] .eta-badge {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 12px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-soft);
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px dashed #9ca3af;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #111111;
   font-size: 11px;
-  line-height: 1.55;
+  line-height: 1.45;
+}
+
+/* Compact thermal / petrol-pump style receipt slip (forced crisp ink on paper in dark & light modes) */
+:is(html, html[data-theme="dark"], html[data-theme="light"]) #secondary-modal .modal.receipt-print-sheet {
+  width: min(100%, 336px);
+  max-width: 336px;
+  padding: 16px 15px 14px;
+  background: #ffffff !important;
+  background-image: none !important;
+  color: #111111 !important;
+  border: 1px solid #d1d5db !important;
+  border-radius: 10px;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.38);
+  font-family: "Courier New", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet *:not(.modal-actions button):not(#print-receipt-btn) {
+  color: #111111 !important;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-slip-head {
+  position: relative;
+  text-align: center;
+  padding-bottom: 6px;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-close-btn {
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid #d1d5db !important;
+  background: #f3f4f6 !important;
+  color: #111111 !important;
+  font-size: 16px;
+  line-height: 1;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-brand-tag {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-sub {
+  font-size: 11px;
+  color: #374151 !important;
+  margin-bottom: 6px;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-title-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid #111111;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-dash {
+  border-top: 1px dashed #6b7280;
+  margin: 8px 0;
+  height: 0;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-meta-grid {
+  display: grid;
+  gap: 3px;
+  font-size: 11.5px;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-meta-grid > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-meta-grid strong {
+  text-align: right;
+  font-weight: 700;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .checkout-bill.receipt-items-list,
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .checkout-bill.receipt-totals-list {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  font-size: 11.5px;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .checkout-bill > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .checkout-bill .bill-total {
+  padding-top: 4px;
+  margin-top: 2px;
+  border-top: 1px solid #111111;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .receipt-pay-meta {
+  display: grid;
+  gap: 2px;
+  font-size: 10.5px;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .modal-note.receipt-foot-note {
+  margin: 6px 0 10px !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  color: #374151 !important;
+  text-align: center;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .modal-actions #print-receipt-btn {
+  flex: 1;
+  background: #111111 !important;
+  background-image: none !important;
+  color: #ffffff !important;
+  border: 1px solid #111111 !important;
+  box-shadow: none !important;
+}
+
+:is(html, html[data-theme="dark"], html[data-theme="light"]) .receipt-print-sheet .modal-actions .button-primary {
+  background: #f3f4f6 !important;
+  background-image: none !important;
+  color: #111111 !important;
+  border: 1px solid #d1d5db !important;
+  box-shadow: none !important;
 }
 .analytics-panel {
   margin-bottom: 20px;
@@ -5946,33 +6108,85 @@ html[data-theme="dark"] .custom-quote-box strong {
   }
 }
 @media print {
-  body * {
-    visibility: hidden !important;
+  @page {
+    size: auto;
+    margin: 5mm;
   }
-  .receipt-print-sheet,
-  .receipt-print-sheet *,
-  .qr-poster-sheet,
-  .qr-poster-sheet * {
-    visibility: visible !important;
+
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    overflow: visible !important;
   }
+
+  body:has(#secondary-modal:not([hidden])) > *:not(#secondary-modal) {
+    display: none !important;
+  }
+
   #secondary-modal {
     position: static !important;
+    inset: auto !important;
     display: block !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
     padding: 0 !important;
-    background: #fff !important;
-  }
-  .receipt-print-sheet,
-  .qr-poster-sheet {
-    position: fixed !important;
-    inset: 0 !important;
-    width: 100% !important;
-    max-width: none !important;
-    max-height: none !important;
+    background: #ffffff !important;
     border: 0 !important;
     box-shadow: none !important;
-    background: #fff !important;
-    color: #111 !important;
+    backdrop-filter: none !important;
   }
+
+  #secondary-modal .modal.receipt-print-sheet {
+    position: static !important;
+    inset: auto !important;
+    width: 78mm !important;
+    max-width: 78mm !important;
+    max-height: none !important;
+    margin: 0 auto !important;
+    padding: 3.5mm !important;
+    overflow: visible !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    border: 1px solid #d1d5db !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #111111 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .qr-poster-sheet {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    max-width: 180mm !important;
+    max-height: none !important;
+    margin: 0 auto !important;
+    padding: 8mm !important;
+    overflow: visible !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #111111 !important;
+  }
+
+  .receipt-print-sheet *,
+  .qr-poster-sheet * {
+    color: #111111 !important;
+    text-shadow: none !important;
+  }
+
   .receipt-print-sheet .close-button,
   .receipt-print-sheet .modal-actions,
   .qr-poster-sheet .close-button,
