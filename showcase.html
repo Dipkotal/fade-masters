@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#090605" />
+    <meta name="color-scheme" content="dark" />
+    <title>Fade Masters // 3D Studio Prototype</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0706'/%3E%3Cpath d='M20 14v36M44 14v36M20 24h24M20 40h24' stroke='%23f2e7df' stroke-width='4.5' stroke-linecap='round'/%3E%3Ccircle cx='20' cy='24' r='4.5' fill='%23fa9753'/%3E%3Ccircle cx='44' cy='40' r='4.5' fill='%23fa9753'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./css/showcase-3d.css?v=63" />
+  </head>
+  <body>
+    <header class="studio-nav">
+      <a class="studio-brand" href="./" aria-label="Back to Fade Masters app">
+        <span class="studio-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M7 4v16M17 4v16M7 8h10M7 16h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <circle cx="7" cy="8" r="2.1" fill="#ff9f43" />
+            <circle cx="17" cy="16" r="2.1" fill="#ff9f43" />
+          </svg>
+        </span>
+        <span class="studio-brand-text">
+          <strong>FADE MASTERS</strong>
+          <span>// 3D CRAFT STUDIO</span>
+        </span>
+      </a>
+
+      <nav class="studio-chapters" aria-label="Story chapters">
+        <button type="button" data-jump-chapter="0" class="is-active">01 The Core</button>
+        <button type="button" data-jump-chapter="1">02 Precision</button>
+        <button type="button" data-jump-chapter="2">03 Steam &amp; Blade</button>
+        <button type="button" data-jump-chapter="3">04 Build Pass</button>
+      </nav>
+
+      <div class="studio-nav-actions">
+        <button type="button" class="studio-pill-btn" id="studio-motion-toggle">Pause Motion</button>
+        <a class="studio-cta-btn" href="./">Open Booking App &rarr;</a>
+      </div>
+    </header>
+
+    <main id="studio-main">
+      <!-- Fixed Full-Screen 3D Canvas Stage scrubbed by scroll -->
+      <section class="studio-stage" aria-label="Interactive 3D grooming showcase">
+        <canvas id="studio-3d-canvas" aria-hidden="true"></canvas>
+        <div class="stage-vignette" aria-hidden="true"></div>
+        <div class="stage-brackets" aria-hidden="true">
+          <span class="brk tl"></span>
+          <span class="brk tr"></span>
+          <span class="brk bl"></span>
+          <span class="brk br"></span>
+        </div>
+
+        <!-- Synchronized HUD Layer -->
+        <div class="hud-overlay">
+          <div class="hud-card is-visible" data-hud-beat="0">
+            <div class="hud-kicker">// 01. ARCHITECTURAL GROOMING</div>
+            <h1 class="hud-headline">FADE.<br />SCULPT.<br />STEAM.</h1>
+            <p class="hud-sub">
+              Scroll to scrub the 3D craft sequence. Move your cursor to tilt the studio camera in real time.
+            </p>
+            <div class="hud-scroll-hint">
+              <span>SCROLL TO EXPLORE</span>
+              <span class="scroll-line" aria-hidden="true"></span>
+            </div>
+          </div>
+
+          <div class="hud-card hud-split" data-hud-beat="1">
+            <div class="hud-left">
+              <div class="hud-kicker">SPECIFICATIONS // 02 THE CUT</div>
+              <div class="hud-big-metric"><span id="metric-guard">0.5</span><small>mm</small></div>
+              <p class="hud-sub">Zero-gap DLC titanium fade blade balanced at 7,200 RPM for razor-crisp skin transitions.</p>
+              <dl class="hud-spec-list">
+                <div><dt>GUARD SETTING</dt><dd id="spec-guard-name">#0.5 SKIN FADE</dd></div>
+                <div><dt>MOTOR TORQUE</dt><dd>7,200 RPM MICRO-STEP</dd></div>
+                <div><dt>BLEND ZONE</dt><dd>0.5mm &rarr; 3.0mm GRADIENT</dd></div>
+              </dl>
+            </div>
+          </div>
+
+          <div class="hud-card hud-split" data-hud-beat="2">
+            <div class="hud-left">
+              <div class="hud-kicker">03. THE HOT TOWEL &amp; SEAR</div>
+              <div class="hud-big-metric warm"><span id="metric-temp">42</span><small>&deg;C</small></div>
+              <p class="hud-sub">
+                Cedarwood steam opens pores before a single-pass carbon blade locks in sharp cheek &amp; neck geometry.
+              </p>
+            </div>
+            <div class="hud-gauge" aria-hidden="true">
+              <span class="gauge-label">VAPOR HEAT</span>
+              <div class="gauge-track"><div class="gauge-fill" id="vapor-gauge-fill"></div></div>
+              <span class="gauge-val" id="vapor-gauge-text">HIGH</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Scroll Track driving the 3D Timeline -->
+      <div class="scroll-track" id="scroll-track">
+        <section class="scroll-beat" data-beat="0" aria-label="Chapter 1: The Core"></section>
+        <section class="scroll-beat" data-beat="1" aria-label="Chapter 2: Precision Fade"></section>
+        <section class="scroll-beat" data-beat="2" aria-label="Chapter 3: Hot Towel Steam and Blade"></section>
+      </div>
+
+      <!-- Modular Configurator Builder Section (like // 02 BUILD YOUR SMASH) -->
+      <section class="builder-section" id="builder-section" aria-labelledby="builder-title">
+        <div class="builder-inner">
+          <div class="hud-kicker">// 04. INTERACTIVE CONFIGURATOR</div>
+          <h2 id="builder-title" class="builder-heading">BUILD YOUR GROOMING PASS</h2>
+          <p class="builder-sub">
+            Mix your exact studio session. Preview pricing live, then launch straight into Fade Masters slot booking.
+          </p>
+
+          <div class="builder-grid" id="builder-grid">
+            <article class="builder-card" data-service-id="haircut" data-price="299" data-mins="35">
+              <div class="builder-card-top">
+                <span class="card-index">01 // CUT</span>
+                <span class="card-duration">35 MIN</span>
+              </div>
+              <h3>Signature Skin Fade</h3>
+              <p>Zero-gap taper blend, crown texture shear work, matte clay finish &amp; hairline detailing.</p>
+              <div class="builder-card-foot">
+                <strong class="card-price">&#8377;299</strong>
+                <button type="button" class="builder-add-btn" data-toggle-service="haircut">+ ADD TO PASS</button>
+              </div>
+            </article>
+
+            <article class="builder-card" data-service-id="beardshape" data-price="149" data-mins="20">
+              <div class="builder-card-top">
+                <span class="card-index">02 // SCULPT</span>
+                <span class="card-duration">20 MIN</span>
+              </div>
+              <h3>Precision Beard Shape</h3>
+              <p>Straight-razor cheek geometry, symmetrical jawline taper &amp; soothing sandalwood balm.</p>
+              <div class="builder-card-foot">
+                <strong class="card-price">&#8377;149</strong>
+                <button type="button" class="builder-add-btn" data-toggle-service="beardshape">+ ADD TO PASS</button>
+              </div>
+            </article>
+
+            <article class="builder-card" data-service-id="faceclean" data-price="399" data-mins="30">
+              <div class="builder-card-top">
+                <span class="card-index">03 // STEAM</span>
+                <span class="card-duration">30 MIN</span>
+              </div>
+              <h3>42&deg;C Charcoal Detox Steam</h3>
+              <p>Hot aromatic towel infusion, deep pore charcoal peel, cryo-toner &amp; neck massage.</p>
+              <div class="builder-card-foot">
+                <strong class="card-price">&#8377;399</strong>
+                <button type="button" class="builder-add-btn" data-toggle-service="faceclean">+ ADD TO PASS</button>
+              </div>
+            </article>
+          </div>
+
+          <div class="builder-dock" id="builder-dock">
+            <div class="dock-summary">
+              <span class="dock-label">SELECTED SESSION</span>
+              <strong id="dock-count">0 services · 0 min</strong>
+            </div>
+            <div class="dock-total">
+              <span class="dock-label">ESTIMATED TOTAL</span>
+              <strong id="dock-price">&#8377;0</strong>
+            </div>
+            <a class="dock-book-btn" id="dock-book-link" href="./">Book Selected Pass &rarr;</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Cinema Timeline Scrubber -->
+    <footer class="timeline-scrubber" aria-label="Scroll progress timeline">
+      <div class="scrubber-meta">
+        <span id="scrubber-chapter-label">01 // ARCHITECTURE</span>
+        <span id="scrubber-pct">00%</span>
+      </div>
+      <div class="scrubber-track">
+        <div class="scrubber-ticks" aria-hidden="true"></div>
+        <div class="scrubber-fill" id="scrubber-fill"></div>
+      </div>
+    </footer>
+
+    <script src="./js/showcase-3d.js?v=63" defer></script>
+  </body>
+</html>

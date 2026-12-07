@@ -308,6 +308,56 @@
   let appointmentFilter = "all";
   let barberFilter = "all";
   let ownerTab = "overview";
+  let ownerSubTab = "overview-desk";
+  let ownerOpenGroup = "overview";
+  const OWNER_MENU_GROUPS = [
+    {
+      id: "overview",
+      label: "Overview & Orders",
+      items: [
+        ["overview-desk", "Live Stats & Controls"],
+        ["overview-analytics", "7-Day Analytics"],
+        ["overview-orders", "Appointments & Requests"],
+      ],
+    },
+    {
+      id: "shop",
+      label: "Shop & Menu",
+      items: [
+        ["shop-hours", "Hours & Schedule"],
+        ["shop-profile", "Profile & Services"],
+        ["shop-pricing", "Prices & Custom Service"],
+        ["shop-rules", "Happy Hour & Peak QR"],
+        ["shop-register", "Register New Shop"],
+      ],
+    },
+    {
+      id: "team",
+      label: "Team & Shifts",
+      items: [
+        ["team-add", "Add Barber & Gmail"],
+        ["team-staff", "Barber Team & Shifts"],
+      ],
+    },
+    {
+      id: "promos",
+      label: "Offers & Promos",
+      items: [
+        ["promos-create", "Create Promo Code"],
+        ["promos-list", "Active Offers"],
+      ],
+    },
+    {
+      id: "payroll",
+      label: "Payroll & Finance",
+      items: [
+        ["payroll-eod", "EOD Closing Register"],
+        ["payroll-staff", "Barber Payroll & Bonus"],
+        ["payroll-billing", "Commission & Plan"],
+        ["payroll-incentive", "Incentive Target"],
+      ],
+    },
+  ];
   let loginRole = "customer";
   let authMode = "signin";
   let currentUser = null;
@@ -1177,7 +1227,7 @@
     }
     const browseMode = !signedIn || currentUser === "customer";
     document.getElementById("crumb").textContent =
-      currentView === "barber"
+      isOwner() || currentUser === "barber" || currentView === "barber"
         ? `${currentRoleLabel()} dashboard`
         : currentView === "facilities"
           ? "Men's & Women's Facilities"
@@ -1193,7 +1243,39 @@
     document.querySelector('.nav [data-view="facilities"]').hidden = !browseMode;
     document.querySelector('.nav [data-view="customer"]').hidden = !signedIn || currentUser !== "customer";
     document.querySelector('.nav [data-view="services"]').hidden = !browseMode || !selectedShopDetailId;
-    document.querySelector('.nav [data-view="barber"]').hidden = !signedIn || currentUser === "customer";
+    document.querySelector('.nav [data-view="barber"]').hidden = !signedIn || currentUser === "customer" || isOwner();
+
+    const ownerNavHost = document.getElementById("owner-sidebar-menu");
+    if (ownerNavHost) {
+      if (isOwner()) {
+        ownerNavHost.hidden = false;
+        const ownedCount = ownerShops().length;
+        if (ownedCount === 0 && ownerSubTab === "overview-desk") {
+          ownerTab = "shop";
+          ownerSubTab = "shop-register";
+          ownerOpenGroup = "shop";
+        }
+        ownerNavHost.innerHTML = OWNER_MENU_GROUPS.map((group) => {
+          const isOpen = ownerOpenGroup === group.id || ownerTab === group.id;
+          return `<div class="owner-nav-group ${isOpen ? "is-open" : ""}" data-owner-group="${escapeHtml(group.id)}">
+            <button class="owner-nav-trigger ${ownerTab === group.id ? "active" : ""}" type="button" data-owner-group-toggle="${escapeHtml(group.id)}" aria-expanded="${isOpen ? "true" : "false"}">
+              <span>${escapeHtml(group.label)}</span>
+              <span class="owner-nav-caret" aria-hidden="true">${isOpen ? "▾" : "▸"}</span>
+            </button>
+            <div class="owner-nav-sublist" ${isOpen ? "" : "hidden"}>
+              ${group.items
+                .map(
+                  ([subId, subLabel]) => `<button class="owner-sub-btn ${ownerSubTab === subId ? "active" : ""}" type="button" data-owner-nav="${escapeHtml(group.id)}:${escapeHtml(subId)}">${escapeHtml(subLabel)}</button>`,
+                )
+                .join("")}
+            </div>
+          </div>`;
+        }).join("");
+      } else {
+        ownerNavHost.hidden = true;
+        ownerNavHost.innerHTML = "";
+      }
+    }
 
     const signedInBarber = barbers.find((barber) => barber.id === signedInBarberId);
     document.getElementById("profile-name").textContent = !signedIn
@@ -1945,8 +2027,11 @@
     )}`;
   }
 
-  function shopCard(shop) {
-    const availableServices = servicesForCustomer(shop).map((s) => serviceFor(s.id, shop.id));
+  function shopCard(shop, wingOverride = "") {
+    const rawServices = wingOverride
+      ? servicesForGender(servicesForShop(shop), wingOverride)
+      : servicesForCustomer(shop);
+    const availableServices = rawServices.map((s) => serviceFor(s.id, shop.id));
     const serviceNames = availableServices.slice(0, 2).map((s) => s.name);
     const hasDist = Number.isFinite(Number(shop.distanceKm));
     const distance = hasDist
@@ -2093,11 +2178,34 @@
     </div>`;
   }
 
-  function facilityWingSection(wingKey, title, subtitle, eyebrowText) {
-    const cards = facilityWings[wingKey] || [];
+  function wingShopsList(wingKey) {
+    const visibleIds = new Set(visibleShops().map((s) => s.id));
+    const matches = shops.filter((s) => shopSupportsWing(s, wingKey));
+    matches.sort((a, b) => {
+      const aVis = visibleIds.has(a.id) ? 1 : 0;
+      const bVis = visibleIds.has(b.id) ? 1 : 0;
+      if (bVis !== aVis) return bVis - aVis;
+      return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+    });
+    return matches;
+  }
+
+  function facilityWingSection(wingKey, title, subtitle, eyebrowText, options = {}) {
+    const { maxCards = 0 } = options;
+    const allWingShops = wingShopsList(wingKey);
+    const displayShops = maxCards > 0 ? allWingShops.slice(0, maxCards) : allWingShops;
     const catalogServices = services
       .filter((s) => serviceAudience(s) === wingKey)
       .slice(0, 12);
+
+    const actionBtn =
+      maxCards > 0
+        ? `<button class="section-link" type="button" data-wing-select="${wingKey}">See all ${wingKey === "male" ? "Men's" : "Women's"} (${allWingShops.length}) →</button>`
+        : `<button class="section-link" type="button" data-segment="${wingKey === "male" ? "male" : "female"}" data-scroll-shops>Open in Explore (${allWingShops.length}) →</button>`;
+
+    const cardsMarkup = displayShops.length
+      ? displayShops.map((shop) => shopCard(shop, wingKey)).join("")
+      : `<div class="empty-state"><strong>No ${wingKey === "male" ? "Men's" : "Women's"} salons listed yet.</strong>Partner studios serving ${wingKey === "male" ? "men" : "women"} appear here automatically.</div>`;
 
     return `<section class="facility-wing" data-facility-section="${wingKey}">
       <div class="section-heading">
@@ -2106,28 +2214,10 @@
           <h2>${escapeHtml(title)}</h2>
           <p>${escapeHtml(subtitle)}</p>
         </div>
-        <button class="section-link" type="button" data-segment="${wingKey === "male" ? "male" : "female"}" data-scroll-shops>Filter salons for ${wingKey === "male" ? "Men" : "Women"} →</button>
+        ${actionBtn}
       </div>
-      <div class="facility-showcase-grid">
-        ${cards
-          .map(
-            (card) => `<article class="facility-photo-card" data-facility-filter="${escapeHtml(card.category)}" data-facility-segment="${wingKey}">
-              <div class="facility-card-media">
-                <img src="${escapeHtml(card.photo)}" alt="${escapeHtml(card.title)}" loading="lazy" />
-                <span class="facility-badge">${escapeHtml(card.badge)}</span>
-                <span class="facility-price-tag">${escapeHtml(card.price)}</span>
-              </div>
-              <div class="facility-card-body">
-                <h3>${escapeHtml(card.title)}</h3>
-                <p>${escapeHtml(card.sub)}</p>
-                <div class="facility-card-foot">
-                  <span>⏱ ${escapeHtml(card.duration)}</span>
-                  <button class="button-quiet" type="button" data-facility-filter="${escapeHtml(card.category)}" data-facility-segment="${wingKey}">Explore ${escapeHtml(card.category)} →</button>
-                </div>
-              </div>
-            </article>`,
-          )
-          .join("")}
+      <div class="wing-shops-grid ${maxCards > 0 ? "is-row-of-3" : ""}">
+        ${cardsMarkup}
       </div>
       <div class="facility-menu-strip">
         <div class="facility-menu-head">
@@ -2156,8 +2246,9 @@
   }
 
   function renderFacilitiesShowcase(segment = activeSegment) {
-    const showMale = segment === "all" || segment === "male";
     const showFemale = segment === "all" || segment === "female";
+    const showMale = segment === "all" || segment === "male";
+    const capRow = segment === "all" ? 3 : 0;
     return `
       <section class="facilities-hub" id="facilities-hub">
         <div class="segment-bar">
@@ -2171,8 +2262,8 @@
             <button class="segment-pill ${segment === "female" ? "active" : ""}" type="button" data-segment="female">Women's Section</button>
           </div>
         </div>
-        ${showMale ? facilityWingSection("male", "Men's Grooming Wing", "Signature skin fades, royal hot-towel shaves, charcoal facials & scalp spa suites.", "Men's Section · Verified Facilities") : ""}
-        ${showFemale ? facilityWingSection("female", "Women's Beauty & Spa Wing", "Layered styling, hydra-glow facials, rose spa pedicures, balayage & bridal glam rooms.", "Women's Section · Verified Facilities") : ""}
+        ${showFemale ? facilityWingSection("female", "Women's Salons & Beauty Parlours", "Layered cuts, hydra-glow facials, nail art, rose spa & bridal glam studios.", segment === "all" ? "Row 1 · Women's Section" : "Women's Section · All Matching Salons", { maxCards: capRow }) : ""}
+        ${showMale ? facilityWingSection("male", "Men's Grooming Salons", "Signature skin fades, hot-towel beard sculpting, charcoal facials & scalp spa.", segment === "all" ? "Row 2 · Men's Section" : "Men's Section · All Matching Salons", { maxCards: capRow }) : ""}
         <section class="amenities-panel">
           <div class="section-heading" style="margin-top:0">
             <div>
@@ -3161,6 +3252,42 @@
     return owned.find((s) => s.id === currentOwnerShopId) || null;
   }
 
+  function renderGenderSplitServicePicker(selectedIds, extraCustomServices = [], shopIdForPrice = "") {
+    const selectedSet = new Set(Array.isArray(selectedIds) ? selectedIds : []);
+    const baseServices = services.filter(
+      (s) => !(state.customServices || []).some((c) => c.id === s.id),
+    );
+    const allItems = [...baseServices, ...extraCustomServices];
+    const menServices = allItems.filter((s) => serviceAudience(s) !== "female");
+    const womenServices = allItems.filter((s) => serviceAudience(s) === "female");
+
+    const renderGroup = (partNum, title, subtitle, list) => `
+      <div class="service-split-box">
+        <div class="service-split-head">
+          <div>
+            <strong>${escapeHtml(partNum)}. ${escapeHtml(title)}</strong>
+            <span>${escapeHtml(subtitle)}</span>
+          </div>
+          <span class="shop-count">${list.length} services</span>
+        </div>
+        <div class="facility-picker">
+          ${list
+            .map((s) => {
+              const displayPrice = shopIdForPrice ? serviceFor(s.id, shopIdForPrice).price : s.price;
+              return `<label><input type="checkbox" name="services" value="${escapeHtml(s.id)}" ${
+                selectedSet.has(s.id) ? "checked" : ""
+              }>${escapeHtml(s.name)} · ${money(displayPrice)}</label>`;
+            })
+            .join("")}
+        </div>
+      </div>`;
+
+    return `<div class="service-split-grid">
+      ${renderGroup("1", "Men's Services", "Haircuts, fades, beard care, shaves & shared grooming", menServices)}
+      ${renderGroup("2", "Women's Services", "Layered cuts, facials, threading, waxing, nails & bridal", womenServices)}
+    </div>`;
+  }
+
   function renderShopRegistrationForm() {
     const claim = pendingClaimDirectory;
     const defaultServiceIds = claim?.audience === "female"
@@ -3168,15 +3295,7 @@
       : claim?.audience === "male"
         ? ["haircut", "fade", "taper", "beardshape", "hotshave", "mens_charcoal_facial", "mens_scalp_ritual"]
         : ["haircut", "fade", "beardshape", "faceclean", "layercut", "threading", "manicure", "cleanup"];
-    const serviceOptions = services
-      .filter((s) => !(state.customServices || []).some((c) => c.id === s.id))
-      .map(
-        (s) =>
-          `<label><input type="checkbox" name="services" value="${escapeHtml(s.id)}" ${
-            defaultServiceIds.includes(s.id) ? "checked" : ""
-          }>${escapeHtml(s.name)} · ${money(s.price)}</label>`,
-      )
-      .join("");
+    const serviceSplitHtml = renderGenderSplitServicePicker(defaultServiceIds);
     const claimRegion = claim?.region && indiaRegions.includes(claim.region) ? claim.region : "";
     const regionOptions = indiaRegions
       .map((r) => `<option value="${escapeHtml(r)}" ${r === claimRegion ? "selected" : ""}>${escapeHtml(r)}</option>`)
@@ -3231,7 +3350,7 @@
         <input name="coordinates" placeholder="26.9124, 75.7873" value="${escapeHtml(claimCoords)}" />
         <div class="preset-row">Quick presets: ${presetButtons}</div>
       </div>
-      <div class="field full"><label>Initial services</label><div class="facility-picker">${serviceOptions}</div></div>
+      <div class="field full"><label>Initial services</label>${serviceSplitHtml}</div>
       <button class="button-primary full" type="submit">${claim ? "Claim & Activate My Shop →" : "Register my shop"}</button>
     </form>`;
   }
@@ -3317,129 +3436,146 @@
       .map((i) => `<option value="${escapeHtml(i.id)}" ${i.id === shop?.id ? "selected" : ""}>${escapeHtml(i.name)} · ${escapeHtml(i.city)}</option>`)
       .join("");
 
-    const tabs = [
-      ["overview", "Overview & Orders"],
-      ["shop", "Shop & Menu"],
-      ["team", "Team & Shifts"],
-      ["promos", "Offers & Promos"],
-      ["payroll", "Payroll & Finance"],
-    ];
+    const activeGroupMeta = OWNER_MENU_GROUPS.find((g) => g.id === ownerTab) || OWNER_MENU_GROUPS[0];
+    const validSubs = new Set(activeGroupMeta.items.map(([id]) => id));
+    if (!validSubs.has(ownerSubTab)) ownerSubTab = activeGroupMeta.items[0][0];
+    const activeSubLabel = activeGroupMeta.items.find(([id]) => id === ownerSubTab)?.[1] || activeGroupMeta.label;
+    const statsCardsHtml = `<div class="stats">
+      ${stat("YOUR SHOPS", owned.length, "Active partner listings", icons.star)}
+      ${stat("BARBER TEAM", allOwnedBarbers.length, "Active staff", icons.check)}
+      ${stat("ATTRIBUTED SALES", money(gross), "Completed / paid bookings", icons.coin)}
+      ${stat(`PLATFORM FEE · ${rate}%`, money(fee), `${attributed.length} bookings`, icons.calendar)}
+    </div>`;
 
     let tabHtml = "";
     if (ownerTab === "overview") {
-      tabHtml = `
-        ${renderOwnerAnalytics(ownerAppointments)}
-        ${shopDeskBannerHtml(shop)}
-        <div class="section-heading"><div><h2>Live Appointment Desk</h2><p>Approve bookings, see instant shop arrivals, hold delayed slots, and complete visits.</p></div></div>
-        <div class="panel">
-          <div class="panel-heading"><strong>Bookings across your shops</strong><span>${ownerAppointments.length} total</span></div>
-          <div class="appointment-list">
-            <div class="management-toolbar" style="padding:13px 0 5px">
-              <div class="filter-tabs">
-                ${[["all", "All"], ["pending", "Requests"], ["upcoming", "Active"], ["completed", "Completed"]]
-                  .map(([k, l]) => `<button type="button" class="filter-button ${appointmentFilter === k ? "active" : ""}" data-filter="${k}">${l}</button>`)
-                  .join("")}
+      if (ownerSubTab === "overview-analytics") {
+        tabHtml = renderOwnerAnalytics(ownerAppointments);
+      } else if (ownerSubTab === "overview-orders") {
+        tabHtml = `
+          <div class="section-heading"><div><h2>Live Appointment Desk</h2><p>Approve bookings, see instant shop arrivals, hold delayed slots, and complete visits.</p></div></div>
+          <div class="panel">
+            <div class="panel-heading"><strong>Bookings across your shops</strong><span>${ownerAppointments.length} total</span></div>
+            <div class="appointment-list">
+              <div class="management-toolbar" style="padding:13px 0 5px">
+                <div class="filter-tabs">
+                  ${[["all", "All"], ["pending", "Requests"], ["upcoming", "Active"], ["completed", "Completed"]]
+                    .map(([k, l]) => `<button type="button" class="filter-button ${appointmentFilter === k ? "active" : ""}" data-filter="${k}">${l}</button>`)
+                    .join("")}
+                </div>
               </div>
+              ${
+                filteredAppointments.length
+                  ? filteredAppointments.map((a) => appointmentCard(a, true)).join("")
+                  : `<div class="empty-state"><strong>No bookings in this view.</strong>New customer bookings appear here in real time.</div>`
+              }
             </div>
-            ${
-              filteredAppointments.length
-                ? filteredAppointments.map((a) => appointmentCard(a, true)).join("")
-                : `<div class="empty-state"><strong>No bookings in this view.</strong>New customer bookings appear here in real time.</div>`
-            }
           </div>
-        </div>
-        ${membershipRequestsPanel()}
-      `;
+          ${membershipRequestsPanel()}
+        `;
+      } else {
+        tabHtml = `
+          ${statsCardsHtml}
+          ${shopDeskBannerHtml(shop)}
+        `;
+      }
     } else if (ownerTab === "shop") {
       const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-      tabHtml = `
-        ${
-          shop
-            ? `<section class="owner-shop-overview panel">${imageFrame(shop.photo, "shop-photo", shop.name, "Your shop")}<div class="shop-card-body"><div class="eyebrow">${escapeHtml(shop.area)} · ${escapeHtml(shop.city)}</div><h2>${escapeHtml(shop.name)}</h2><p class="shop-blurb">${escapeHtml(shop.description || "")}</p><p class="shop-blurb">${escapeHtml(shop.address)} · ★ ${escapeHtml(shop.rating || "New")} (${shop.reviews || 0} reviews)</p></div></section>
-            <div class="section-heading"><div><h2>Opening hours &amp; closed days</h2><p>Controls real-time open/closed status and customer booking slots.</p></div></div>
-            <form class="panel management-form" id="shop-schedule-form">
-              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
-              <div class="field"><label>Opening time</label><input type="time" name="openTime" value="${escapeHtml(shop.openTime || "09:00")}" required /></div>
-              <div class="field"><label>Closing time</label><input type="time" name="closeTime" value="${escapeHtml(shop.closeTime || "20:30")}" required /></div>
-              <div class="field full"><label>Weekly closed days</label><div class="facility-picker">${days
-                .map(
-                  (d) => `<label><input type="checkbox" name="closedDays" value="${d}" ${(shop.closedDays || []).includes(d) ? "checked" : ""}>${d.toUpperCase()}</label>`,
-                )
-                .join("")}</div></div>
-              <button class="button-primary full" type="submit">Save shop schedule</button>
-            </form>
-            <div class="section-heading"><div><h2>Shop profile &amp; services</h2><p>Upload photos or update catalog services.</p></div></div>
-            <form class="panel management-form" id="shop-settings-form">
-              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
-              <div class="field"><label>Shop name</label><input name="name" value="${escapeHtml(shop.name)}" required /></div>
-              <div class="field"><label>Contact phone</label><input name="phone" value="${escapeHtml(shop.phone || "")}" /></div>
-              <div class="field full"><label>Shop photo (upload original image)</label><div class="upload-row" style="display:flex;gap:8px;align-items:center"><label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label><img class="ref-look-thumb" data-upload-preview="photo" alt="Shop photo preview" ${safeImageUrl(shop.photo) ? `src="${escapeHtml(safeImageUrl(shop.photo))}"` : "hidden"} /><input name="photo" type="text" placeholder="Upload or paste image link" value="${escapeHtml(shop.photo || "")}" /></div></div>
-              <div class="field full"><label>Description</label><textarea name="description" required maxlength="500">${escapeHtml(shop.description || "")}</textarea></div>
-              <div class="field full"><label>Facilities &amp; services</label><div class="facility-picker">${services
-                .filter((s) => !(state.customServices || []).some((c) => c.id === s.id))
-                .map(
-                  (s) => `<label><input type="checkbox" name="services" value="${escapeHtml(s.id)}" ${shop.services.includes(s.id) ? "checked" : ""}>${escapeHtml(s.name)} · ${money(serviceFor(s.id, shop.id).price)}</label>`,
-                )
-                .join("")}${(state.customServices || [])
-                .filter((s) => s.shopId === shop.id)
-                .map(
-                  (s) => `<label><input type="checkbox" name="services" value="${escapeHtml(s.id)}" checked>${escapeHtml(s.name)} · ${money(s.price)}</label>`,
-                )
-                .join("")}</div></div>
-              <button class="button-primary full" type="submit">Save shop settings</button>
-            </form>
-            <div class="section-heading"><div><h2>Adjust service price</h2></div></div>
-            <form class="panel management-form" id="service-price-form">
-              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
-              <div class="field"><label>Service</label><select name="service">${servicesForShop(shop).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("")}</select></div>
-              <div class="field"><label>New price (₹)</label><input name="price" type="number" min="0" step="1" value="${Number(serviceFor(servicesForShop(shop)[0]?.id, shop.id).price)}" required /></div>
-              <button class="button-primary full" type="submit">Update shop price</button>
-            </form>
-            <div class="section-heading"><div><h2>Add custom service</h2></div></div>
-            <form class="panel management-form" id="custom-service-form">
-              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
-              <div class="field"><label>Service name</label><input name="name" required maxlength="60" placeholder="e.g. Modern mullet cut" /></div>
-              <div class="field"><label>Category</label><select name="category"><option>Hair</option><option>Beard</option><option>Face</option><option>Threading</option><option>Waxing</option><option>Nails</option><option>Makeup</option><option>Spa</option><option>Care</option><option>Combos</option></select></div>
-              <div class="field"><label>Catalog</label><select name="audience"><option value="all">All genders</option><option value="male">Men's</option><option value="female">Women's</option></select></div>
-              <div class="field"><label>Price (₹)</label><input name="price" type="number" min="0" required /></div>
-              <div class="field"><label>Duration (min)</label><input name="duration" type="number" min="5" max="240" step="5" value="30" required /></div>
-              <div class="field full"><label>Description</label><input name="description" maxlength="160" /></div>
-              <button class="button-primary full" type="submit">Add service</button>
-            </form>
-            <div class="section-heading"><div><h2>Off-Peak Happy Hour &amp; Wall QR Security</h2><p>Fill quiet afternoon chairs automatically or reset a lost printed wall QR.</p></div></div>
-            <form class="panel management-form" id="shop-happyhour-form">
-              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
-              <div class="field"><label>Auto Happy Hour</label><select name="enabled"><option value="1" ${shop.happyHour?.enabled ? "selected" : ""}>Enabled</option><option value="0" ${!shop.happyHour?.enabled ? "selected" : ""}>Off</option></select></div>
-              <div class="field"><label>Discount (%)</label><input name="discount" type="number" min="5" max="70" value="${Number(shop.happyHour?.discount || 20)}" required /></div>
-              <div class="field"><label>Starts at</label><input type="time" name="start" value="${escapeHtml(shop.happyHour?.start || "12:00")}" required /></div>
-              <div class="field"><label>Ends at</label><input type="time" name="end" value="${escapeHtml(shop.happyHour?.end || "16:00")}" required /></div>
-              <div class="field full"><label>Happy Hour Days</label><div class="facility-picker">${days
-                .map(
-                  (d) => `<label><input type="checkbox" name="days" value="${d}" ${(shop.happyHour?.days || ["tue", "wed", "thu"]).includes(d) ? "checked" : ""}>${d.toUpperCase()}</label>`,
-                )
-                .join("")}</div></div>
-              <button class="button-primary full" type="submit">Save Happy Hour rules</button>
-            </form>
-            <div class="section-heading"><div><h2>Tiered Specialist, Peak Token &amp; Home Visits</h2><p>Boost margin with senior stylist surcharges, peak anti-no-show token, and doorstep grooming fees.</p></div></div>
-            <form class="panel management-form" id="shop-pricing-rules-form">
-              <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
-              <div class="field"><label>Specialist tier surcharge</label><select name="tierPricingEnabled"><option value="1" ${shop.pricingRules?.tierPricingEnabled ? "selected" : ""}>Enabled</option><option value="0" ${!shop.pricingRules?.tierPricingEnabled ? "selected" : ""}>Off</option></select></div>
-              <div class="field"><label>Specialist surcharge (₹)</label><input name="tierSurchargeSpecialist" type="number" min="0" max="1000" step="10" value="${Number(shop.pricingRules?.tierSurchargeSpecialist ?? 100)}" required /></div>
-              <div class="field"><label>Peak-Hour Token Lock (Fri/Sat/Sun)</label><select name="peakTokenEnabled"><option value="1" ${shop.pricingRules?.peakTokenEnabled ? "selected" : ""}>Enabled</option><option value="0" ${!shop.pricingRules?.peakTokenEnabled ? "selected" : ""}>Off</option></select></div>
-              <div class="field"><label>Peak token deposit (₹)</label><input name="peakTokenAmount" type="number" min="10" max="500" step="10" value="${Number(shop.pricingRules?.peakTokenAmount ?? 50)}" required /></div>
-              <div class="field"><label>At-Home / Bridal Grooming</label><select name="homeVisitEnabled"><option value="1" ${shop.pricingRules?.homeVisitEnabled ? "selected" : ""}>Available</option><option value="0" ${!shop.pricingRules?.homeVisitEnabled ? "selected" : ""}>Studio only</option></select></div>
-              <div class="field"><label>Home travel fee (₹)</label><input name="homeVisitFee" type="number" min="0" max="3000" step="1" value="${Number(shop.pricingRules?.homeVisitFee ?? 299)}" required /></div>
-              <button class="button-primary full" type="submit">Save dynamic pricing rules</button>
-            </form>
-            <div class="panel" style="margin-top:12px;padding:14px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
-              <div><strong>Lost or damaged Wall QR sticker?</strong><p style="margin:3px 0 0;font-size:12px;color:var(--muted)">Rotate your permanent QR token so an old stolen poster stops checking in.</p></div>
-              <button class="button-danger" type="button" data-reset-shop-qr="${escapeHtml(shop.id)}">Rotate Shop QR</button>
-            </div>`
-            : `<div class="empty-state">Register your first shop below to configure hours and services.</div>`
-        }
-        <div class="section-heading"><div><h2>Register a new shop</h2></div></div>
-        ${renderShopRegistrationForm()}
-      `;
+      const shopHeaderBar = shop
+        ? `<section class="owner-shop-overview panel">${imageFrame(shop.photo, "shop-photo", shop.name, "Your shop")}<div class="shop-card-body"><div class="eyebrow">${escapeHtml(shop.area)} · ${escapeHtml(shop.city)}</div><h2>${escapeHtml(shop.name)}</h2><p class="shop-blurb">${escapeHtml(shop.description || "")}</p><p class="shop-blurb">${escapeHtml(shop.address)} · ★ ${escapeHtml(shop.rating || "New")} (${shop.reviews || 0} reviews)</p></div></section>`
+        : `<div class="empty-state">Register your first shop below to configure hours and services.</div>`;
+
+      if (ownerSubTab === "shop-register") {
+        tabHtml = `
+          <div class="section-heading"><div><h2>Register a new shop</h2><p>Add a new salon branch or claim an existing directory studio.</p></div></div>
+          ${renderShopRegistrationForm()}
+        `;
+      } else if (!shop) {
+        tabHtml = `${shopHeaderBar}${renderShopRegistrationForm()}`;
+      } else if (ownerSubTab === "shop-hours") {
+        tabHtml = `
+          ${shopHeaderBar}
+          <div class="section-heading"><div><h2>Opening hours &amp; closed days</h2><p>Controls real-time open/closed status and customer booking slots.</p></div></div>
+          <form class="panel management-form" id="shop-schedule-form">
+            <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+            <div class="field"><label>Opening time</label><input type="time" name="openTime" value="${escapeHtml(shop.openTime || "09:00")}" required /></div>
+            <div class="field"><label>Closing time</label><input type="time" name="closeTime" value="${escapeHtml(shop.closeTime || "20:30")}" required /></div>
+            <div class="field full"><label>Weekly closed days</label><div class="facility-picker">${days
+              .map(
+                (d) => `<label><input type="checkbox" name="closedDays" value="${d}" ${(shop.closedDays || []).includes(d) ? "checked" : ""}>${d.toUpperCase()}</label>`,
+              )
+              .join("")}</div></div>
+            <button class="button-primary full" type="submit">Save shop schedule</button>
+          </form>
+        `;
+      } else if (ownerSubTab === "shop-profile") {
+        const customForShop = (state.customServices || []).filter((s) => s.shopId === shop.id);
+        tabHtml = `
+          <div class="section-heading"><div><h2>Shop profile &amp; services</h2><p>Update photos, description, and choose Men's &amp; Women's catalog services.</p></div></div>
+          <form class="panel management-form" id="shop-settings-form">
+            <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+            <div class="field"><label>Shop name</label><input name="name" value="${escapeHtml(shop.name)}" required /></div>
+            <div class="field"><label>Contact phone</label><input name="phone" value="${escapeHtml(shop.phone || "")}" /></div>
+            <div class="field full"><label>Shop photo (upload original image)</label><div class="upload-row" style="display:flex;gap:8px;align-items:center"><label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label><img class="ref-look-thumb" data-upload-preview="photo" alt="Shop photo preview" ${safeImageUrl(shop.photo) ? `src="${escapeHtml(safeImageUrl(shop.photo))}"` : "hidden"} /><input name="photo" type="text" placeholder="Upload or paste image link" value="${escapeHtml(shop.photo || "")}" /></div></div>
+            <div class="field full"><label>Description</label><textarea name="description" required maxlength="500">${escapeHtml(shop.description || "")}</textarea></div>
+            <div class="field full"><label>Facilities &amp; services</label>${renderGenderSplitServicePicker(shop.services, customForShop, shop.id)}</div>
+            <button class="button-primary full" type="submit">Save shop settings</button>
+          </form>
+        `;
+      } else if (ownerSubTab === "shop-pricing") {
+        tabHtml = `
+          <div class="section-heading"><div><h2>Adjust service price</h2></div></div>
+          <form class="panel management-form" id="service-price-form">
+            <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+            <div class="field"><label>Service</label><select name="service">${servicesForShop(shop).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("")}</select></div>
+            <div class="field"><label>New price (₹)</label><input name="price" type="number" min="0" step="1" value="${Number(serviceFor(servicesForShop(shop)[0]?.id, shop.id).price)}" required /></div>
+            <button class="button-primary full" type="submit">Update shop price</button>
+          </form>
+          <div class="section-heading"><div><h2>Add custom service</h2></div></div>
+          <form class="panel management-form" id="custom-service-form">
+            <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+            <div class="field"><label>Service name</label><input name="name" required maxlength="60" placeholder="e.g. Modern mullet cut" /></div>
+            <div class="field"><label>Category</label><select name="category"><option>Hair</option><option>Beard</option><option>Face</option><option>Threading</option><option>Waxing</option><option>Nails</option><option>Makeup</option><option>Spa</option><option>Care</option><option>Combos</option></select></div>
+            <div class="field"><label>Catalog</label><select name="audience"><option value="all">All genders</option><option value="male">Men's</option><option value="female">Women's</option></select></div>
+            <div class="field"><label>Price (₹)</label><input name="price" type="number" min="0" required /></div>
+            <div class="field"><label>Duration (min)</label><input name="duration" type="number" min="5" max="240" step="5" value="30" required /></div>
+            <div class="field full"><label>Description</label><input name="description" maxlength="160" /></div>
+            <button class="button-primary full" type="submit">Add service</button>
+          </form>
+        `;
+      } else {
+        tabHtml = `
+          <div class="section-heading"><div><h2>Off-Peak Happy Hour &amp; Wall QR Security</h2><p>Fill quiet afternoon chairs automatically or reset a lost printed wall QR.</p></div></div>
+          <form class="panel management-form" id="shop-happyhour-form">
+            <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+            <div class="field"><label>Auto Happy Hour</label><select name="enabled"><option value="1" ${shop.happyHour?.enabled ? "selected" : ""}>Enabled</option><option value="0" ${!shop.happyHour?.enabled ? "selected" : ""}>Off</option></select></div>
+            <div class="field"><label>Discount (%)</label><input name="discount" type="number" min="5" max="70" value="${Number(shop.happyHour?.discount || 20)}" required /></div>
+            <div class="field"><label>Starts at</label><input type="time" name="start" value="${escapeHtml(shop.happyHour?.start || "12:00")}" required /></div>
+            <div class="field"><label>Ends at</label><input type="time" name="end" value="${escapeHtml(shop.happyHour?.end || "16:00")}" required /></div>
+            <div class="field full"><label>Happy Hour Days</label><div class="facility-picker">${days
+              .map(
+                (d) => `<label><input type="checkbox" name="days" value="${d}" ${(shop.happyHour?.days || ["tue", "wed", "thu"]).includes(d) ? "checked" : ""}>${d.toUpperCase()}</label>`,
+              )
+              .join("")}</div></div>
+            <button class="button-primary full" type="submit">Save Happy Hour rules</button>
+          </form>
+          <div class="section-heading"><div><h2>Tiered Specialist, Peak Token &amp; Home Visits</h2><p>Boost margin with senior stylist surcharges, peak anti-no-show token, and doorstep grooming fees.</p></div></div>
+          <form class="panel management-form" id="shop-pricing-rules-form">
+            <input type="hidden" name="shop" value="${escapeHtml(shop.id)}" />
+            <div class="field"><label>Specialist tier surcharge</label><select name="tierPricingEnabled"><option value="1" ${shop.pricingRules?.tierPricingEnabled ? "selected" : ""}>Enabled</option><option value="0" ${!shop.pricingRules?.tierPricingEnabled ? "selected" : ""}>Off</option></select></div>
+            <div class="field"><label>Specialist surcharge (₹)</label><input name="tierSurchargeSpecialist" type="number" min="0" max="1000" step="10" value="${Number(shop.pricingRules?.tierSurchargeSpecialist ?? 100)}" required /></div>
+            <div class="field"><label>Peak-Hour Token Lock (Fri/Sat/Sun)</label><select name="peakTokenEnabled"><option value="1" ${shop.pricingRules?.peakTokenEnabled ? "selected" : ""}>Enabled</option><option value="0" ${!shop.pricingRules?.peakTokenEnabled ? "selected" : ""}>Off</option></select></div>
+            <div class="field"><label>Peak token deposit (₹)</label><input name="peakTokenAmount" type="number" min="10" max="500" step="10" value="${Number(shop.pricingRules?.peakTokenAmount ?? 50)}" required /></div>
+            <div class="field"><label>At-Home / Bridal Grooming</label><select name="homeVisitEnabled"><option value="1" ${shop.pricingRules?.homeVisitEnabled ? "selected" : ""}>Available</option><option value="0" ${!shop.pricingRules?.homeVisitEnabled ? "selected" : ""}>Studio only</option></select></div>
+            <div class="field"><label>Home travel fee (₹)</label><input name="homeVisitFee" type="number" min="0" max="3000" step="1" value="${Number(shop.pricingRules?.homeVisitFee ?? 299)}" required /></div>
+            <button class="button-primary full" type="submit">Save dynamic pricing rules</button>
+          </form>
+          <div class="panel" style="margin-top:12px;padding:14px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+            <div><strong>Lost or damaged Wall QR sticker?</strong><p style="margin:3px 0 0;font-size:12px;color:var(--muted)">Rotate your permanent QR token so an old stolen poster stops checking in.</p></div>
+            <button class="button-danger" type="button" data-reset-shop-qr="${escapeHtml(shop.id)}">Rotate Shop QR</button>
+          </div>
+        `;
+      }
     } else if (ownerTab === "team") {
       const credsBanner = lastCreatedBarberInvite
         ? `<div class="salon-note" style="margin-bottom:14px">
@@ -3479,24 +3615,8 @@
         </div>
         ${diagRowsHtml ? `<div style="margin-top:10px">${diagRowsHtml}</div>` : ""}
       </div>`;
-      tabHtml = `
-        ${credsBanner}
-        ${mailDiagPanel}
-        <div class="section-heading"><div><h2>Add barber to ${shop ? escapeHtml(shop.name) : "your shop"}</h2><p>Generates an employee ID &amp; temporary password and emails them to the barber's personal Gmail.</p></div><span class="tier-chip">${escapeHtml(driverLabel)}</span></div>
-        <form class="panel management-form" id="staff-form">
-          <div class="field"><label>Barber name</label><input name="name" required minlength="2" /></div>
-          <div class="field"><label>Personal email</label><input name="email" type="email" required /></div>
-          <div class="field"><label>Employee ID</label><div class="password-control"><input name="employeeId" value="${escapeHtml(generatedEmployeeId())}" readonly required /><button class="password-toggle" data-generate-staff type="button">Regenerate</button></div></div>
-          <div class="field"><label>Temporary password (10+ chars)</label><input name="password" minlength="10" maxlength="100" value="${escapeHtml(generatedTemporaryPassword())}" required /></div>
-          <div class="field"><label>Specialization</label><input name="specialty" required placeholder="Skin fades, beard design" /></div>
-          <div class="field"><label>Tier</label><select name="tier"><option value="intern">Intern</option><option value="regular">Regular</option><option value="specialist">Specialist</option></select></div>
-          <div class="field"><label>Gender (optional)</label><select name="gender"><option value="">Prefer not to say</option><option value="female">Woman</option><option value="male">Man</option><option value="nonbinary">Non-binary</option></select></div>
-          <div class="field"><label>Assigned shop</label><select name="shop" ${shopOptions ? "required" : "disabled"}>${shopOptions}</select></div>
-          <div class="field"><label>Base salary (₹)</label><input name="base" type="number" min="0" step="500" value="18000" required /></div>
-          <div class="field"><label>Commission (₹)</label><input name="commission" type="number" min="0" step="500" value="3000" required /></div>
-          <div class="field full"><label>Profile photo (upload original image)</label><div class="upload-row" style="display:flex;gap:8px;align-items:center"><label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label><img class="ref-look-thumb" data-upload-preview="photo" alt="Barber photo preview" hidden /><input name="photo" type="text" placeholder="Upload or paste image link" /></div></div>
-          <button class="button-primary full" type="submit" ${shopOptions ? "" : "disabled"}>Add barber &amp; create login</button>
-        </form>
+      const staffGridHtml = `
+        <div class="section-heading"><div><h2>Barber Team &amp; Shifts (${shop ? escapeHtml(shop.name) : "your shop"})</h2><p>Edit specializations, shifts, breaks, passwords, or test booking Gmail alerts.</p></div></div>
         <div class="staff-grid" style="margin-top:12px">
           ${
             shopBarbers
@@ -3530,37 +3650,65 @@
               )
               .join("") || `<div class="empty-state">No barbers assigned to this shop yet.</div>`
           }
-        </div>
-      `;
+        </div>`;
+      if (ownerSubTab === "team-staff") {
+        tabHtml = `${credsBanner}${staffGridHtml}`;
+      } else {
+        tabHtml = `
+          ${credsBanner}
+          ${mailDiagPanel}
+          <div class="section-heading"><div><h2>Add barber to ${shop ? escapeHtml(shop.name) : "your shop"}</h2><p>Generates an employee ID &amp; temporary password and emails them to the barber's personal Gmail.</p></div><span class="tier-chip">${escapeHtml(driverLabel)}</span></div>
+          <form class="panel management-form" id="staff-form">
+            <div class="field"><label>Barber name</label><input name="name" required minlength="2" /></div>
+            <div class="field"><label>Personal email</label><input name="email" type="email" required /></div>
+            <div class="field"><label>Employee ID</label><div class="password-control"><input name="employeeId" value="${escapeHtml(generatedEmployeeId())}" readonly required /><button class="password-toggle" data-generate-staff type="button">Regenerate</button></div></div>
+            <div class="field"><label>Temporary password (10+ chars)</label><input name="password" minlength="10" maxlength="100" value="${escapeHtml(generatedTemporaryPassword())}" required /></div>
+            <div class="field"><label>Specialization</label><input name="specialty" required placeholder="Skin fades, beard design" /></div>
+            <div class="field"><label>Tier</label><select name="tier"><option value="intern">Intern</option><option value="regular">Regular</option><option value="specialist">Specialist</option></select></div>
+            <div class="field"><label>Gender (optional)</label><select name="gender"><option value="">Prefer not to say</option><option value="female">Woman</option><option value="male">Man</option><option value="nonbinary">Non-binary</option></select></div>
+            <div class="field"><label>Assigned shop</label><select name="shop" ${shopOptions ? "required" : "disabled"}>${shopOptions}</select></div>
+            <div class="field"><label>Base salary (₹)</label><input name="base" type="number" min="0" step="500" value="18000" required /></div>
+            <div class="field"><label>Commission (₹)</label><input name="commission" type="number" min="0" step="500" value="3000" required /></div>
+            <div class="field full"><label>Profile photo (upload original image)</label><div class="upload-row" style="display:flex;gap:8px;align-items:center"><label class="upload-btn">📷 Upload Image<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-target="photo" hidden /></label><img class="ref-look-thumb" data-upload-preview="photo" alt="Barber photo preview" hidden /><input name="photo" type="text" placeholder="Upload or paste image link" /></div></div>
+            <button class="button-primary full" type="submit" ${shopOptions ? "" : "disabled"}>Add barber &amp; create login</button>
+          </form>
+        `;
+      }
     } else if (ownerTab === "promos") {
       const myPromos = (state.promotions || []).filter((p) => ownedIds.has(p.shopId));
-      tabHtml = `
-        <div class="section-heading"><div><h2>Create promo code &amp; offer</h2><p>Customers can apply these codes during checkout.</p></div></div>
-        <form class="panel management-form" id="promo-form">
-          <div class="field"><label>Shop</label><select name="shop" required>${shopOptions}</select></div>
-          <div class="field"><label>Offer title</label><input name="name" required placeholder="First Fade Special" /></div>
-          <div class="field"><label>Promo code</label><input name="code" placeholder="FADE20" style="text-transform:uppercase" /></div>
-          <div class="field"><label>Discount (%)</label><input name="discount" type="number" min="1" max="90" value="20" required /></div>
-          <div class="field"><label>Min spend (₹)</label><input name="minSpend" type="number" min="0" value="250" /></div>
-          <div class="field"><label>Valid until</label><input name="ends" type="date" /></div>
-          <div class="field full"><label>Offer details</label><input name="description" required placeholder="20% off orders above ₹250" /></div>
-          <button class="button-primary full" type="submit" ${shopOptions ? "" : "disabled"}>Publish offer</button>
-        </form>
-        <div class="staff-grid" style="margin-top:12px">
-          ${
-            myPromos
-              .map(
-                (p) => `<article class="staff-card">
-                  <span class="tier-chip">${p.discount}% OFF${p.code ? ` · ${escapeHtml(p.code)}` : ""}</span>
-                  <h3 style="margin-top:8px">${escapeHtml(p.name)}</h3>
-                  <p>${escapeHtml(shopFor(p.shopId).name)} · ${escapeHtml(p.description)}${p.minSpend ? `<br>Min order: ${money(p.minSpend)}` : ""}${p.ends ? ` · Ends ${escapeHtml(p.ends)}` : ""}</p>
-                  <button class="button-danger" type="button" data-delete-promo="${escapeHtml(p.id)}">Remove offer</button>
-                </article>`,
-              )
-              .join("") || `<div class="empty-state">No active offers yet. Create one above.</div>`
-          }
-        </div>
-      `;
+      if (ownerSubTab === "promos-list") {
+        tabHtml = `
+          <div class="section-heading"><div><h2>Active Promos &amp; Offers</h2><p>Manage running discounts across your shops.</p></div></div>
+          <div class="staff-grid" style="margin-top:12px">
+            ${
+              myPromos
+                .map(
+                  (p) => `<article class="staff-card">
+                    <span class="tier-chip">${p.discount}% OFF${p.code ? ` · ${escapeHtml(p.code)}` : ""}</span>
+                    <h3 style="margin-top:8px">${escapeHtml(p.name)}</h3>
+                    <p>${escapeHtml(shopFor(p.shopId).name)} · ${escapeHtml(p.description)}${p.minSpend ? `<br>Min order: ${money(p.minSpend)}` : ""}${p.ends ? ` · Ends ${escapeHtml(p.ends)}` : ""}</p>
+                    <button class="button-danger" type="button" data-delete-promo="${escapeHtml(p.id)}">Remove offer</button>
+                  </article>`,
+                )
+                .join("") || `<div class="empty-state">No active offers yet. Use "Create Promo Code" in the left menu to publish one.</div>`
+            }
+          </div>
+        `;
+      } else {
+        tabHtml = `
+          <div class="section-heading"><div><h2>Create promo code &amp; offer</h2><p>Customers can apply these codes during checkout.</p></div></div>
+          <form class="panel management-form" id="promo-form">
+            <div class="field"><label>Shop</label><select name="shop" required>${shopOptions}</select></div>
+            <div class="field"><label>Offer title</label><input name="name" required placeholder="First Fade Special" /></div>
+            <div class="field"><label>Promo code</label><input name="code" placeholder="FADE20" style="text-transform:uppercase" /></div>
+            <div class="field"><label>Discount (%)</label><input name="discount" type="number" min="1" max="90" value="20" required /></div>
+            <div class="field"><label>Min spend (₹)</label><input name="minSpend" type="number" min="0" value="250" /></div>
+            <div class="field"><label>Valid until</label><input name="ends" type="date" /></div>
+            <div class="field full"><label>Offer details</label><input name="description" required placeholder="20% off orders above ₹250" /></div>
+            <button class="button-primary full" type="submit" ${shopOptions ? "" : "disabled"}>Publish offer</button>
+          </form>
+        `;
+      }
     } else {
       const payrollRows = allOwnedBarbers
         .map((b) => {
@@ -3595,77 +3743,81 @@
         ? eod.byBarber.map((b) => `<tr><td><strong>${escapeHtml(b.barberName || b.name || "Barber")}</strong></td><td>${Number(b.cuts ?? b.visits ?? 0)}</td><td>${money(b.revenue)}</td><td>${money(b.tips)}</td></tr>`).join("")
         : `<tr><td colspan="4" style="text-align:center;color:var(--muted)">No completed cuts recorded today (${escapeHtml(eod.date)}).</td></tr>`;
 
-      tabHtml = `
-        <div class="section-heading"><div><h2>1-Tap End-of-Day Closing Register · ${escapeHtml(eod.date)}</h2><p>Live daily drawer reconciliation across Cash, UPI, Tips &amp; Net Studio Take-Home.</p></div></div>
-        <div class="stats" style="margin-bottom:14px">
-          ${stat("TODAY CASH IN DRAWER", money(eod.cashCollected), `${eodCuts} cuts · ${Number(eod.walkinCount || 0)} walk-ins`, icons.coin)}
-          ${stat("TODAY ONLINE PAID", money(eod.onlineCollected), "Auto-settled to platform offset", icons.check)}
-          ${stat("BARBER DIGITAL TIPS", money(eod.tipsTotal), "100% pass-through to staff", icons.star)}
-          ${stat("NET TAKE-HOME TO SHOP", money(eod.netToShop), `After ${money(eodFee)} platform fee`, icons.calendar)}
-        </div>
-        <div class="panel" style="overflow-x:auto;margin-bottom:18px">
-          <div class="panel-heading"><strong>Today's Barber Drawer Breakdown</strong><span>${(eod.byBarber || []).length} active barbers</span></div>
-          <table class="salary-table"><thead><tr><th>Barber</th><th>Cuts</th><th>Service Revenue</th><th>Tips (100%)</th></tr></thead><tbody>${eodBarberHtml}</tbody></table>
-        </div>
-        <div class="section-heading"><div><h2>Barber payroll &amp; incentives</h2></div><button class="button-secondary" type="button" data-export-payroll>Export CSV</button></div>
-        <div class="panel" style="overflow-x:auto"><table class="salary-table"><thead><tr><th>Barber</th><th>Tier</th><th>Base</th><th>Commission</th><th>Total incl. bonus</th><th>Status</th><th></th></tr></thead><tbody>${payrollRows}</tbody></table></div>
-
-        <div class="section-heading"><div><h2>Partner Commission Wallet &amp; Billing Plan</h2><p>Online payments auto-offset Pay-at-Shop commission. Switch anytime between 3% per cut or Flat ₹299/mo Pro Pass.</p></div></div>
-        ${billing.payAtSalonPaused ? `<div class="notice" style="margin-bottom:12px;border-color:#dc2626"><strong>⚠ Pay at Salon Paused:</strong> Net Pay-at-Shop commission (${money(billing.netBalanceDue)}) exceeded your ${money(billing.creditLimit)} credit limit. Online payments still work; settle dues below to re-enable Cash / Pay at Salon.</div>` : ""}
-        ${billing.integrityStats?.alert ? `<div class="notice" style="margin-bottom:12px"><strong>QR Check-in Integrity Watch:</strong> ${billing.integrityStats.postArrivalCancelled} bookings cancelled after customer QR arrival (${billing.integrityStats.integrityRate}% completion rate).</div>` : ""}
-        <div class="stats" style="margin-bottom:14px">
-          ${stat("ACTIVE BILLING PLAN", billing.billingPlan === "monthly_pro" ? "Pro ₹299/mo" : `${billing.rate}% / Cut`, billing.billingPlan === "monthly_pro" ? `0% fee till ${billing.proPaidUntil}` : "Per-booking model", icons.star)}
-          ${stat("PAY-AT-SHOP FEES", money(billing.cashCommissionOwed), "Accumulated cash commissions", icons.coin)}
-          ${stat("ONLINE CREDIT OFFSET", money(billing.onlinePayoutCredit), "Prepaid online offsets", icons.check)}
-          ${stat("NET PLATFORM BALANCE", billing.netBalanceDue > 0 ? `${money(billing.netBalanceDue)} Due` : `${money(Math.abs(billing.netBalanceDue))} Credit`, `Limit ${money(billing.creditLimit)} · QR Integrity ${billing.integrityStats?.integrityRate ?? 100}%`, icons.calendar)}
-        </div>
-        <div class="panel" style="padding:16px;margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
-          <div>
-            <strong>${billing.netBalanceDue > 0 ? `Settle Outstanding Platform Fee (${money(billing.netBalanceDue)})` : "Your commission balance is clear ✓"}</strong>
-            <p style="margin:3px 0 0;font-size:12px;color:var(--muted)">Online customer checkouts automatically offset Pay-at-Shop fees. Settle remaining dues via UPI/Razorpay.</p>
+      if (ownerSubTab === "payroll-staff") {
+        tabHtml = `
+          <div class="section-heading"><div><h2>Barber payroll &amp; incentives</h2></div><button class="button-secondary" type="button" data-export-payroll>Export CSV</button></div>
+          <div class="panel" style="overflow-x:auto"><table class="salary-table"><thead><tr><th>Barber</th><th>Tier</th><th>Base</th><th>Commission</th><th>Total incl. bonus</th><th>Status</th><th></th></tr></thead><tbody>${payrollRows}</tbody></table></div>
+        `;
+      } else if (ownerSubTab === "payroll-billing") {
+        tabHtml = `
+          <div class="section-heading"><div><h2>Partner Commission Wallet &amp; Billing Plan</h2><p>Online payments auto-offset Pay-at-Shop commission. Switch anytime between 3% per cut or Flat ₹299/mo Pro Pass.</p></div></div>
+          ${billing.payAtSalonPaused ? `<div class="notice" style="margin-bottom:12px;border-color:#dc2626"><strong>⚠ Pay at Salon Paused:</strong> Net Pay-at-Shop commission (${money(billing.netBalanceDue)}) exceeded your ${money(billing.creditLimit)} credit limit. Online payments still work; settle dues below to re-enable Cash / Pay at Salon.</div>` : ""}
+          ${billing.integrityStats?.alert ? `<div class="notice" style="margin-bottom:12px"><strong>QR Check-in Integrity Watch:</strong> ${billing.integrityStats.postArrivalCancelled} bookings cancelled after customer QR arrival (${billing.integrityStats.integrityRate}% completion rate).</div>` : ""}
+          <div class="stats" style="margin-bottom:14px">
+            ${stat("ACTIVE BILLING PLAN", billing.billingPlan === "monthly_pro" ? "Pro ₹299/mo" : `${billing.rate}% / Cut`, billing.billingPlan === "monthly_pro" ? `0% fee till ${billing.proPaidUntil}` : "Per-booking model", icons.star)}
+            ${stat("PAY-AT-SHOP FEES", money(billing.cashCommissionOwed), "Accumulated cash commissions", icons.coin)}
+            ${stat("ONLINE CREDIT OFFSET", money(billing.onlinePayoutCredit), "Prepaid online offsets", icons.check)}
+            ${stat("NET PLATFORM BALANCE", billing.netBalanceDue > 0 ? `${money(billing.netBalanceDue)} Due` : `${money(Math.abs(billing.netBalanceDue))} Credit`, `Limit ${money(billing.creditLimit)} · QR Integrity ${billing.integrityStats?.integrityRate ?? 100}%`, icons.calendar)}
           </div>
-          ${billing.netBalanceDue > 0 ? `<button class="button-primary" type="button" data-settle-commission="${billing.netBalanceDue}">Settle ${money(billing.netBalanceDue)} Now ✓</button>` : `<span class="arrival-badge">✓ Up to Date</span>`}
-        </div>
-        <form class="panel management-form" id="billing-plan-form" style="margin-bottom:12px">
-          <div class="field"><label>Billing plan</label><select name="billingPlan"><option value="per_booking" ${billing.billingPlan === "per_booking" ? "selected" : ""}>Starter · Per Booking (${rate}% fee)</option><option value="monthly_pro" ${billing.billingPlan === "monthly_pro" ? "selected" : ""}>Pro Partner Pass · ₹299/mo (0% fee)</option></select></div>
-          <div class="field"><label>Starter fee rate (Platform-set)</label><input value="${rate}% per completed booking" readonly /></div>
-          <div class="field"><label>Pay-at-Shop Credit Limit (Platform-set)</label><input value="${money(billing.creditLimit || 500)}" readonly /></div>
-          <div class="field"><label>Gross Sales Overview</label><input value="${escapeHtml(`${attributed.length} visits · ${money(gross)}`)}" readonly /></div>
-          <button class="button-primary full" type="submit">Update billing plan</button>
-        </form>
-        <div class="panel" style="overflow-x:auto;margin-bottom:12px">
-          <div class="panel-heading"><strong>Recent Commission Ledger</strong><span>${(billing.ledger || []).length} entries</span></div>
-          <table class="salary-table"><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Amount</th></tr></thead><tbody>${ledgerHtml}</tbody></table>
-        </div>
-
-        <div class="section-heading"><div><h2>Barber Incentive Target</h2></div></div>
-        <form class="panel management-form" id="incentive-form">
-          <div class="field"><label>Monthly bonus (₹)</label><input name="amount" type="number" min="0" step="500" value="${Number(currentOwnerSettings().amount)}" required /></div>
-          <div class="field"><label>Completed visits target</label><input name="target" type="number" min="1" value="${Number(currentOwnerSettings().target)}" required /></div>
-          <button class="button-primary full" type="submit">Save incentive plan</button>
-        </form>
-      `;
+          <div class="panel" style="padding:16px;margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+            <div>
+              <strong>${billing.netBalanceDue > 0 ? `Settle Outstanding Platform Fee (${money(billing.netBalanceDue)})` : "Your commission balance is clear ✓"}</strong>
+              <p style="margin:3px 0 0;font-size:12px;color:var(--muted)">Online customer checkouts automatically offset Pay-at-Shop fees. Settle remaining dues via UPI/Razorpay.</p>
+            </div>
+            ${billing.netBalanceDue > 0 ? `<button class="button-primary" type="button" data-settle-commission="${billing.netBalanceDue}">Settle ${money(billing.netBalanceDue)} Now ✓</button>` : `<span class="arrival-badge">✓ Up to Date</span>`}
+          </div>
+          <form class="panel management-form" id="billing-plan-form" style="margin-bottom:12px">
+            <div class="field"><label>Billing plan</label><select name="billingPlan"><option value="per_booking" ${billing.billingPlan === "per_booking" ? "selected" : ""}>Starter · Per Booking (${rate}% fee)</option><option value="monthly_pro" ${billing.billingPlan === "monthly_pro" ? "selected" : ""}>Pro Partner Pass · ₹299/mo (0% fee)</option></select></div>
+            <div class="field"><label>Starter fee rate (Platform-set)</label><input value="${rate}% per completed booking" readonly /></div>
+            <div class="field"><label>Pay-at-Shop Credit Limit (Platform-set)</label><input value="${money(billing.creditLimit || 500)}" readonly /></div>
+            <div class="field"><label>Gross Sales Overview</label><input value="${escapeHtml(`${attributed.length} visits · ${money(gross)}`)}" readonly /></div>
+            <button class="button-primary full" type="submit">Update billing plan</button>
+          </form>
+          <div class="panel" style="overflow-x:auto;margin-bottom:12px">
+            <div class="panel-heading"><strong>Recent Commission Ledger</strong><span>${(billing.ledger || []).length} entries</span></div>
+            <table class="salary-table"><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Amount</th></tr></thead><tbody>${ledgerHtml}</tbody></table>
+          </div>
+        `;
+      } else if (ownerSubTab === "payroll-incentive") {
+        tabHtml = `
+          <div class="section-heading"><div><h2>Barber Incentive Target</h2></div></div>
+          <form class="panel management-form" id="incentive-form">
+            <div class="field"><label>Monthly bonus (₹)</label><input name="amount" type="number" min="0" step="500" value="${Number(currentOwnerSettings().amount)}" required /></div>
+            <div class="field"><label>Completed visits target</label><input name="target" type="number" min="1" value="${Number(currentOwnerSettings().target)}" required /></div>
+            <button class="button-primary full" type="submit">Save incentive plan</button>
+          </form>
+        `;
+      } else {
+        tabHtml = `
+          <div class="section-heading"><div><h2>1-Tap End-of-Day Closing Register · ${escapeHtml(eod.date)}</h2><p>Live daily drawer reconciliation across Cash, UPI, Tips &amp; Net Studio Take-Home.</p></div></div>
+          <div class="stats" style="margin-bottom:14px">
+            ${stat("TODAY CASH IN DRAWER", money(eod.cashCollected), `${eodCuts} cuts · ${Number(eod.walkinCount || 0)} walk-ins`, icons.coin)}
+            ${stat("TODAY ONLINE PAID", money(eod.onlineCollected), "Auto-settled to platform offset", icons.check)}
+            ${stat("BARBER DIGITAL TIPS", money(eod.tipsTotal), "100% pass-through to staff", icons.star)}
+            ${stat("NET TAKE-HOME TO SHOP", money(eod.netToShop), `After ${money(eodFee)} platform fee`, icons.calendar)}
+          </div>
+          <div class="panel" style="overflow-x:auto;margin-bottom:18px">
+            <div class="panel-heading"><strong>Today's Barber Drawer Breakdown</strong><span>${(eod.byBarber || []).length} active barbers</span></div>
+            <table class="salary-table"><thead><tr><th>Barber</th><th>Cuts</th><th>Service Revenue</th><th>Tips (100%)</th></tr></thead><tbody>${eodBarberHtml}</tbody></table>
+          </div>
+        `;
+      }
     }
 
+    const mobileOptionsHtml = OWNER_MENU_GROUPS.map(
+      (g) => `<optgroup label="${escapeHtml(g.label)}">${g.items
+        .map(([sId, sLabel]) => `<option value="${escapeHtml(`${g.id}:${sId}`)}" ${ownerTab === g.id && ownerSubTab === sId ? "selected" : ""}>${escapeHtml(sLabel)}</option>`)
+        .join("")}</optgroup>`,
+    ).join("");
+
     content.innerHTML = `
-      ${welcome("Partner Console", `Welcome, ${escapeHtml(state.owners.find((o) => o.id === signedInOwnerId)?.name || "owner")}.`, "Manage live orders, shop hours, staff shifts, promo codes, and payroll.", false)}
-      <div class="stats">
-        ${stat("YOUR SHOPS", owned.length, "Active partner listings", icons.star)}
-        ${stat("BARBER TEAM", allOwnedBarbers.length, "Active staff", icons.check)}
-        ${stat("ATTRIBUTED SALES", money(gross), "Completed / paid bookings", icons.coin)}
-        ${stat(`PLATFORM FEE · ${rate}%`, money(fee), `${attributed.length} bookings`, icons.calendar)}
+      ${welcome("Partner Console", `Welcome, ${escapeHtml(state.owners.find((o) => o.id === signedInOwnerId)?.name || "owner")}.`, `${activeGroupMeta.label} · ${activeSubLabel}`, false)}
+      <div class="partner-top-row">
+        ${owned.length ? `<div class="field" style="max-width:340px"><label for="owner-shop-select">Managing shop</label><select id="owner-shop-select">${shopOptions}</select></div>` : ""}
+        <div class="owner-active-trail"><span class="tier-chip">${escapeHtml(activeGroupMeta.label)}</span><strong>${escapeHtml(activeSubLabel)}</strong></div>
+        <div class="field owner-mobile-nav-wrap"><label for="owner-mobile-nav-select">Menu section</label><select id="owner-mobile-nav-select">${mobileOptionsHtml}</select></div>
       </div>
-      ${
-        owned.length
-          ? `<div class="partner-top-row">
-              <div class="field" style="max-width:340px"><label for="owner-shop-select">Managing shop</label><select id="owner-shop-select">${shopOptions}</select></div>
-              <div class="filter-tabs" role="tablist">
-                ${tabs.map(([k, l]) => `<button type="button" class="filter-button ${ownerTab === k ? "active" : ""}" data-owner-tab="${k}">${l}</button>`).join("")}
-              </div>
-            </div>`
-          : ""
-      }
-      ${owned.length ? tabHtml : renderShopRegistrationForm()}
+      ${owned.length || ownerSubTab === "shop-register" ? tabHtml : `${statsCardsHtml}<div class="empty-state">Register your first shop below to unlock barbers, offers, and finance.</div>${renderShopRegistrationForm()}`}
     `;
   }
 
@@ -5704,6 +5856,14 @@
       currentOwnerShopId = event.target.value;
       selectedShopId = currentOwnerShopId || selectedShopId;
       render();
+    } else if (event.target.id === "owner-mobile-nav-select" && isOwner()) {
+      const [gId, sId] = String(event.target.value || "overview:overview-desk").split(":");
+      if (gId && sId) {
+        ownerTab = gId;
+        ownerSubTab = sId;
+        ownerOpenGroup = gId;
+        render();
+      }
     } else if (event.target.id === "barber-gender-filter" && (!currentUser || currentUser === "customer")) {
       const genderVal = event.target.value;
       if (!currentUser) {
@@ -6056,6 +6216,16 @@
       return;
     }
 
+    const wingSelBtn = event.target.closest("[data-wing-select]");
+    if (wingSelBtn && (!currentUser || currentUser === "customer")) {
+      activeSegment = wingSelBtn.dataset.wingSelect || "all";
+      directorySegment = activeSegment;
+      currentView = "facilities";
+      render();
+      window.scrollTo(0, 0);
+      return;
+    }
+
     const segBtn = event.target.closest("[data-segment]");
     if (segBtn && (!currentUser || currentUser === "customer")) {
       activeSegment = segBtn.dataset.segment || "all";
@@ -6305,9 +6475,33 @@
       return;
     }
 
+    const ownerGroupToggle = event.target.closest("[data-owner-group-toggle]");
+    if (ownerGroupToggle && isOwner()) {
+      const gid = ownerGroupToggle.dataset.ownerGroupToggle;
+      ownerOpenGroup = ownerOpenGroup === gid ? "" : gid;
+      render();
+      return;
+    }
+
+    const ownerNavBtn = event.target.closest("[data-owner-nav]");
+    if (ownerNavBtn && isOwner()) {
+      const [gId, sId] = String(ownerNavBtn.dataset.ownerNav || "").split(":");
+      if (gId && sId) {
+        ownerTab = gId;
+        ownerSubTab = sId;
+        ownerOpenGroup = gId;
+        render();
+        window.scrollTo(0, 0);
+      }
+      return;
+    }
+
     const ownerTabBtn = event.target.closest("[data-owner-tab]");
     if (ownerTabBtn && isOwner()) {
       ownerTab = ownerTabBtn.dataset.ownerTab;
+      const meta = OWNER_MENU_GROUPS.find((g) => g.id === ownerTab);
+      if (meta?.items?.length) ownerSubTab = meta.items[0][0];
+      ownerOpenGroup = ownerTab;
       render();
       return;
     }
